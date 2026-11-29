@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, KeyRound, Loader2, LogOut } from "lucide-react";
+import { Check, Delete, KeyRound, Loader2, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/utils";
@@ -31,8 +31,6 @@ export function PinGateOverlay({
   const [loggingOut, setLoggingOut] = useState(false);
 
   const shakeRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const inputId = useId();
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -41,7 +39,7 @@ export function PinGateOverlay({
     };
   }, []);
 
-  function triggerShake(message: string) {
+  const triggerShake = useCallback((message: string) => {
     setErrorMessage(message);
     setPin("");
     const el = shakeRef.current;
@@ -50,10 +48,9 @@ export function PinGateOverlay({
       void el.offsetWidth;
       el.classList.add("pin-shake");
     }
-    inputRef.current?.focus();
-  }
+  }, []);
 
-  async function submitPinToServer(targetPin: string, confirmPin?: string) {
+  const submitPinToServer = useCallback(async (targetPin: string, confirmPin?: string) => {
     setSubmitting(true);
     setErrorMessage(null);
     try {
@@ -81,9 +78,9 @@ export function PinGateOverlay({
     } finally {
       setSubmitting(false);
     }
-  }
+  }, [triggerShake]);
 
-  function handlePinChange(raw: string) {
+  const handlePinChange = useCallback((raw: string) => {
     if (submitting || success) return;
     const value = raw.replace(/\D/g, "").slice(0, 4);
     setPin(value);
@@ -110,7 +107,24 @@ export function PinGateOverlay({
     }
 
     void submitPinToServer(value);
-  }
+  }, [submitting, success, errorMessage, step, firstPin, triggerShake, submitPinToServer]);
+
+  useEffect(() => {
+    if (unlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        handlePinChange(pin + e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        handlePinChange(pin.slice(0, -1));
+      } else if (e.key === "Escape") {
+        handlePinChange("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [unlocked, pin, handlePinChange]);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -176,11 +190,8 @@ export function PinGateOverlay({
           <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-fg">{heading}</h1>
           <p className="mt-2 max-w-xs text-sm text-fg-2">{description}</p>
 
-          <div ref={shakeRef} className="relative mt-7">
-            <label htmlFor={inputId} className="sr-only">
-              Mã PIN 4 số
-            </label>
-            <div className="flex gap-2.5" aria-hidden>
+          <div ref={shakeRef} className="mt-7">
+            <div className="flex justify-center gap-2.5" aria-label="Mã PIN 4 số">
               {[0, 1, 2, 3].map((i) => {
                 const filled = i < pin.length;
                 const focusNext = i === pin.length;
@@ -196,7 +207,7 @@ export function PinGateOverlay({
                           : filled
                             ? "border-line-strong text-fg"
                             : focusNext
-                              ? "border-line-strong text-fg-3"
+                              ? "border-line-accent/60 text-fg-3"
                               : "border-line text-fg-3",
                     )}
                   >
@@ -205,20 +216,6 @@ export function PinGateOverlay({
                 );
               })}
             </div>
-
-            <input
-              ref={inputRef}
-              id={inputId}
-              type="password"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={4}
-              autoFocus
-              value={pin}
-              onChange={(e) => handlePinChange(e.target.value)}
-              aria-label="Nhập mã PIN 4 số"
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            />
           </div>
 
           <div className="mt-4 min-h-5">
@@ -230,13 +227,55 @@ export function PinGateOverlay({
                   setFirstPin("");
                   setPin("");
                   setStep("create");
-                  inputRef.current?.focus();
                 }}
                 className="text-xs text-fg-3 underline underline-offset-4 hover:text-fg-2"
               >
                 Nhập lại mã PIN mới
               </button>
             )}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Bàn phím nhập mã PIN"
+            className="mt-4 grid w-full max-w-[264px] grid-cols-3 gap-2.5"
+          >
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
+              <button
+                key={digit}
+                type="button"
+                disabled={submitting || success}
+                onClick={() => handlePinChange(pin + digit)}
+                className="flex h-13 items-center justify-center rounded-xl border border-line bg-canvas font-mono text-lg font-semibold text-fg transition-all hover:border-line-accent hover:bg-accent-muted hover:text-accent active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {digit}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={submitting || success || pin.length === 0}
+              onClick={() => handlePinChange("")}
+              className="flex h-13 items-center justify-center rounded-xl border border-line bg-canvas text-xs font-medium text-fg-3 transition-all hover:border-line-strong hover:text-fg active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+            >
+              Xoá
+            </button>
+            <button
+              type="button"
+              disabled={submitting || success}
+              onClick={() => handlePinChange(`${pin}0`)}
+              className="flex h-13 items-center justify-center rounded-xl border border-line bg-canvas font-mono text-lg font-semibold text-fg transition-all hover:border-line-accent hover:bg-accent-muted hover:text-accent active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              aria-label="Xoá một số"
+              disabled={submitting || success || pin.length === 0}
+              onClick={() => handlePinChange(pin.slice(0, -1))}
+              className="flex h-13 items-center justify-center rounded-xl border border-line bg-canvas text-fg-2 transition-all hover:border-line-strong hover:text-fg active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+            >
+              <Delete size={18} />
+            </button>
           </div>
 
           <div className="mt-6 w-full border-t border-line pt-5">
