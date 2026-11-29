@@ -52,7 +52,7 @@ class DeletePostTests(unittest.TestCase):
         self.assertTrue(self.post.exists())
 
     def test_cancels_schedule_before_removing_file(self):
-        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_job_id: "job-1"\n---\nbody', encoding="utf-8")
+        self.post.write_text('---\nstatus: "Chờ duyệt"\npublish_job_id: "job-1"\n---\nbody', encoding="utf-8")
         def cancel(job_id):
             self.assertTrue(self.post.exists())
             self.assertEqual(job_id, "job-1")
@@ -62,7 +62,7 @@ class DeletePostTests(unittest.TestCase):
         self.assertFalse(self.post.exists())
 
     def test_failed_schedule_cancellation_keeps_post(self):
-        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_job_id: "job-1"\n---\nbody', encoding="utf-8")
+        self.post.write_text('---\nstatus: "Chờ duyệt"\npublish_job_id: "job-1"\n---\nbody', encoding="utf-8")
         self.cancel.return_value = False
         with self.assertRaisesRegex(ValueError, "Chưa huỷ"):
             self.delete()
@@ -78,9 +78,12 @@ class DeletePostTests(unittest.TestCase):
         self.assertTrue(registry.exists())
         self.assertTrue(self.post.exists())
 
-    def test_published_post_does_not_cancel_completed_job(self):
-        self.post.write_text('---\nstatus: "Đã đăng"\npublish_job_id: "old-job"\n---\nbody', encoding="utf-8")
-        self.assertTrue(self.delete()["ok"])
+    def test_other_statuses_cannot_be_deleted(self):
+        for status in ["Đã đăng", "Chờ đăng", "Chờ khách duyệt", "Đã duyệt", "Sửa lại"]:
+            self.post.write_text(f'---\nstatus: "{status}"\n---\nbody', encoding="utf-8")
+            with self.assertRaises(PermissionError):
+                self.delete()
+            self.assertTrue(self.post.exists())
         self.cancel.assert_not_called()
 
     def test_queue_sync_error_does_not_report_deleted_post_as_failed(self):

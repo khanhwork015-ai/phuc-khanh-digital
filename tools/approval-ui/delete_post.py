@@ -16,9 +16,10 @@ def delete_post(engine: Any, rel_file: str, actor_role: str, actor: str) -> dict
         if target is None:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")
         meta, _ = engine.parse_frontmatter(target.read_text(encoding="utf-8"))
+        if engine.normalize_status(str(meta.get("status") or "")) != engine.STATUS_CHO_DUYET:
+            raise PermissionError("Chỉ được huỷ bài đang Chờ duyệt. Bài đã đăng phải dùng Thu hồi.")
         job_id = str(meta.get("publish_job_id") or "").strip()
-        published = engine.normalize_status(str(meta.get("status") or "")) == engine.STATUS_DA_DANG
-        if job_id and not published and not engine.cancel_javis_job(job_id):
+        if job_id and not engine.cancel_javis_job(job_id):
             raise ValueError("Chưa huỷ được lịch đăng. Bài chưa bị xoá, vui lòng thử lại.")
         rel = target.relative_to(engine.FANPAGES_DIR.resolve()).as_posix()
         target.unlink()

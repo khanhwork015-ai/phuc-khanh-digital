@@ -1,11 +1,11 @@
 "use client";
 
 import { CheckCircle2, Loader2, MessageSquareWarning, RotateCcw, Send, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { cn } from "@/lib/utils";
 
-export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "delete";
+export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "delete" | "recall";
 
 export type ActionResult = { ok: boolean; message?: string };
 
@@ -53,7 +53,8 @@ export function PostReviewModal({
   onClose?: () => void;
   inline?: boolean;
 }) {
-  const [dialog, setDialog] = useState<"none" | "edit" | "approve" | "delete">("none");
+  const [dialog, setDialog] = useState<"none" | "edit" | "approve" | "delete" | "recall">("none");
+  const reasonId = useId();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export function PostReviewModal({
     };
   }, [inline, lightbox, busy, dialog, onClose]);
 
-  function openDialog(next: "edit" | "approve" | "delete") {
+  function openDialog(next: "edit" | "approve" | "delete" | "recall") {
     setError(null);
     setDialog(next);
   }
@@ -113,6 +114,7 @@ export function PostReviewModal({
   const canEdit = actions.includes("request_edit");
   const canRetry = actions.includes("retry_schedule");
   const canDelete = actions.includes("delete");
+  const canRecall = actions.includes("recall");
   const reasonOk = reason.trim().length >= 3;
 
   const cardBody = (
@@ -178,6 +180,17 @@ export function PostReviewModal({
           <p className="mr-auto text-xs text-fg-3">{readOnlyNote ?? "Bài này không có thao tác nào ở trạng thái hiện tại."}</p>
         ) : (
           <>
+            {canRecall && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openDialog("recall")}
+                className="mr-auto inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                <RotateCcw size={14} />
+                Thu hồi
+              </button>
+            )}
             {canDelete && (
               <button
                 type="button"
@@ -258,37 +271,43 @@ export function PostReviewModal({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
+            aria-label={dialog === "recall" ? "Xác nhận thu hồi bài trên Fanpage" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
             onClick={(e) => e.stopPropagation()}
             className={cn(
               "w-full max-w-md rounded-2xl border bg-surface p-5 shadow-2xl",
-              dialog === "delete" || dialog === "edit" ? "border-rose-500/40" : "border-line-accent",
+              dialog !== "approve" ? "border-rose-500/40" : "border-line-accent",
             )}
           >
             <div className="flex items-start gap-3">
               <div
                 className={cn(
                   "flex size-10 shrink-0 items-center justify-center rounded-xl",
-                  dialog === "delete" || dialog === "edit" ? "bg-rose-500/15 text-rose-300" : "bg-accent-muted text-accent",
+                  dialog !== "approve" ? "bg-rose-500/15 text-rose-300" : "bg-accent-muted text-accent",
                 )}
               >
-                {dialog === "delete" ? <Trash2 size={18} /> : dialog === "edit" ? <MessageSquareWarning size={18} /> : <CheckCircle2 size={18} />}
+                {dialog === "recall" ? <RotateCcw size={18} /> : dialog === "delete" ? <Trash2 size={18} /> : dialog === "edit" ? <MessageSquareWarning size={18} /> : <CheckCircle2 size={18} />}
               </div>
               <div className="min-w-0">
                 <h4 className="text-base font-semibold text-fg">
-                  {dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : approveLabel}
+                  {dialog === "recall" ? "Thu hồi bài đã đăng?" : dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : approveLabel}
                 </h4>
                 <p className="mt-0.5 line-clamp-2 text-xs text-fg-3">{title}</p>
               </div>
             </div>
 
-            {dialog === "edit" ? (
+            {dialog === "recall" && (
+              <p className="mt-4 text-sm leading-relaxed text-fg-2">
+                Bài đã đăng sẽ bị gỡ khỏi Fanpage, các tương tác trên bài cũ không thể khôi phục.
+                Bản nội dung được giữ lại để sửa theo lý do bên dưới; sửa xong sẽ quay về Chờ duyệt cho Admin.
+              </p>
+            )}
+            {dialog === "edit" || dialog === "recall" ? (
               <div className="mt-4 space-y-2">
-                <label htmlFor="edit-reason" className="block text-xs font-semibold text-fg">
-                  Lý do yêu cầu sửa <span className="text-rose-300">*</span>
+                <label htmlFor={reasonId} className="block text-xs font-semibold text-fg">
+                  {dialog === "recall" ? "Lý do thu hồi và nội dung cần sửa" : "Lý do yêu cầu sửa"} <span className="text-rose-300">*</span>
                 </label>
                 <textarea
-                  id="edit-reason"
+                  id={reasonId}
                   rows={5}
                   autoFocus
                   maxLength={1500}
@@ -326,7 +345,17 @@ export function PostReviewModal({
               >
                 {dialog === "delete" ? "Giữ lại bài" : "Huỷ"}
               </button>
-              {dialog === "delete" ? (
+              {dialog === "recall" ? (
+                <button
+                  type="button"
+                  disabled={busy || !reasonOk}
+                  onClick={() => void run("recall", reason.trim())}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-600 px-5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                >
+                  {busy ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                  {busy ? "Đang gỡ bài..." : "Xác nhận thu hồi"}
+                </button>
+              ) : dialog === "delete" ? (
                 <button
                   type="button"
                   disabled={busy}

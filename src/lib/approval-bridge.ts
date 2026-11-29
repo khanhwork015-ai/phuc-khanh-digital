@@ -40,7 +40,7 @@ export type BridgePost = {
   body: string;
 };
 
-export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "delete";
+export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "delete" | "recall";
 
 export type BridgeDecisionResult = {
   ok: boolean;
@@ -139,13 +139,14 @@ export async function decideBridgePost(input: {
   ];
   if (input.needsCustomer !== undefined) args.push("--needs-customer", input.needsCustomer ? "1" : "0");
   try {
-    if (input.action === "delete") {
+    if (input.action === "delete" || input.action === "recall") {
       const server = getApprovalServerPath();
       if (!server) throw new Error("Không tìm thấy hệ thống duyệt bài Javis.");
       return (await runEngine(
-        ["--server", server, "--file", input.file, "--actor-role", input.actorRole, "--actor", input.actorUsername],
-        60_000,
-        path.join(process.cwd(), "tools", "approval-ui", "delete_post.py"),
+        ["--server", server, "--file", input.file, "--actor-role", input.actorRole, "--actor", input.actorUsername,
+          ...(input.action === "recall" ? ["--reason", input.feedback ?? ""] : [])],
+        input.action === "recall" ? 120_000 : 60_000,
+        path.join(process.cwd(), "tools", "approval-ui", input.action === "recall" ? "recall_post.py" : "delete_post.py"),
       )) as BridgeDecisionResult;
     }
     const res = (await runEngine(args)) as BridgeDecisionResult;
@@ -161,15 +162,16 @@ export function customerCanSee(post: BridgePost): boolean {
   return post.status === "Sửa lại" && post.edit_requested_by_role === "customer";
 }
 
-export function adminActions(post: BridgePost): BridgeAction[] {
-  const acts: BridgeAction[] = ["delete"];
-  if (post.status === "Chờ duyệt") acts.push("approve");
+export function adminActions(post: Pick<BridgePost, "status">): BridgeAction[] {
+  const acts: BridgeAction[] = [];
+  if (post.status === "Chờ duyệt") acts.push("delete", "approve");
+  if (post.status === "Đã đăng") acts.push("recall");
   if (post.status === "Đã duyệt") acts.push("retry_schedule");
   if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
   return acts;
 }
 
-export function customerActions(post: BridgePost): BridgeAction[] {
+export function customerActions(post: Pick<BridgePost, "status">): BridgeAction[] {
   const acts: BridgeAction[] = [];
   if (post.status === "Chờ khách duyệt") acts.push("approve");
   if (["Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");

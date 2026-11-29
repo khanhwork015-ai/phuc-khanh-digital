@@ -7,11 +7,11 @@ import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 
 const adminDecisionSchema = z
   .object({
-    action: z.enum(["approve", "request_edit", "retry_schedule", "delete"]),
+    action: z.enum(["approve", "request_edit", "retry_schedule", "delete", "recall"]),
     feedback: z.string().trim().max(1500, "Lý do tối đa 1500 ký tự.").optional(),
   })
-  .refine((d) => d.action !== "request_edit" || (d.feedback && d.feedback.length >= 3), {
-    message: "Vui lòng ghi rõ lý do cần sửa (tối thiểu 3 ký tự).",
+  .refine((d) => !["request_edit", "recall"].includes(d.action) || (d.feedback && d.feedback.length >= 3), {
+    message: "Vui lòng ghi rõ lý do cần sửa hoặc thu hồi (tối thiểu 3 ký tự).",
   });
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

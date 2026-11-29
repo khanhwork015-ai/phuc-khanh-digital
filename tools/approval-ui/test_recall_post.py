@@ -1,0 +1,158 @@
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import recall_post as recall
+
+
+spec = importlib.util.spec_from_file_location("approval_engine", Path(__file__).with_name("server.py"))
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+
+
+class RecallPostTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.post = self.root / "brand" / "bai-nhap" / "post.md"
+        self.post.parent.mkdir(parents=True)
+        self.post.write_text('---\nstatus: "Đã đăng"\npost_id: "123_456"\npublished_at: "2026-11-29"\n'
+                             'admin_approved_at: "old"\ncustomer_approved_at: "old"\n'
+                             'publish_job_id: "old-job"\nscheduled_at: "2026-11-29"\n---\nCaption\n', encoding="utf-8")
+        self.remove = Mock()
+        self.revision = Mock(return_value={"ok": True, "job_id": "revision-1"})
+        self.sync = Mock()
+        patches = [patch.object(engine, "FANPAGES_DIR", self.root),
+                   patch.object(engine, "get_page_info", return_value={"page_id": "123"}),
+                   patch.object(engine, "queue_revision", self.revision),
+                   patch.object(engine, "sync_pending_queue_file", self.sync),
+                   patch.object(engine, "audit", Mock()),
+                   patch.object(recall, "remove_facebook_post", self.remove)]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def recall(self, role="admin", reason="Sửa thông tin giá"):
+        return recall.recall_post(engine, "brand/bai-nhap/post.md", role, "tester", reason)
+
+    def meta(self):
+        return engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))[0]
+
+    def test_facebook_removal_precedes_revision_and_clears_old_approvals(self):
+        def removed(*args):
+            self.assertEqual(self.meta()["status"], "Đã đăng")
+            self.revision.assert_not_called()
+        self.remove.side_effect = removed
+        self.assertTrue(self.recall()["ok"])
+        self.remove.assert_called_once_with(engine, "123_456", "123")
+        meta = self.meta()
+        self.assertEqual(meta["status"], "Sửa lại")
+        self.assertEqual(meta["feedback"], "Sửa thông tin giá")
+        self.assertEqual(meta["recall_removed_post_id"], "123_456")
+        for field in ["post_id", "published_at", "scheduled_at", "publish_job_id", "admin_approved_at", "customer_approved_at"]:
+            self.assertEqual(meta[field], "")
+        self.assertIn("Thu hồi bởi Admin tester", self.post.read_text(encoding="utf-8"))
+        self.revision.assert_called_once()
+        self.assertEqual(self.revision.call_args.args[1], "Sửa thông tin giá")
+
+    def test_failed_facebook_removal_preserves_published_post_exactly(self):
+        original = self.post.read_bytes()
+        self.remove.side_effect = ValueError("Facebook unavailable")
+        with self.assertRaises(ValueError):
+            self.recall()
+        self.assertEqual(self.post.read_bytes(), original)
+        self.revision.assert_not_called()
+
+    def test_requires_admin_and_reason(self):
+        for role in ["customer", "moderator"]:
+            with self.assertRaises(PermissionError):
+                self.recall(role=role)
+        for reason in ["", "  ", "ab", "x" * 1501]:
+            with self.assertRaises(ValueError):
+                self.recall(reason=reason)
+        self.remove.assert_not_called()
+
+    def test_rejects_nonpublished_missing_or_mismatched_ids(self):
+        for fields in [{"status": "Chờ duyệt"}, {"post_id": ""}, {"post_id": "999_456"}]:
+            meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
+            engine.write_post(self.post, {**meta, "status": "Đã đăng", "post_id": "123_456", **fields}, body)
+            with self.assertRaises((PermissionError, ValueError)):
+                self.recall()
+        self.remove.assert_not_called()
+
+    def test_persisted_receipt_recovers_without_second_facebook_delete(self):
+        meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
+        meta.update(recall_removed_post_id="123_456", recall_reason="Lý do đã xác nhận")
+        engine.write_post(self.post, meta, body)
+        self.assertTrue(self.recall()["ok"])
+        self.remove.assert_not_called()
+        self.assertEqual(self.meta()["feedback"], "Lý do đã xác nhận")
+
+    def test_revision_error_keeps_removed_post_in_editing_with_reason(self):
+        self.revision.return_value = {"ok": False}
+        result = self.recall()
+        self.assertTrue(result["ok"])
+        self.assertIn("chưa giao", result["message"])
+        self.assertEqual(self.meta()["status"], "Sửa lại")
+        self.assertEqual(self.meta()["feedback"], "Sửa thông tin giá")
+
+    def test_duplicate_request_does_not_remove_or_queue_twice(self):
+        self.recall()
+        with self.assertRaises(PermissionError):
+            self.recall()
+        self.remove.assert_called_once()
+        self.revision.assert_called_once()
+
+    def test_revised_post_returns_to_admin_review(self):
+        self.recall()
+        with patch.object(engine, "sync_pending_queue_file", Mock()):
+            engine.cli_set_status("brand/bai-nhap/post.md", status=engine.STATUS_CHO_DUYET,
+                                  feedback="", _note="Đã sửa giá")
+        self.assertEqual(self.meta()["status"], "Chờ duyệt")
+        self.assertEqual(self.meta()["admin_approved_at"], "")
+
+
+class HubTests(unittest.TestCase):
+    def rpc(self, result, lazy=False):
+        responses = [io.BytesIO(json.dumps({"result": {"tools": [{"name": "javis_run_tool" if lazy else "fb_page_delete"}]}}).encode()),
+                     io.BytesIO(json.dumps({"result": result}).encode())]
+        opener = Mock()
+        opener.open.side_effect = responses
+        return opener
+
+    def test_calls_real_delete_tool_through_authenticated_hub(self):
+        for lazy in [False, True]:
+            opener = self.rpc({"content": [{"type": "text", "text": json.dumps({"ok": True, "post_id": "123_456"})}]}, lazy)
+            with patch.dict(os.environ, {"JAVIS_HUB_TOKEN": "test-only-token", "JAVIS_HUB_URL": "http://127.0.0.1:7777/hub/mcp"}), \
+                 patch.object(recall.urllib.request, "build_opener", return_value=opener):
+                recall.remove_facebook_post(engine, "123_456", "123")
+            request = opener.open.call_args.args[0]
+            payload = json.loads(request.data)
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-only-token")
+            self.assertEqual(payload["params"]["name"], "javis_run_tool" if lazy else "fb_page_delete")
+
+    def test_requires_positive_acknowledgement_for_exact_post(self):
+        for result in [{"isError": True}, {"content": [{"type": "text", "text": "ERROR: denied"}]},
+                       {"content": [{"type": "text", "text": '{"ok":false,"post_id":"123_456"}'}]},
+                       {"content": [{"type": "text", "text": '{"ok":true,"post_id":"other"}'}]}]:
+            with patch.dict(os.environ, {"JAVIS_HUB_TOKEN": "test-only-token", "JAVIS_HUB_URL": "http://127.0.0.1:7777/hub/mcp"}), \
+                 patch.object(recall.urllib.request, "build_opener", return_value=self.rpc(result)):
+                with self.assertRaises(ValueError):
+                    recall.remove_facebook_post(engine, "123_456", "123")
+
+    def test_does_not_send_hub_credentials_to_remote_host(self):
+        with patch.dict(os.environ, {"JAVIS_HUB_URL": "https://example.com/hub/mcp"}), \
+             patch.object(recall.urllib.request, "build_opener") as opener:
+            with self.assertRaises(ValueError):
+                recall.remove_facebook_post(engine, "123_456", "123")
+            opener.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
