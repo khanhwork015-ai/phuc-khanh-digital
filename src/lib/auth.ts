@@ -4,6 +4,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import type { UserRole } from "@/db/types";
 import { SESSION_COOKIE_NAME } from "@/lib/auth-constants";
 import { hashPassword, hashSessionToken, verifyPassword } from "@/lib/password";
+import { getUserCustomerIds } from "@/lib/fanpage-access";
 
 export { SESSION_COOKIE_NAME, hashPassword, hashSessionToken, verifyPassword };
 
@@ -14,6 +15,7 @@ export type SessionUser = {
   username: string;
   role: UserRole;
   customerId: string | null;
+  customerIds: string[];
   hasPin: boolean;
 };
 
@@ -75,6 +77,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     username: row.username,
     role: row.role,
     customerId: row.customer_id,
+    customerIds: getUserCustomerIds(db, row.id),
     hasPin: Boolean(row.pin_hash),
   };
 }

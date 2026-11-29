@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hashPassword } from "@/lib/password";
+import { migrateFanpageAccess } from "@/lib/fanpage-access";
 
 const globalForSqlite = globalThis as unknown as {
   pkSqlite?: DatabaseSync;
@@ -111,6 +112,8 @@ function initSchema(db: DatabaseSync) {
     `);
   }
 
+  migrateFanpageAccess(db);
+
   const adminUsername = process.env.SEED_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   if (adminUsername && adminPassword) {
@@ -129,6 +132,12 @@ export function getSqliteDb(): DatabaseSync {
     const dbPath = process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data", "phuckhanh.db");
     mkdirSync(path.dirname(dbPath), { recursive: true });
     const db = new DatabaseSync(dbPath);
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'users'").get() &&
+        !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user_fanpage_access'").get()) {
+      const backupDir = path.join(path.dirname(dbPath), "backups");
+      mkdirSync(backupDir, { recursive: true });
+      db.prepare("VACUUM INTO ?").run(path.join(backupDir, `before-fanpage-access-${Date.now()}.sqlite`));
+    }
     initSchema(db);
     globalForSqlite.pkSqlite = db;
   }

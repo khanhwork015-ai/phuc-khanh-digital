@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireDashboardReadApi } from "@/lib/api-auth";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 type CustomerRow = {
   id: string;
@@ -56,10 +57,9 @@ export async function GET() {
 
   const accountRows = db
     .prepare(
-      `SELECT customer_id AS customerId, count(*) AS total
-       FROM users
-       WHERE role = 'CUSTOMER' AND is_active = 1 AND customer_id IS NOT NULL
-       GROUP BY customer_id`,
+      `SELECT a.customer_id AS customerId, count(*) AS total
+       FROM user_fanpage_access a JOIN users u ON u.id = a.user_id
+       WHERE u.role = 'CUSTOMER' AND u.is_active = 1 GROUP BY a.customer_id`,
     )
     .all() as AccountCountRow[];
 
@@ -84,7 +84,7 @@ export async function GET() {
     accountMap.set(row.customerId, row.total);
   }
 
-  const fanpages = customers.map((c) => {
+  const fanpages = customers.filter((c) => canAccessCustomer(auth.user, c.id)).map((c) => {
     const counts = countsMap.get(c.id) ?? {
       pending_review: 0,
       pending_client: 0,
@@ -103,5 +103,5 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ ok: true, javisSync, fanpages });
+  return NextResponse.json({ ok: true, javisSync: auth.user.role === "MODERATOR" ? undefined : javisSync, fanpages });
 }

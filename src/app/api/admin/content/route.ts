@@ -3,6 +3,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import { requireDashboardReadApi } from "@/lib/api-auth";
 import { adminActions, listBrandLinks, listBridgePosts, mediaUrlFor } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 export async function GET() {
   const auth = await requireDashboardReadApi();
@@ -22,7 +23,7 @@ export async function GET() {
 
   const rows = db
     .prepare(
-      `SELECT ci.id, ci.javis_item_id AS file, ci.title, ci.caption, ci.media_urls AS mediaUrlsJson,
+      `SELECT ci.id, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.title, ci.caption, ci.media_urls AS mediaUrlsJson,
               ci.status, ci.scheduled_at AS scheduledAt, ci.updated_at AS updatedAt,
               c.business_name AS customerName, c.javis_client_slug AS customerSlug
        FROM content_items ci
@@ -30,6 +31,7 @@ export async function GET() {
     )
     .all() as Array<{
     id: string;
+    customerId: string;
     file: string;
     title: string;
     caption: string;
@@ -42,8 +44,10 @@ export async function GET() {
   }>;
 
   const isAdmin = auth.user.role === "ADMIN";
+  const isModerator = auth.user.role === "MODERATOR";
   const order = ["pending_review", "changes_requested", "approved", "pending_client", "scheduled", "published"];
   const items = rows
+    .filter((r) => canAccessCustomer(auth.user, r.customerId))
     .map((r) => {
       const post = posts.get(r.file);
       const slug = post?.fanpage_slug || r.customerSlug || "";
@@ -67,7 +71,8 @@ export async function GET() {
         scheduleError: post?.schedule_error ?? "",
         editRequestedByRole: post?.edit_requested_by_role ?? "",
         postId: post?.post_id ?? "",
-        actions: isAdmin && post ? adminActions(post) : [],
+        actions: (isAdmin || isModerator) && post
+          ? adminActions(post).filter((action) => isAdmin || (action !== "delete" && action !== "recall")) : [],
       };
     })
     .sort(
@@ -76,5 +81,5 @@ export async function GET() {
         (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999"),
     );
 
-  return NextResponse.json({ ok: true, syncResult, items });
+  return NextResponse.json({ ok: true, syncResult: isModerator ? { enabled: syncResult.enabled, contentSynced: items.length } : syncResult, items });
 }

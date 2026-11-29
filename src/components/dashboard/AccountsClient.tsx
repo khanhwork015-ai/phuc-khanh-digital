@@ -2,10 +2,10 @@
 
 import { KeyRound, Lock, Plus, RotateCcw, Shield, Trash2, Unlock } from "lucide-react";
 import { m } from "motion/react";
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { SelectDropdown } from "@/components/ui/SelectDropdown";
-import { userRoles, type UserRole } from "@/db/types";
+import { AccountPermissionsFields } from "@/components/dashboard/AccountPermissionsFields";
+import type { UserRole } from "@/db/types";
 import { roleLabels } from "@/lib/permissions";
 import { easeOutExpo } from "@/lib/theme";
 
@@ -19,6 +19,8 @@ type AccountRow = {
   customerName: string | null;
   customerCode: string | null;
   lastLoginAt: string | null;
+  customerIds: string[];
+  customers: CustomerOption[];
 };
 
 type CustomerOption = {
@@ -42,8 +44,13 @@ export function AccountsClient({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("CUSTOMER");
-  const [customerId, setCustomerId] = useState("");
+  const [customerIds, setCustomerIds] = useState<string[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [permissionsTarget, setPermissionsTarget] = useState<AccountRow | null>(null);
+  const [permissionRole, setPermissionRole] = useState<UserRole>("CUSTOMER");
+  const [permissionCustomerIds, setPermissionCustomerIds] = useState<string[]>([]);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
+  const accountFormRef = useRef<HTMLFormElement>(null);
 
   const [resetTarget, setResetTarget] = useState<AccountRow | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -59,6 +66,26 @@ export function AccountsClient({
     errorMessage: string | null;
     action: () => Promise<void>;
   } | null>(null);
+
+  useEffect(() => {
+    if (!showCreate && !permissionsTarget) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    accountFormRef.current?.querySelector<HTMLElement>("button, input")?.focus();
+    return () => previousFocus?.focus();
+  }, [showCreate, permissionsTarget]);
+
+  function handleFormKeys(event: KeyboardEvent<HTMLFormElement>) {
+    if (confirmState) return;
+    if (event.key === "Escape") {
+      event.preventDefault(); setShowCreate(false); setPermissionsTarget(null);
+    }
+    if (event.key !== "Tab") return;
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)"))
+      .filter((control) => control.offsetParent !== null);
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  }
 
   async function loadAll() {
     setLoading(true);
@@ -84,20 +111,19 @@ export function AccountsClient({
       setCreateError("Vui lòng nhập username (tối thiểu 3 ký tự) và mật khẩu (tối thiểu 8 ký tự).");
       return;
     }
-    if (role === "CUSTOMER" && !customerId) {
-      setCreateError("Tài khoản Khách hàng bắt buộc phải chọn hồ sơ khách hàng liên kết.");
+    if (role === "CUSTOMER" && customerIds.length === 0) {
+      setCreateError("Tài khoản khách cần ít nhất một Fanpage được gán.");
       return;
     }
 
-    const chosen = customers.find((c) => c.id === customerId);
-    const targetDesc = role === "CUSTOMER" ? chosen?.businessName ?? "khách hàng" : roleLabels[role];
+    const targetDesc = customers.filter((c) => customerIds.includes(c.id)).map((c) => c.businessName).join(", ") || "Chưa được gán Fanpage";
 
     setConfirmState({
       open: true,
       title: `Cấp tài khoản "${username.trim()}"`,
-      description: `Vai trò: ${roleLabels[role]}${role === "CUSTOMER" ? ` — liên kết ${targetDesc}` : ""}.`,
+      description: `Vai trò: ${roleLabels[role]}. ${role === "CUSTOMER" || role === "MODERATOR" ? `Fanpage: ${targetDesc}.` : role === "ADMIN" ? "Tài khoản này có toàn quyền, bao gồm cấp quyền cho người khác." : "Được xem toàn bộ dữ liệu."}`,
       confirmLabel: "Cấp tài khoản",
-      variant: "default",
+      variant: role === "ADMIN" ? "danger" : "default",
       errorMessage: null,
       action: async () => {
         const res = await fetch("/api/admin/accounts", {
@@ -107,7 +133,7 @@ export function AccountsClient({
             username: username.trim(),
             password,
             role,
-            customerId: role === "CUSTOMER" ? customerId : undefined,
+            customerIds: role === "CUSTOMER" || role === "MODERATOR" ? customerIds : [],
           }),
         });
         const data = (await res.json()) as { ok?: boolean; message?: string };
@@ -119,8 +145,42 @@ export function AccountsClient({
         setUsername("");
         setPassword("");
         setRole("CUSTOMER");
-        setCustomerId("");
+        setCustomerIds([]);
         setConfirmState(null);
+        await loadAll();
+      },
+    });
+  }
+
+  function requestUpdatePermissions(event: React.FormEvent) {
+    event.preventDefault();
+    if (!permissionsTarget) return;
+    if (permissionRole === "CUSTOMER" && permissionCustomerIds.length === 0) {
+      setPermissionsError("Tài khoản khách cần ít nhất một Fanpage được gán.");
+      return;
+    }
+    const target = permissionsTarget;
+    const nextIds = permissionRole === "CUSTOMER" || permissionRole === "MODERATOR" ? permissionCustomerIds : [];
+    const names = customers.filter((c) => nextIds.includes(c.id)).map((c) => c.businessName).join(", ");
+    setConfirmState({
+      open: true,
+      title: `Phân quyền cho "${target.username}"`,
+      description: `${roleLabels[target.role]} → ${roleLabels[permissionRole]}. ${permissionRole === "ADMIN" ? "Tài khoản sẽ có toàn quyền, bao gồm cấp quyền cho người khác." : nextIds.length ? `Fanpage: ${names}.` : permissionRole === "MODERATOR" ? "Chưa được gán Fanpage, chưa có quyền duyệt bài." : "Được xem toàn bộ dữ liệu."} Người dùng cần đăng nhập lại sau thay đổi.`,
+      confirmLabel: "Lưu phân quyền",
+      variant: permissionRole === "ADMIN" ? "danger" : "default",
+      errorMessage: null,
+      action: async () => {
+        const res = await fetch(`/api/admin/accounts/${target.id}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: permissionRole, customerIds: nextIds }),
+        });
+        const data = (await res.json()) as { ok?: boolean; message?: string };
+        if (!res.ok || !data.ok) {
+          setConfirmState((prev) => prev ? { ...prev, errorMessage: data.message ?? "Không lưu được phân quyền." } : null);
+          return;
+        }
+        setConfirmState(null);
+        setPermissionsTarget(null);
         await loadAll();
       },
     });
@@ -292,8 +352,8 @@ export function AccountsClient({
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-fg">{acc.username}</p>
                     <p className="truncate text-xs text-fg-3">
-                      {acc.customerName
-                        ? `Khách hàng: ${acc.customerCode} · ${acc.customerName}`
+                      {acc.customers.length > 0
+                        ? `${acc.customers.length} Fanpage: ${acc.customers.map((page) => page.businessName).join(", ")}`
                         : "Tài khoản nội bộ"}
                     </p>
                   </div>
@@ -303,6 +363,14 @@ export function AccountsClient({
                       <Shield size={11} />
                       {roleLabels[acc.role] ?? acc.role}
                     </span>
+                    {canEdit && acc.id !== currentUserId && (
+                      <button type="button" onClick={() => {
+                        setPermissionsTarget(acc); setPermissionRole(acc.role);
+                        setPermissionCustomerIds(acc.customerIds); setPermissionsError(null);
+                      }} className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs text-fg-2 hover:border-line-strong hover:text-fg">
+                        <Shield size={12} />Phân quyền
+                      </button>
+                    )}
                   </div>
 
                   <div>
@@ -394,39 +462,18 @@ export function AccountsClient({
       {showCreate && canEdit && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
           <form
+            ref={accountFormRef} onKeyDown={handleFormKeys}
             onSubmit={requestCreateAccount}
-            className="w-full max-w-md rounded-t-2xl border border-line bg-surface p-5 sm:rounded-2xl sm:p-6"
+            role="dialog" aria-modal="true" aria-label="Cấp tài khoản mới"
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface p-5 sm:rounded-2xl sm:p-6"
           >
             <h2 className="text-lg font-semibold text-fg">Cấp tài khoản mới</h2>
             <div className="mt-4 space-y-3">
+              <AccountPermissionsFields role={role} onRoleChange={setRole} customerIds={customerIds} onCustomersChange={setCustomerIds} customers={customers} />
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Vai trò *</label>
-                <SelectDropdown
-                  ariaLabel="Chọn vai trò"
-                  value={role}
-                  onChange={(val) => setRole(val as UserRole)}
-                  options={userRoles.map((r) => ({ value: r, label: roleLabels[r] }))}
-                />
-              </div>
-              {role === "CUSTOMER" && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-fg-2">Chọn khách hàng *</label>
-                  <SelectDropdown
-                    ariaLabel="Chọn khách hàng"
-                    value={customerId}
-                    onChange={setCustomerId}
-                    placeholder="-- Chọn khách hàng --"
-                    options={customers.map((c) => ({
-                      value: c.id,
-                      label: `${c.code} - ${c.businessName}`,
-                      avatarText: c.businessName.charAt(0).toUpperCase(),
-                    }))}
-                  />
-                </div>
-              )}
-              <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Tên đăng nhập *</label>
+                <label htmlFor="create-account-username" className="mb-1 block text-xs font-medium text-fg-2">Tên đăng nhập *</label>
                 <input
+                  id="create-account-username" name="username" autoComplete="username" spellCheck={false}
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -435,8 +482,9 @@ export function AccountsClient({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Mật khẩu ban đầu (tối thiểu 8 ký tự) *</label>
+                <label htmlFor="create-account-password" className="mb-1 block text-xs font-medium text-fg-2">Mật khẩu ban đầu (tối thiểu 8 ký tự) *</label>
                 <input
+                  id="create-account-password" name="password" autoComplete="new-password"
                   required
                   type="text"
                   value={password}
@@ -448,7 +496,7 @@ export function AccountsClient({
             </div>
 
             {createError && (
-              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+              <div role="alert" className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200">
                 {createError}
               </div>
             )}
@@ -467,6 +515,22 @@ export function AccountsClient({
               >
                 Tiếp tục xác nhận
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {permissionsTarget && canEdit && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+          <form ref={accountFormRef} onKeyDown={handleFormKeys} onSubmit={requestUpdatePermissions} role="dialog" aria-modal="true" aria-label={`Phân quyền ${permissionsTarget.username}`}
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface p-5 sm:rounded-2xl sm:p-6">
+            <h2 className="mb-4 break-words text-lg font-semibold text-fg">Phân quyền: {permissionsTarget.username}</h2>
+            <AccountPermissionsFields role={permissionRole} onRoleChange={setPermissionRole} customerIds={permissionCustomerIds}
+              onCustomersChange={setPermissionCustomerIds} customers={customers} />
+            {permissionsError && <p role="alert" className="mt-3 text-xs text-red-300">{permissionsError}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setPermissionsTarget(null)} className="h-10 rounded-xl border border-line px-4 text-sm text-fg-2">Huỷ</button>
+              <button type="submit" className="h-10 rounded-xl bg-accent px-4 text-sm font-semibold text-canvas hover:bg-accent-hover">Tiếp tục xác nhận</button>
             </div>
           </form>
         </div>

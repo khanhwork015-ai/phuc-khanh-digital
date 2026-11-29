@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import ts from "typescript";
+import { migrateFanpageAccess, getUserCustomerIds, replaceUserCustomers } from "./fanpage-access.ts";
+import { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso } from "./approval-bridge.ts";
+import { accountChangeError } from "./account-access.ts";
+
+const nativeRequire = createRequire(import.meta.url);
+const pageA = "00000000-0000-4000-8000-000000000001";
+const pageB = "00000000-0000-4000-8000-000000000002";
+const pageC = "00000000-0000-4000-8000-000000000003";
+
+function fixture() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`PRAGMA foreign_keys = ON;
+    CREATE TABLE customers (id TEXT PRIMARY KEY, code TEXT, business_name TEXT, javis_client_slug TEXT,
+      require_customer_approval INTEGER DEFAULT 1, updated_at TEXT, full_name TEXT, plan TEXT DEFAULT 'standard',
+      contract_status TEXT DEFAULT 'active', fanpage_url TEXT);
+    CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, role TEXT, is_active INTEGER,
+      customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, created_at TEXT, updated_at TEXT, last_login_at TEXT);
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE content_items (id TEXT PRIMARY KEY, customer_id TEXT, javis_item_id TEXT, title TEXT,
+      caption TEXT DEFAULT '', media_urls TEXT DEFAULT '[]', status TEXT DEFAULT 'pending_review', scheduled_at TEXT, updated_at TEXT);
+    CREATE TABLE brand_assets (id TEXT, customer_id TEXT, title TEXT, asset_type TEXT, file_url TEXT, metadata TEXT, updated_at TEXT);
+    INSERT INTO users (id, username, role, is_active) VALUES
+      ('admin', 'admin', 'ADMIN', 1), ('mod', 'mod', 'MODERATOR', 1), ('client', 'client', 'CUSTOMER', 1);`);
+  for (const [id, slug] of [[pageA, "page-a"], [pageB, "page-b"], [pageC, "page-c"]]) {
+    db.prepare("INSERT INTO customers (id, code, business_name, javis_client_slug) VALUES (?, ?, ?, ?)").run(id, slug, slug, slug);
+    db.prepare("INSERT INTO content_items (id, customer_id, javis_item_id, title, scheduled_at) VALUES (?, ?, ?, ?, ?)")
+      .run(slug, id, `${slug}/bai-nhap/post.md`, slug, "2026-12-01T08:00:00Z");
+  }
+  migrateFanpageAccess(db);
+  replaceUserCustomers(db, "client", [pageA, pageB]);
+  replaceUserCustomers(db, "mod", [pageA]);
+  const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null };
+  const posts = ["page-a", "page-b", "page-c"].map((slug) => ({
+    file: `${slug}/bai-nhap/post.md`, fanpage_slug: slug, fanpage_name: slug, title: slug,
+    status: "Chờ khách duyệt", body: "Caption", images: [], feedback: "", post_id: "", edit_requested_by_role: "",
+  }));
+  const overrides: Record<string, unknown> = {
+    "@/db/sqlite": { getSqliteDb: () => db },
+    "@/lib/auth": {
+      getSessionUser: async () => {
+        const row = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(state.actorId) as
+          { id: string; username: string; role: string; customer_id: string | null } | undefined;
+        return row ? { id: row.id, username: row.username, role: row.role, customerId: row.customer_id,
+          customerIds: getUserCustomerIds(db, row.id), hasPin: true } : null;
+      },
+      hashPassword: () => "test-hash", verifyPassword: () => true,
+    },
+    "@/lib/javis-fs": { syncFromJavisLocalDir: async () => ({ enabled: true, contentSynced: 3 }), getJavisFanpagesDir: () => state.mediaRoot },
+    "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso,
+      listBridgePosts: async () => posts, listBrandLinks: async () => ({ brands: [] }),
+      decideBridgePost: async (input: Record<string, unknown>) => { state.decisions.push(input); return { ok: true }; } },
+  };
+  const modules = new Map<string, { exports: Record<string, unknown> }>();
+  function load(relative: string): Record<string, (...args: never[]) => Promise<Response>> {
+    const filename = path.resolve(relative);
+    if (modules.has(filename)) return modules.get(filename)!.exports as ReturnType<typeof load>;
+    const loadedModule = { exports: {} };
+    modules.set(filename, loadedModule);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
+    } }).outputText;
+    const wrapper = vm.runInNewContext(`(function(require, module, exports) { ${output}\n })`, { crypto, URL, Buffer, console, process });
+    wrapper((name: string) => {
+      if (name in overrides) return overrides[name];
+      if (name.startsWith("@/")) return load(`src/${name.slice(2)}.ts`);
+      if (name.startsWith(".")) return load(path.resolve(path.dirname(filename), name));
+      return nativeRequire(name);
+    }, loadedModule, loadedModule.exports);
+    return loadedModule.exports as ReturnType<typeof load>;
+  }
+  async function call(route: string, method: string, body?: unknown, id?: string, query = "") {
+    const handler = load(`src/app/api/${route}/route.ts`)[method] as unknown as
+      (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
+    return handler(new Request(`https://example.com/api/${route}${query}`, {
+      method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
+    }), { params: Promise.resolve({ id: id ?? "" }) });
+  }
+  return { db, state, call };
+}
+
+test("Chỉ Admin có thể đọc, tạo hoặc đổi quyền tài khoản qua API", async () => {
+  const { db, state, call } = fixture();
+  try {
+    for (const actor of ["mod", "client"]) {
+      state.actorId = actor;
+      assert.equal((await call("admin/accounts", "GET")).status, 403);
+      assert.equal((await call("admin/accounts", "POST", { username: "evil", password: "password123", role: "ADMIN" })).status, 403);
+      assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "ADMIN" }, actor)).status, 403);
+    }
+    assert.equal(db.prepare("SELECT 1 FROM users WHERE username = 'evil'").get(), undefined);
+  } finally { db.close(); }
+});
+
+test("Admin gán nhiều page và cấp quyền riêng, thay đổi sẽ thu hồi phiên cũ", async () => {
+  const { db, call } = fixture();
+  try {
+    db.prepare("INSERT INTO sessions VALUES ('old-session', 'mod')").run();
+    assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "MODERATOR", customerIds: [pageA, pageB] }, "mod")).status, 200);
+    assert.deepEqual(getUserCustomerIds(db, "mod"), [pageA, pageB]);
+    assert.equal(db.prepare("SELECT 1 FROM sessions WHERE user_id = 'mod'").get(), undefined);
+    assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "ADMIN" }, "mod")).status, 200);
+    assert.equal((db.prepare("SELECT role FROM users WHERE id = 'mod'").get() as { role: string }).role, "ADMIN");
+    assert.deepEqual(getUserCustomerIds(db, "mod"), []);
+  } finally { db.close(); }
+});
+
+test("Tạo tài khoản khách nhiều page, dữ liệu sai không tạo tài khoản dở dang", async () => {
+  const { db, call } = fixture();
+  try {
+    const created = await call("admin/accounts", "POST", { username: "multi.client", password: "password123", role: "CUSTOMER", customerIds: [pageA, pageB] });
+    assert.equal(created.status, 201);
+    const user = await created.json();
+    assert.deepEqual(getUserCustomerIds(db, user.account.id), [pageA, pageB]);
+    assert.equal((await call("admin/accounts", "POST", { username: "multi.client", password: "password123", role: "CUSTOMER", customerIds: [pageC] })).status, 409);
+    assert.deepEqual(getUserCustomerIds(db, user.account.id), [pageA, pageB]);
+    assert.equal((await call("admin/accounts", "POST", { username: "no.pages", password: "password123", role: "CUSTOMER", customerIds: [] })).status, 400);
+    assert.equal((await call("admin/accounts", "POST", { username: "bad.page", password: "password123", role: "MODERATOR", customerIds: ["00000000-0000-4000-8000-000000000099"] })).status, 404);
+    assert.equal(db.prepare("SELECT 1 FROM users WHERE username = 'bad.page'").get(), undefined);
+  } finally { db.close(); }
+});
+
+test("Mod chỉ thấy và duyệt page được gán, không thể huỷ/thu hồi hay đặt lịch page khác", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.actorId = "mod";
+    const list = await (await call("admin/content", "GET")).json();
+    assert.deepEqual(list.items.map((item: { id: string }) => item.id), ["page-a"]);
+    assert.equal(list.items[0].actions.includes("delete"), false);
+    assert.equal((await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a")).status, 200);
+    for (const action of ["approve", "request_edit"]) {
+      assert.equal((await call("admin/content/[id]/decision", "POST", { action, feedback: "Sửa giá" }, "page-b")).status, 404);
+    }
+    for (const action of ["delete", "recall"]) {
+      assert.equal((await call("admin/content/[id]/decision", "POST", { action, feedback: "Sửa giá" }, "page-a")).status, 403);
+    }
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { auto: true }, "page-b")).status, 404);
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { auto: true }, "page-a")).status, 200);
+    assert.equal(state.decisions.length, 1);
+    replaceUserCustomers(db, "mod", []);
+    assert.equal((await (await call("admin/content", "GET")).json()).items.length, 0);
+    assert.equal((await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a")).status, 404);
+  } finally { db.close(); }
+});
+
+test("Khách đổi giữa hai page được gán, không thấy hoặc duyệt page thứ ba", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.actorId = "client";
+    const response = await call("portal/overview", "GET", undefined, undefined, `?customerId=${pageB}`);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.customers.length, 2);
+    assert.equal(data.selectedCustomerId, pageB);
+    assert.deepEqual(data.contentItems.map((item: { id: string }) => item.id), ["page-b"]);
+    assert.equal((await call("portal/overview", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 404);
+    assert.equal((await call("portal/content/[id]/decision", "POST", { action: "approve" }, "page-b")).status, 200);
+    assert.equal((await call("portal/content/[id]/decision", "POST", { action: "approve" }, "page-c")).status, 404);
+    assert.equal(state.decisions.length, 1);
+  } finally { db.close(); }
+});
+
+test("Không hạ quyền chính mình hoặc bỏ tài khoản Admin hoạt động cuối cùng", async () => {
+  const { db, call } = fixture();
+  try {
+    assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "MODERATOR", customerIds: [] }, "admin")).status, 400);
+    assert.equal((await call("admin/accounts/[id]", "DELETE", undefined, "admin")).status, 400);
+    assert.equal((db.prepare("SELECT role FROM users WHERE id = 'admin'").get() as { role: string }).role, "ADMIN");
+    assert.match(accountChangeError(db, "other-admin", "admin", "MODERATOR", true)!, /ít nhất một/);
+  } finally { db.close(); }
+});
+
+test("Ảnh và tài liệu cũng bị giới hạn theo page, chặn đường dẫn vượt thư mục", async () => {
+  const { db, state, call } = fixture();
+  const fixtureRoot = path.join(process.cwd(), "data");
+  mkdirSync(fixtureRoot, { recursive: true });
+  const temp = mkdtempSync(path.join(fixtureRoot, "qa-page-access-"));
+  try {
+    state.mediaRoot = path.join(temp, "fanpages");
+    for (const slug of ["page-a", "page-b", "page-c"]) {
+      mkdirSync(path.join(state.mediaRoot, slug), { recursive: true });
+      writeFileSync(path.join(state.mediaRoot, slug, "image.png"), "test-image");
+    }
+    writeFileSync(path.join(temp, "secret.png"), "outside");
+    state.actorId = "mod";
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-a/image.png")).status, 200);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 404);
+    state.actorId = "client";
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 200);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-c/image.png")).status, 404);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=../secret.png")).status, 404);
+  } finally {
+    db.close();
+    assert.equal(path.dirname(path.resolve(temp)), fixtureRoot);
+    rmSync(temp, { recursive: true, force: true });
+  }
+});

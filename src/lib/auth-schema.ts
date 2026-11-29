@@ -27,15 +27,18 @@ export const createAccountSchema = z
       .max(128, "Mật khẩu tối đa 128 ký tự."),
     role: z.enum(userRoles).default("CUSTOMER"),
     customerId: z.string().uuid("Khách hàng liên kết không hợp lệ.").optional().or(z.literal("")),
+    customerIds: z.array(z.string().uuid("Fanpage được gán không hợp lệ.")).max(300).optional(),
   })
-  .refine((data) => data.role !== "CUSTOMER" || Boolean(data.customerId), {
-    message: "Tài khoản Khách hàng bắt buộc phải gắn với một hồ sơ khách hàng.",
-    path: ["customerId"],
+  .refine((data) => data.role !== "CUSTOMER" || (data.customerIds ? data.customerIds.length > 0 : Boolean(data.customerId)), {
+    message: "Tài khoản Khách hàng cần được gán ít nhất một Fanpage.",
+    path: ["customerIds"],
   });
 
 export const updateAccountSchema = z
   .object({
     isActive: z.boolean().optional(),
+    role: z.enum(userRoles).optional(),
+    customerIds: z.array(z.string().uuid("Fanpage được gán không hợp lệ.")).max(300).optional(),
     resetPin: z.boolean().optional(),
     currentPassword: z.string().min(1, "Vui lòng nhập mật khẩu hiện tại.").optional(),
     newPassword: z

@@ -5,6 +5,7 @@ import type { ContractStatus } from "@/db/types";
 import { requireCustomerManageApi, requireDashboardReadApi } from "@/lib/api-auth";
 import { syncFromJavisLocalDir, upsertCustomerToJavisMarkdown } from "@/lib/javis-fs";
 import { leadPlanLabels } from "@/lib/lead-fields";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 const selectCols = `
   id,
@@ -29,7 +30,8 @@ export async function GET() {
 
   await syncFromJavisLocalDir();
   const db = getSqliteDb();
-  const rows = db.prepare(`SELECT ${selectCols} FROM customers ORDER BY created_at DESC`).all();
+  const rows = (db.prepare(`SELECT ${selectCols} FROM customers ORDER BY created_at DESC`).all() as Array<{ id: string }>)
+    .filter((row) => canAccessCustomer(auth.user, row.id));
   return NextResponse.json({ ok: true, customers: rows });
 }
 

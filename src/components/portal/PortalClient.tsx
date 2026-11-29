@@ -4,7 +4,7 @@ import { ExternalLink, LogOut, Palette, Sparkles } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
 import { BrandKitSummary } from "@/components/ui/BrandKitSummary";
@@ -15,6 +15,8 @@ import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 type PortalOverview = {
+  customers: Array<{ id: string; code: string; businessName: string }>;
+  selectedCustomerId: string;
   customer: {
     code: string;
     businessName: string;
@@ -77,27 +79,33 @@ export function PortalClient({ username }: { username: string }) {
   const [activeTab, setActiveTab] = useState<"content" | "brand">("content");
   const [contentFilter, setContentFilter] = useState<"pending" | "approved" | "published" | "all">("all");
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const requestVersion = useRef(0);
 
-  async function loadOverview(quiet = false) {
+  const loadOverview = useCallback(async (quiet = false) => {
+    const version = ++requestVersion.current;
     if (!quiet) setLoading(true);
+    setError(null);
     try {
-      const res = await fetch("/api/portal/overview", { cache: "no-store" });
+      const query = selectedCustomerId ? `?customerId=${encodeURIComponent(selectedCustomerId)}` : "";
+      const res = await fetch(`/api/portal/overview${query}`, { cache: "no-store" });
       const json = (await res.json()) as PortalOverview & { ok?: boolean; message?: string };
+      if (version !== requestVersion.current) return;
       if (!res.ok || !json.ok) {
         setError(json.message ?? "Không thể tải dữ liệu cổng khách hàng.");
         return;
       }
       setData(json);
     } catch {
-      setError("Lỗi kết nối máy chủ.");
+      if (version === requestVersion.current) setError("Lỗi kết nối máy chủ.");
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
-  }
+  }, [selectedCustomerId]);
 
   useEffect(() => {
     void loadOverview();
-  }, []);
+  }, [loadOverview]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -179,6 +187,19 @@ export function PortalClient({ username }: { username: string }) {
           </div>
         ) : (
           <div className="space-y-6">
+            {data.customers.length > 1 && (
+              <div className="rounded-xl border border-line bg-surface p-4">
+                <label htmlFor="portal-fanpage" className="mb-2 block text-xs font-semibold text-fg-2">Fanpage đang duyệt</label>
+                <select
+                  id="portal-fanpage"
+                  value={data.selectedCustomerId}
+                  onChange={(event) => { setNotice(null); setSelectedCustomerId(event.target.value); }}
+                  className="h-11 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
+                >
+                  {data.customers.map((page) => <option key={page.id} value={page.id}>{page.code} · {page.businessName}</option>)}
+                </select>
+              </div>
+            )}
             <m.section
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}

@@ -28,13 +28,13 @@ import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/dashboard/content", label: "Duyệt bài", icon: FileCheck2, exact: false },
-  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true },
+  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true, moderatorHidden: true },
   { href: "/dashboard/demo", label: "Bài demo", icon: Sparkles, exact: false },
   { href: "/dashboard/brand-kit", label: "Brand Kit", icon: Palette, exact: false },
   { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false },
-  { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false },
+  { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false, moderatorHidden: true },
   { href: "/dashboard/customers", label: "Khách hàng", icon: Users, exact: false },
-  { href: "/dashboard/accounts", label: "Tài khoản", icon: KeyRound, exact: false },
+  { href: "/dashboard/accounts", label: "Tài khoản", icon: KeyRound, exact: false, adminOnly: true },
   { href: "/dashboard/ket-noi", label: "Kết nối", icon: Link2, exact: false, adminOnly: true },
 ];
 
@@ -103,7 +103,7 @@ export function DashboardShell({
         </div>
 
         <div className="mt-6 flex-1 space-y-1 overflow-y-auto">
-          {navItems.filter((item) => !item.adminOnly || role === "ADMIN").map((item) => {
+          {navItems.filter((item) => (!item.adminOnly || role === "ADMIN") && (!item.moderatorHidden || role !== "MODERATOR")).map((item) => {
             const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
             const Icon = item.icon;
             return (

@@ -3,7 +3,8 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
-import { requireAdminApi } from "@/lib/api-auth";
+import { requireContentManageApi } from "@/lib/api-auth";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 import { invalidateBridgeCache } from "@/lib/approval-bridge";
 import { getJavisFanpagesDir } from "@/lib/javis-fs";
 import { updatePostFrontmatterSchedule } from "@/lib/javis-markdown";
@@ -45,7 +46,7 @@ function pickNextAutoSlot(existingDates: string[]): Date {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi();
+  const auth = await requireContentManageApi();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -63,11 +64,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const db = getSqliteDb();
   const existing = db
-    .prepare("SELECT id, customer_id AS customerId, javis_item_id AS file FROM content_items WHERE id = ? LIMIT 1")
-    .get(id) as { id: string; customerId: string; file: string } | undefined;
+    .prepare("SELECT id, customer_id AS customerId, javis_item_id AS file, status FROM content_items WHERE id = ? LIMIT 1")
+    .get(id) as { id: string; customerId: string; file: string; status: string } | undefined;
 
-  if (!existing) {
+  if (!existing || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
+  }
+  if (existing.status !== "pending_review") {
+    return NextResponse.json({ ok: false, message: "Chỉ được đặt lịch cho bài đang chờ duyệt nội bộ." }, { status: 409 });
   }
 
   let targetDate: Date;

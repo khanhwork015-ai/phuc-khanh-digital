@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireAdminApi } from "@/lib/api-auth";
+import { hasActiveCustomerAccount } from "@/lib/fanpage-access";
 
 const toggleApprovalSchema = z.object({
   requireCustomerApproval: z.boolean(),
@@ -33,12 +34,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   if (parsed.data.requireCustomerApproval) {
-    const activeAccounts = db
-      .prepare(
-        "SELECT count(*) AS total FROM users WHERE role = 'CUSTOMER' AND is_active = 1 AND customer_id = ?",
-      )
-      .get(id) as { total: number };
-    if (activeAccounts.total === 0) {
+    if (!hasActiveCustomerAccount(db, id)) {
       return NextResponse.json(
         {
           ok: false,

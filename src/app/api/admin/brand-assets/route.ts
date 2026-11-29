@@ -4,6 +4,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import { brandAssetTypes } from "@/db/types";
 import { requireCustomerManageApi, requireDashboardReadApi } from "@/lib/api-auth";
 import { extractHexColors, syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 const pricingLineSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -54,7 +55,7 @@ export async function GET() {
     customerSlug: string | null;
   }>;
 
-  const assets = rows.map((row) => {
+  const assets = rows.filter((row) => canAccessCustomer(auth.user, row.customerId)).map((row) => {
     let parsedMeta: Record<string, unknown> | null = null;
     try {
       parsedMeta = row.metadata ? (JSON.parse(row.metadata) as Record<string, unknown>) : null;

@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireSessionApi } from "@/lib/api-auth";
 import { getJavisFanpagesDir } from "@/lib/javis-fs";
+import { getSqliteDb } from "@/db/sqlite";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 const mimeTypes: Record<string, string> = {
   ".png": "image/png",
@@ -27,9 +29,17 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const relPath = searchParams.get("path") ?? "";
-  const resolved = path.resolve(fanpagesDir, relPath);
+  const root = realpathSync(fanpagesDir);
+  const candidate = path.resolve(root, relPath);
+  if (!existsSync(candidate)) return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
+  const resolved = realpathSync(candidate);
 
-  if (!resolved.startsWith(fanpagesDir + path.sep) || !existsSync(resolved)) {
+  if (!resolved.startsWith(root + path.sep)) {
+    return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
+  }
+  const slug = path.relative(root, resolved).split(path.sep)[0];
+  const customer = getSqliteDb().prepare("SELECT id FROM customers WHERE javis_client_slug = ?").get(slug) as { id: string } | undefined;
+  if (!customer || !canAccessCustomer(auth.user, customer.id)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
   }
 
@@ -41,7 +51,7 @@ export async function GET(req: Request) {
     status: 200,
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": "private, max-age=60",
+      "Cache-Control": "private, no-store",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
       "X-Content-Type-Options": "nosniff",
     },

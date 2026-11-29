@@ -3,6 +3,9 @@ import { getSqliteDb } from "@/db/sqlite";
 import { requireAdminApi } from "@/lib/api-auth";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { updateAccountSchema } from "@/lib/auth-schema";
+import type { UserRole } from "@/db/types";
+import { getUserCustomerIds, replaceUserCustomers } from "@/lib/fanpage-access";
+import { accountChangeError, assignedCustomersExist, disableApprovalWithoutCustomer } from "@/lib/account-access";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdminApi();
@@ -37,7 +40,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .get(id) as
     | {
         id: string;
-        role: string;
+        role: UserRole;
         customer_id: string | null;
         is_active: number;
         password_hash: string;
@@ -59,39 +62,54 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const nextActive = typeof parsed.data.isActive === "boolean" ? (parsed.data.isActive ? 1 : 0) : current.is_active;
+  const nextRole = parsed.data.role ?? current.role;
+  const oldCustomerIds = getUserCustomerIds(db, id);
+  const nextCustomerIds = ["CUSTOMER", "MODERATOR"].includes(nextRole)
+    ? [...new Set(parsed.data.customerIds ?? oldCustomerIds)] : [];
+  const permissionError = accountChangeError(db, auth.user.id, id, nextRole, nextActive === 1);
+  if (permissionError) return NextResponse.json({ ok: false, message: permissionError }, { status: 400 });
+  if (nextRole === "CUSTOMER" && nextCustomerIds.length === 0) {
+    return NextResponse.json({ ok: false, message: "Khách hàng cần ít nhất một Fanpage được gán." }, { status: 400 });
+  }
+  if (!assignedCustomersExist(db, nextCustomerIds)) {
+    return NextResponse.json({ ok: false, message: "Fanpage được gán không tồn tại." }, { status: 404 });
+  }
   const nextHash = parsed.data.newPassword ? hashPassword(parsed.data.newPassword) : current.password_hash;
   const nextPinHash = parsed.data.resetPin ? null : current.pin_hash;
   const now = new Date().toISOString();
 
-  db.prepare("UPDATE users SET is_active = ?, password_hash = ?, pin_hash = ?, updated_at = ? WHERE id = ?").run(
-    nextActive,
-    nextHash,
-    nextPinHash,
-    now,
-    id,
-  );
-
-  if (parsed.data.isActive === false || parsed.data.newPassword) {
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
-  }
-
-  if (current.role === "CUSTOMER" && current.customer_id && nextActive === 0) {
-    const remaining = db
-      .prepare(
-        "SELECT count(*) AS total FROM users WHERE role = 'CUSTOMER' AND is_active = 1 AND customer_id = ?",
-      )
-      .get(current.customer_id) as { total: number };
-    if (remaining.total === 0) {
-      db.prepare("UPDATE customers SET require_customer_approval = 0, updated_at = ? WHERE id = ?").run(
-        now,
-        current.customer_id,
-      );
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const lockedPermissionError = accountChangeError(db, auth.user.id, id, nextRole, nextActive === 1);
+    if (lockedPermissionError) {
+      db.exec("ROLLBACK");
+      return NextResponse.json({ ok: false, message: lockedPermissionError }, { status: 400 });
     }
+    db.prepare("UPDATE users SET is_active = ?, password_hash = ?, pin_hash = ?, updated_at = ?, role = ?, customer_id = ? WHERE id = ?").run(
+      nextActive,
+      nextHash,
+      nextPinHash,
+      now,
+      nextRole,
+      nextRole === "CUSTOMER" ? nextCustomerIds[0] : null,
+      id,
+    );
+    replaceUserCustomers(db, id, nextCustomerIds);
+
+    if (parsed.data.isActive === false || parsed.data.newPassword || parsed.data.role !== undefined || parsed.data.customerIds !== undefined) {
+      db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
+    }
+
+    disableApprovalWithoutCustomer(db, oldCustomerIds);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   return NextResponse.json({
     ok: true,
-    account: { id, isActive: nextActive === 1, hasPin: Boolean(nextPinHash) },
+    account: { id, role: nextRole, customerIds: nextCustomerIds, isActive: nextActive === 1, hasPin: Boolean(nextPinHash) },
   });
 }
 
@@ -116,33 +134,25 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ ok: false, message: "Không tìm thấy tài khoản." }, { status: 404 });
   }
 
-  if (target.role === "ADMIN") {
-    const adminCount = (
-      db.prepare("SELECT count(*) AS c FROM users WHERE role = 'ADMIN'").get() as { c: number }
-    ).c;
-    if (adminCount <= 1) {
-      return NextResponse.json(
-        { ok: false, message: "Không thể xóa tài khoản Admin cuối cùng của hệ thống." },
-        { status: 400 },
-      );
-    }
-  }
+  const permissionError = accountChangeError(db, auth.user.id, id, "CUSTOMER", false);
+  if (permissionError) return NextResponse.json({ ok: false, message: permissionError }, { status: 400 });
+  const customerIds = getUserCustomerIds(db, id);
 
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
-  db.prepare("DELETE FROM users WHERE id = ?").run(id);
-
-  if (target.role === "CUSTOMER" && target.customer_id) {
-    const remaining = db
-      .prepare(
-        "SELECT count(*) AS total FROM users WHERE role = 'CUSTOMER' AND is_active = 1 AND customer_id = ?",
-      )
-      .get(target.customer_id) as { total: number };
-    if (remaining.total === 0) {
-      db.prepare("UPDATE customers SET require_customer_approval = 0, updated_at = ? WHERE id = ?").run(
-        new Date().toISOString(),
-        target.customer_id,
-      );
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const lockedPermissionError = accountChangeError(db, auth.user.id, id, "CUSTOMER", false);
+    if (lockedPermissionError) {
+      db.exec("ROLLBACK");
+      return NextResponse.json({ ok: false, message: lockedPermissionError }, { status: 400 });
     }
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
+    db.prepare("DELETE FROM users WHERE id = ?").run(id);
+
+    disableApprovalWithoutCustomer(db, customerIds);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   return NextResponse.json({ ok: true });

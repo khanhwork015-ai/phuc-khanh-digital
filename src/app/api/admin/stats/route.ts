@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
-import { requireDashboardReadApi } from "@/lib/api-auth";
+import { requireOverviewReadApi } from "@/lib/api-auth";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 
 export async function GET() {
-  const auth = await requireDashboardReadApi();
+  const auth = await requireOverviewReadApi();
   if (!auth.ok) return auth.response;
 
   const javisSync = await syncFromJavisLocalDir();

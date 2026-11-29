@@ -4,6 +4,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import { requireSessionApi } from "@/lib/api-auth";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { canAccessCustomer } from "@/lib/fanpage-access";
 
 const decisionSchema = z
   .object({
@@ -18,7 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireSessionApi();
   if (!auth.ok) return auth.response;
 
-  if (auth.user.role !== "CUSTOMER" || !auth.user.customerId) {
+  if (auth.user.role !== "CUSTOMER") {
     return NextResponse.json({ ok: false, message: "Chỉ tài khoản khách hàng mới duyệt ở cổng này." }, { status: 403 });
   }
 
@@ -41,13 +42,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getSqliteDb();
   const existing = db
     .prepare(
-      `SELECT ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
+      `SELECT ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
        FROM content_items ci INNER JOIN customers c ON ci.customer_id = c.id
-       WHERE ci.id = ? AND ci.customer_id = ? LIMIT 1`,
+       WHERE ci.id = ? LIMIT 1`,
     )
-    .get(id, auth.user.customerId) as { file: string; slug: string | null; businessName: string } | undefined;
+    .get(id) as { customerId: string; file: string; slug: string | null; businessName: string } | undefined;
 
-  if (!existing || !existing.slug) {
+  if (!existing || !existing.slug || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết thuộc tài khoản của bạn." }, { status: 404 });
   }
 

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
-import { requireAdminApi, requireDashboardReadApi } from "@/lib/api-auth";
+import { requireAdminApi } from "@/lib/api-auth";
 import { hashPassword } from "@/lib/auth";
 import { createAccountSchema } from "@/lib/auth-schema";
+import { replaceUserCustomers } from "@/lib/fanpage-access";
+import { assignedCustomersExist } from "@/lib/account-access";
 
 export async function GET() {
-  const auth = await requireDashboardReadApi();
+  const auth = await requireAdminApi();
   if (!auth.ok) return auth.response;
 
   const db = getSqliteDb();
@@ -29,6 +31,9 @@ export async function GET() {
     lastLoginAt: string | null;
   }>;
 
+  const assignments = db.prepare(`SELECT a.user_id AS userId, c.id, c.code, c.business_name AS businessName
+    FROM user_fanpage_access a JOIN customers c ON c.id = a.customer_id ORDER BY c.business_name`).all() as
+    Array<{ userId: string; id: string; code: string; businessName: string }>;
   const accounts = rows.map((r) => ({
     id: r.id,
     username: r.username,
@@ -38,6 +43,8 @@ export async function GET() {
     customerId: r.customerId,
     customerName: r.customerName,
     customerCode: r.customerCode,
+    customers: assignments.filter((a) => a.userId === r.id).map(({ id, code, businessName }) => ({ id, code, businessName })),
+    customerIds: assignments.filter((a) => a.userId === r.id).map((a) => a.id),
     lastLoginAt: r.lastLoginAt,
   }));
 
@@ -64,23 +71,24 @@ export async function POST(req: Request) {
   }
 
   const db = getSqliteDb();
-  const linkedCustomerId = parsed.data.role === "CUSTOMER" ? parsed.data.customerId || null : null;
-
-  if (linkedCustomerId) {
-    const customer = db.prepare("SELECT id FROM customers WHERE id = ? LIMIT 1").get(linkedCustomerId);
-    if (!customer) {
-      return NextResponse.json({ ok: false, message: "Khách hàng liên kết không tồn tại." }, { status: 404 });
-    }
+  const customerIds = ["CUSTOMER", "MODERATOR"].includes(parsed.data.role)
+    ? [...new Set(parsed.data.customerIds ?? (parsed.data.customerId ? [parsed.data.customerId] : []))] : [];
+  const linkedCustomerId = parsed.data.role === "CUSTOMER" ? customerIds[0] ?? null : null;
+  if (!assignedCustomersExist(db, customerIds)) {
+    return NextResponse.json({ ok: false, message: "Fanpage được gán không tồn tại." }, { status: 404 });
   }
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
   try {
+    db.exec("BEGIN IMMEDIATE");
     db.prepare(
       `INSERT INTO users (id, username, password_hash, role, is_active, customer_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
     ).run(id, parsed.data.username, hashPassword(parsed.data.password), parsed.data.role, linkedCustomerId, now, now);
+    replaceUserCustomers(db, id, customerIds);
+    db.exec("COMMIT");
 
     return NextResponse.json(
       {
@@ -91,11 +99,13 @@ export async function POST(req: Request) {
           role: parsed.data.role,
           isActive: true,
           customerId: linkedCustomerId,
+          customerIds,
         },
       },
       { status: 201 },
     );
   } catch {
+    db.exec("ROLLBACK");
     return NextResponse.json(
       { ok: false, message: "Tên đăng nhập đã tồn tại. Vui lòng chọn tên khác." },
       { status: 409 },

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
-import { requireAdminApi } from "@/lib/api-auth";
+import { requireContentManageApi } from "@/lib/api-auth";
+import { canAccessCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 
@@ -15,7 +16,7 @@ const adminDecisionSchema = z
   });
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAdminApi();
+  const auth = await requireContentManageApi();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -32,6 +33,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       { ok: false, message: parsed.error.issues[0]?.message ?? "Dữ liệu không hợp lệ." },
       { status: 400 },
     );
+  }
+  if (auth.user.role !== "ADMIN" && ["delete", "recall"].includes(parsed.data.action)) {
+    return NextResponse.json({ ok: false, message: "Chỉ Admin mới được huỷ hoặc thu hồi bài." }, { status: 403 });
   }
 
   const db = getSqliteDb();
@@ -59,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         requireCustomerApproval: number;
       }
     | undefined;
-  if (!existing) {
+  if (!existing || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
   }
 
@@ -77,9 +81,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   // The post goes to the customer only when the fanpage enables customer approval and has an active customer account.
-  const customerAccount = db
-    .prepare("SELECT 1 FROM users WHERE role = 'CUSTOMER' AND is_active = 1 AND customer_id = ? LIMIT 1")
-    .get(existing.customerId);
+  const customerAccount = hasActiveCustomerAccount(db, existing.customerId);
   const needsCustomer = Boolean(existing.requireCustomerApproval) && Boolean(customerAccount);
 
   const result = await decideBridgePost({
@@ -87,7 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     action: parsed.data.action,
     actorRole: "admin",
     actorUsername: auth.user.username,
-    actorName: `Admin ${auth.user.username}`,
+    actorName: `${auth.user.role === "ADMIN" ? "Admin" : "Mod"} ${auth.user.username}`,
     feedback: parsed.data.feedback,
     needsCustomer,
   });
