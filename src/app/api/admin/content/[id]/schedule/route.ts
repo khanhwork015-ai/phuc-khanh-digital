@@ -8,6 +8,7 @@ import { canAccessCustomer } from "@/lib/fanpage-access";
 import { invalidateBridgeCache } from "@/lib/approval-bridge";
 import { getJavisFanpagesDir } from "@/lib/javis-fs";
 import { updatePostFrontmatterSchedule } from "@/lib/javis-markdown";
+import { recordActivity } from "@/lib/activity-log";
 
 const scheduleSchema = z.union([
   z.object({ auto: z.literal(true) }),
@@ -64,8 +65,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const db = getSqliteDb();
   const existing = db
-    .prepare("SELECT id, customer_id AS customerId, javis_item_id AS file, status FROM content_items WHERE id = ? LIMIT 1")
-    .get(id) as { id: string; customerId: string; file: string; status: string } | undefined;
+    .prepare(`SELECT ci.id, ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.status,
+      c.business_name AS brandName, c.javis_client_slug AS brandSlug FROM content_items ci
+      JOIN customers c ON c.id = ci.customer_id WHERE ci.id = ? LIMIT 1`)
+    .get(id) as { id: string; title: string; customerId: string; file: string; status: string; brandName: string; brandSlug: string | null } | undefined;
 
   if (!existing || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
@@ -105,6 +108,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   db.prepare("UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?").run(isoText, now, existing.id);
+  recordActivity(db, { actorName: auth.user.username, actorRole: auth.user.role, action: "schedule",
+    brandSlug: existing.brandSlug ?? "", brandName: existing.brandName, postFile: existing.file, postTitle: existing.title,
+    detail: `${"auto" in parsed.data ? "Tự sắp lịch" : "Đặt lịch thủ công"}: ${localText}` });
 
   return NextResponse.json({
     ok: true,

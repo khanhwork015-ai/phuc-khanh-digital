@@ -6,6 +6,7 @@ import { updateAccountSchema } from "@/lib/auth-schema";
 import type { UserRole } from "@/db/types";
 import { getUserCustomerIds, replaceUserCustomers } from "@/lib/fanpage-access";
 import { accountChangeError, assignedCustomersExist, disableApprovalWithoutCustomer } from "@/lib/account-access";
+import { recordActivity } from "@/lib/activity-log";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdminApi();
@@ -36,10 +37,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const db = getSqliteDb();
   const current = db
-    .prepare("SELECT id, role, customer_id, is_active, password_hash, pin_hash FROM users WHERE id = ?")
+    .prepare("SELECT id, username, role, customer_id, is_active, password_hash, pin_hash FROM users WHERE id = ?")
     .get(id) as
     | {
         id: string;
+        username: string;
         role: UserRole;
         customer_id: string | null;
         is_active: number;
@@ -101,6 +103,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
 
     disableApprovalWithoutCustomer(db, oldCustomerIds);
+    const permissionsChanged = parsed.data.role !== undefined || parsed.data.customerIds !== undefined;
+    recordActivity(db, { actorName: auth.user.username, actorRole: "ADMIN",
+      action: permissionsChanged ? "permissions_changed" : "account_updated", postTitle: current.username,
+      detail: permissionsChanged
+        ? `Tài khoản: ${current.username}. ${current.role} → ${nextRole}. Fanpage trước: ${oldCustomerIds.join(", ") || "Không có"}. Fanpage sau: ${nextCustomerIds.join(", ") || "Không có"}.`
+        : `Tài khoản: ${current.username}. ${parsed.data.newPassword ? "Đổi mật khẩu (không lưu nội dung mật khẩu)." : parsed.data.resetPin ? "Đặt lại PIN." : nextActive ? "Mở khoá tài khoản." : "Khoá tài khoản."}` });
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -126,8 +134,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   }
 
   const db = getSqliteDb();
-  const target = db.prepare("SELECT id, role, customer_id FROM users WHERE id = ? LIMIT 1").get(id) as
-    | { id: string; role: string; customer_id: string | null }
+  const target = db.prepare("SELECT id, username, role, customer_id FROM users WHERE id = ? LIMIT 1").get(id) as
+    | { id: string; username: string; role: string; customer_id: string | null }
     | undefined;
 
   if (!target) {
@@ -149,6 +157,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     db.prepare("DELETE FROM users WHERE id = ?").run(id);
 
     disableApprovalWithoutCustomer(db, customerIds);
+    recordActivity(db, { actorName: auth.user.username, actorRole: "ADMIN", action: "account_deleted",
+      postTitle: target.username, detail: `Đã xoá tài khoản ${target.username} (${target.role}) và thu hồi các phiên đăng nhập.` });
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

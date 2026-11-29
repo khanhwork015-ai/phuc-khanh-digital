@@ -9,6 +9,7 @@ import ts from "typescript";
 import { migrateFanpageAccess, getUserCustomerIds, replaceUserCustomers } from "./fanpage-access.ts";
 import { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso } from "./approval-bridge.ts";
 import { accountChangeError } from "./account-access.ts";
+import { migrateActivityLog, recordActivity } from "./activity-log.ts";
 
 const nativeRequire = createRequire(import.meta.url);
 const pageA = "00000000-0000-4000-8000-000000000001";
@@ -35,6 +36,7 @@ function fixture() {
       .run(slug, id, `${slug}/bai-nhap/post.md`, slug, "2026-12-01T08:00:00Z");
   }
   migrateFanpageAccess(db);
+  migrateActivityLog(db);
   replaceUserCustomers(db, "client", [pageA, pageB]);
   replaceUserCustomers(db, "mod", [pageA]);
   const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null };
@@ -54,6 +56,9 @@ function fixture() {
       hashPassword: () => "test-hash", verifyPassword: () => true,
     },
     "@/lib/javis-fs": { syncFromJavisLocalDir: async () => ({ enabled: true, contentSynced: 3 }), getJavisFanpagesDir: () => state.mediaRoot },
+    "@/lib/activity-engine": { engineAuditOffset: () => 0,
+      recordContentActivity: async (targetDb: DatabaseSync, input: Parameters<typeof recordActivity>[1]) => recordActivity(targetDb, input),
+      importActivitySources: async () => null },
     "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso,
       listBridgePosts: async () => posts, listBrandLinks: async () => ({ brands: [] }),
       decideBridgePost: async (input: Record<string, unknown>) => { state.decisions.push(input); return { ok: true }; } },
@@ -76,11 +81,12 @@ function fixture() {
     }, loadedModule, loadedModule.exports);
     return loadedModule.exports as ReturnType<typeof load>;
   }
-  async function call(route: string, method: string, body?: unknown, id?: string, query = "") {
+  async function call(route: string, method: string, body?: unknown, id?: string, query = "", headers: Record<string, string> = {}) {
     const handler = load(`src/app/api/${route}/route.ts`)[method] as unknown as
       (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
     return handler(new Request(`https://example.com/api/${route}${query}`, {
-      method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
+      method, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     }), { params: Promise.resolve({ id: id ?? "" }) });
   }
   return { db, state, call };
@@ -96,6 +102,62 @@ test("Chỉ Admin có thể đọc, tạo hoặc đổi quyền tài khoản qua
       assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "ADMIN" }, actor)).status, 403);
     }
     assert.equal(db.prepare("SELECT 1 FROM users WHERE username = 'evil'").get(), undefined);
+  } finally { db.close(); }
+});
+
+test("Lịch sử và chi tiết chỉ Admin xem được, thao tác thành công được ghi đúng người và Brand", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.actorId = "mod";
+    assert.equal((await call("admin/history", "GET")).status, 403);
+    await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a");
+    state.actorId = "client";
+    assert.equal((await call("admin/history", "GET")).status, 403);
+    await call("portal/content/[id]/decision", "POST", { action: "approve" }, "page-b");
+    state.actorId = "admin";
+    const data = await (await call("admin/history", "GET")).json();
+    assert.equal(data.groups.length, 2);
+    const clientGroup = data.groups.find((group: { actorRole: string }) => group.actorRole === "CUSTOMER");
+    assert.equal(clientGroup.brandName, "page-b");
+    const details = await (await call("admin/history", "GET", undefined, undefined, `?groupId=${clientGroup.id}`)).json();
+    assert.equal(details.events[0].postTitle, "page-b");
+    state.actorId = "mod";
+    assert.equal((await call("admin/history", "GET", undefined, undefined, `?groupId=${clientGroup.id}`)).status, 403);
+    state.actorId = "admin";
+    assert.equal((await call("admin/history", "GET", undefined, undefined, "?page=-1")).status, 400);
+    assert.equal((await call("admin/history", "GET", undefined, undefined, "?action=invalid")).status, 400);
+  } finally { db.close(); }
+});
+
+test("AI chỉ ghi lịch sử bằng khoá tích hợp, đúng Brand và không tạo trùng sự kiện", async () => {
+  const { db, call } = fixture();
+  const previousKey = process.env.JAVIS_SYNC_API_KEY;
+  process.env.JAVIS_SYNC_API_KEY = "qa-activity-test-key-only";
+  try {
+    const body = { file: "page-a/bai-nhap/post.md", brandSlug: "page-a", actorName: "cs-content-humanizer", createdAt: "2026-11-29T10:00:00+07:00" };
+    assert.equal((await call("integrations/javis/activity", "POST", body)).status, 401);
+    const headers = { Authorization: "Bearer qa-activity-test-key-only" };
+    assert.equal((await call("integrations/javis/activity", "POST", { ...body, brandSlug: "page-b" }, undefined, "", headers)).status, 404);
+    for (let i = 0; i < 2; i++) assert.equal((await call("integrations/javis/activity", "POST", body, undefined, "", headers)).status, 200);
+    const event = db.prepare("SELECT actor_role, brand_name FROM activity_events").get() as { actor_role: string; brand_name: string };
+    assert.equal(event.actor_role, "AI"); assert.equal(event.brand_name, "page-a");
+    assert.equal((db.prepare("SELECT count(*) AS total FROM activity_events").get() as { total: number }).total, 1);
+  } finally {
+    db.close();
+    if (previousKey === undefined) delete process.env.JAVIS_SYNC_API_KEY; else process.env.JAVIS_SYNC_API_KEY = previousKey;
+  }
+});
+
+test("Xoá bài vẫn giữ được tên bài và Brand trong lịch sử Admin", async () => {
+  const { db, call } = fixture();
+  try {
+    assert.equal((await call("admin/content/[id]/decision", "POST", { action: "delete" }, "page-a")).status, 200);
+    assert.equal(db.prepare("SELECT 1 FROM content_items WHERE id = 'page-a'").get(), undefined);
+    const data = await (await call("admin/history", "GET")).json();
+    const group = data.groups[0];
+    assert.equal(group.action, "delete"); assert.equal(group.brandName, "page-a");
+    const detail = await (await call("admin/history", "GET", undefined, undefined, `?groupId=${group.id}`)).json();
+    assert.equal(detail.events[0].postTitle, "page-a");
   } finally { db.close(); }
 });
 

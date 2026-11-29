@@ -6,6 +6,7 @@ import {
   FileCheck2,
   Globe,
   Inbox,
+  History,
   KeyRound,
   Link2,
   LogOut,
@@ -35,6 +36,7 @@ const navItems = [
   { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false, moderatorHidden: true },
   { href: "/dashboard/customers", label: "Khách hàng", icon: Users, exact: false },
   { href: "/dashboard/accounts", label: "Tài khoản", icon: KeyRound, exact: false, adminOnly: true },
+  { href: "/dashboard/history", label: "Lịch sử", icon: History, exact: false, adminOnly: true },
   { href: "/dashboard/ket-noi", label: "Kết nối", icon: Link2, exact: false, adminOnly: true },
 ];
 

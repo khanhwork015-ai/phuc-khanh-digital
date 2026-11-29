@@ -5,6 +5,7 @@ import { hashPassword } from "@/lib/auth";
 import { createAccountSchema } from "@/lib/auth-schema";
 import { replaceUserCustomers } from "@/lib/fanpage-access";
 import { assignedCustomersExist } from "@/lib/account-access";
+import { recordActivity } from "@/lib/activity-log";
 
 export async function GET() {
   const auth = await requireAdminApi();
@@ -88,6 +89,8 @@ export async function POST(req: Request) {
        VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
     ).run(id, parsed.data.username, hashPassword(parsed.data.password), parsed.data.role, linkedCustomerId, now, now);
     replaceUserCustomers(db, id, customerIds);
+    recordActivity(db, { actorName: auth.user.username, actorRole: "ADMIN", action: "account_created",
+      postTitle: parsed.data.username, detail: `Tài khoản: ${parsed.data.username}. Vai trò: ${parsed.data.role}. Gán ${customerIds.length} Fanpage.` });
     db.exec("COMMIT");
 
     return NextResponse.json(

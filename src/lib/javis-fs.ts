@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getSqliteDb } from "@/db/sqlite";
 import type { ContractStatus } from "@/db/types";
+import { recordActivity } from "@/lib/activity-log";
 import {
   type BridgePost,
   engineTimeToIso,
@@ -137,6 +138,9 @@ export async function syncFromJavisLocalDir(): Promise<{
     const customerId = slugToCustomerId.get(post.fanpage_slug);
     if (!status || !customerId) continue;
     seen.add(post.file);
+    recordActivity(db, { eventKey: `post-detected:${post.file}`, actorName: "Javis", actorRole: "SYSTEM",
+      action: "content_detected", brandSlug: post.fanpage_slug, brandName: post.fanpage_name,
+      postFile: post.file, postTitle: post.title, detail: "Lần đầu ghi nhận bài trong lịch sử web; không phải thời gian tạo bài gốc." });
 
     const mediaUrlsJson = JSON.stringify(post.images.map(mediaUrlFor));
     const scheduledAt = engineTimeToIso(post.publish_at || post.scheduled_at);

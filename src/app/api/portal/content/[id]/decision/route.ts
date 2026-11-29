@@ -5,6 +5,7 @@ import { requireSessionApi } from "@/lib/api-auth";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { canAccessCustomer } from "@/lib/fanpage-access";
+import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
 const decisionSchema = z
   .object({
@@ -42,11 +43,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getSqliteDb();
   const existing = db
     .prepare(
-      `SELECT ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
+      `SELECT ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
        FROM content_items ci INNER JOIN customers c ON ci.customer_id = c.id
        WHERE ci.id = ? LIMIT 1`,
     )
-    .get(id) as { customerId: string; file: string; slug: string | null; businessName: string } | undefined;
+    .get(id) as { title: string; customerId: string; file: string; slug: string | null; businessName: string } | undefined;
 
   if (!existing || !existing.slug || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết thuộc tài khoản của bạn." }, { status: 404 });
@@ -66,6 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   // The engine re-checks visibility and the allowed step (e.g. not before Admin approval).
+  const auditOffset = engineAuditOffset();
   const result = await decideBridgePost({
     file: existing.file,
     action: parsed.data.action,
@@ -75,13 +77,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     actorFanpages: [existing.slug],
     feedback: parsed.data.feedback,
   });
-  await syncFromJavisLocalDir();
-
   if (!result.ok) {
     return NextResponse.json(
       { ok: false, message: result.error || result.message || "Thao tác thất bại." },
       { status: result.forbidden ? 409 : 400 },
     );
   }
+  await recordContentActivity(db, { actorName: auth.user.username, actorRole: "CUSTOMER", action: parsed.data.action,
+    brandSlug: existing.slug, brandName: existing.businessName, postFile: existing.file, postTitle: existing.title,
+    detail: [parsed.data.feedback, result.message].filter(Boolean).join("\n") }, auditOffset);
+  await syncFromJavisLocalDir();
   return NextResponse.json({ ok: true, message: result.message ?? "Đã ghi nhận." });
 }

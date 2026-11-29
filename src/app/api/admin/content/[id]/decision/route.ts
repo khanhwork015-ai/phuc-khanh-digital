@@ -5,6 +5,7 @@ import { requireContentManageApi } from "@/lib/api-auth";
 import { canAccessCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
 const adminDecisionSchema = z
   .object({
@@ -43,6 +44,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .prepare(
       `SELECT
         ci.id,
+        ci.title,
+        c.business_name AS brandName,
         ci.customer_id AS customerId,
         ci.javis_item_id AS file,
         ci.scheduled_at AS scheduledAt,
@@ -56,6 +59,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .get(id) as
     | {
         id: string;
+        title: string;
+        brandName: string;
         customerId: string;
         file: string;
         scheduledAt: string | null;
@@ -84,6 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const customerAccount = hasActiveCustomerAccount(db, existing.customerId);
   const needsCustomer = Boolean(existing.requireCustomerApproval) && Boolean(customerAccount);
 
+  const auditOffset = engineAuditOffset();
   const result = await decideBridgePost({
     file: existing.file,
     action: parsed.data.action,
@@ -99,6 +105,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       { status: result.forbidden ? 409 : 400 },
     );
   }
+  await recordContentActivity(db, { actorName: auth.user.username, actorRole: auth.user.role,
+    action: parsed.data.action, brandSlug: existing.customerSlug ?? "", brandName: existing.brandName,
+    postFile: existing.file, postTitle: existing.title,
+    detail: [parsed.data.feedback, result.message].filter(Boolean).join("\n") }, auditOffset);
   if (parsed.data.action === "delete") {
     db.prepare("DELETE FROM content_items WHERE id = ?").run(id);
   }

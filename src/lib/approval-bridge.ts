@@ -111,6 +111,22 @@ export function invalidateBridgeCache() {
   cache = null;
 }
 
+export type EngineHistorySource = {
+  ok: boolean;
+  truncated?: boolean;
+  events: Array<{ eventKey: string; occurredAt: string; actorName: string; action: string; file: string; detail: string }>;
+  posts: Array<{ file: string; brandSlug: string; brandName: string; title: string; creator: string; isAi: boolean; createdAt: string }>;
+};
+
+export async function readEngineHistory(after = 0, auditOnly = false): Promise<EngineHistorySource> {
+  const server = getApprovalServerPath();
+  if (!server) throw new Error("Chưa cấu hình nguồn lịch sử Javis.");
+  const result = await runEngine(["--server", server, "--after", String(after), ...(auditOnly ? ["--audit-only"] : [])],
+    60_000, path.join(process.cwd(), "tools", "approval-ui", "history_source.py")) as EngineHistorySource;
+  if (!result.ok || !Array.isArray(result.events) || !Array.isArray(result.posts)) throw new Error("Không đọc được lịch sử Javis.");
+  return result;
+}
+
 export async function decideBridgePost(input: {
   file: string;
   action: BridgeAction;
