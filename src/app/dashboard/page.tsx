@@ -1,5 +1,5 @@
-import { OverviewClient } from "@/components/dashboard/OverviewClient";
+import { redirect } from "next/navigation";
 
-export default function DashboardOverviewPage() {
-  return <OverviewClient />;
+export default function DashboardPage() {
+  redirect("/dashboard/content");
 }

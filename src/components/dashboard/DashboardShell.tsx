@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/dashboard/content", label: "Duyệt bài", icon: FileCheck2, exact: false },
-  { href: "/dashboard", label: "Tổng quan", icon: BarChart3, exact: true },
+  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true },
   { href: "/dashboard/demo", label: "Bài demo", icon: Sparkles, exact: false },
   { href: "/dashboard/brand-kit", label: "Brand Kit", icon: Palette, exact: false },
   { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false },
