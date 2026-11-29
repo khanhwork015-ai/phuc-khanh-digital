@@ -193,6 +193,7 @@ export function ContentQueueClient({
     });
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
     if (!res.ok || !data.ok) return { ok: false, message: data.message ?? "Thao tác thất bại." };
+    if (action === "delete") setItems((current) => current.filter((row) => row.id !== item.id));
     setNotice(data.message ?? "Đã ghi nhận.");
     await loadContent(true);
     return { ok: true };

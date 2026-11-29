@@ -7,7 +7,7 @@ import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 
 const adminDecisionSchema = z
   .object({
-    action: z.enum(["approve", "request_edit", "retry_schedule"]),
+    action: z.enum(["approve", "request_edit", "retry_schedule", "delete"]),
     feedback: z.string().trim().max(1500, "Lý do tối đa 1500 ký tự.").optional(),
   })
   .refine((d) => d.action !== "request_edit" || (d.feedback && d.feedback.length >= 3), {
@@ -91,13 +91,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     feedback: parsed.data.feedback,
     needsCustomer,
   });
-  await syncFromJavisLocalDir();
-
   if (!result.ok) {
     return NextResponse.json(
       { ok: false, message: result.error || result.message || "Thao tác thất bại." },
       { status: result.forbidden ? 409 : 400 },
     );
   }
+  if (parsed.data.action === "delete") {
+    db.prepare("DELETE FROM content_items WHERE id = ?").run(id);
+  }
+  await syncFromJavisLocalDir();
   return NextResponse.json({ ok: true, message: result.message ?? "Đã cập nhật." });
 }

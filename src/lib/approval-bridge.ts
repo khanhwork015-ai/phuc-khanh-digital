@@ -40,7 +40,7 @@ export type BridgePost = {
   body: string;
 };
 
-export type BridgeAction = "approve" | "request_edit" | "retry_schedule";
+export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "delete";
 
 export type BridgeDecisionResult = {
   ok: boolean;
@@ -76,8 +76,8 @@ function pythonBin(): string {
   return process.env.JAVIS_PYTHON?.trim() || "python";
 }
 
-async function runEngine(args: string[], timeoutMs = 60_000): Promise<unknown> {
-  const script = getApprovalServerPath();
+async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string): Promise<unknown> {
+  const script = scriptOverride ?? getApprovalServerPath();
   if (!script) throw new Error("Không tìm thấy server.py của hệ thống duyệt bài (JAVIS_APPROVAL_SERVER).");
   let stdout = "";
   try {
@@ -139,6 +139,15 @@ export async function decideBridgePost(input: {
   ];
   if (input.needsCustomer !== undefined) args.push("--needs-customer", input.needsCustomer ? "1" : "0");
   try {
+    if (input.action === "delete") {
+      const server = getApprovalServerPath();
+      if (!server) throw new Error("Không tìm thấy hệ thống duyệt bài Javis.");
+      return (await runEngine(
+        ["--server", server, "--file", input.file, "--actor-role", input.actorRole, "--actor", input.actorUsername],
+        60_000,
+        path.join(process.cwd(), "tools", "approval-ui", "delete_post.py"),
+      )) as BridgeDecisionResult;
+    }
     const res = (await runEngine(args)) as BridgeDecisionResult;
     return res;
   } finally {
@@ -153,7 +162,7 @@ export function customerCanSee(post: BridgePost): boolean {
 }
 
 export function adminActions(post: BridgePost): BridgeAction[] {
-  const acts: BridgeAction[] = [];
+  const acts: BridgeAction[] = ["delete"];
   if (post.status === "Chờ duyệt") acts.push("approve");
   if (post.status === "Đã duyệt") acts.push("retry_schedule");
   if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
