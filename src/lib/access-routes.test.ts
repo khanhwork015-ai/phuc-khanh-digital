@@ -89,8 +89,40 @@ function fixture() {
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     }), { params: Promise.resolve({ id: id ?? "" }) });
   }
-  return { db, state, call };
+  return { db, state, call, load };
 }
+
+test("Brand Kit trong cổng duyệt chỉ trả Brand được gán cho khách và Mod", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.actorId = "client";
+    assert.equal((await (await call("review/brand-kit", "GET")).json()).customers.length, 2);
+    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 200);
+    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 404);
+    state.actorId = "mod";
+    assert.equal((await (await call("review/brand-kit", "GET")).json()).customers.length, 1);
+    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 404);
+    state.actorId = "admin";
+    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 200);
+  } finally { db.close(); }
+});
+
+test("Middleware tách cổng, chặn quản trị trên duyệt và không đẩy F5 dashboard sang duyệt", () => {
+  const { db, load } = fixture();
+  try {
+    const middleware = load("src/middleware.ts").middleware as unknown as (request: Request) => Response;
+    const { NextRequest } = nativeRequire("next/server");
+    function request(host: string, route: string, method = "GET") {
+      return middleware(new NextRequest(`https://${host}${route}`, { method, headers: { host, cookie: "pk_session=test", "sec-fetch-dest": "document" } }));
+    }
+    assert.equal(new URL(request("duyet.phuckhanh.digital", "/dashboard/accounts").headers.get("location")!).pathname, "/review");
+    assert.equal(request("duyet.phuckhanh.digital", "/api/admin/history").status, 404);
+    assert.equal(request("duyet.phuckhanh.digital", "/api/admin/content/post/decision", "POST").headers.get("x-middleware-next"), "1");
+    assert.equal(request("dashboard.phuckhanh.digital", "/dashboard/accounts").headers.get("x-middleware-next"), "1");
+    assert.equal(request("dashboard.phuckhanh.digital", "/api/admin/content/post/decision", "POST").status, 404);
+    assert.equal(new URL(request("dashboard.phuckhanh.digital", "/dashboard/content").headers.get("location")!).hostname, "duyet.phuckhanh.digital");
+  } finally { db.close(); }
+});
 
 test("Chỉ Admin có thể đọc, tạo hoặc đổi quyền tài khoản qua API", async () => {
   const { db, state, call } = fixture();

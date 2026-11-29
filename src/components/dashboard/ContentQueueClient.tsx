@@ -7,6 +7,7 @@ import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { BrandKitButton } from "@/components/review/BrandKitButton";
 
 type ContentRow = {
   id: string;
@@ -62,12 +63,21 @@ export function ContentQueueClient({
   initialFilter,
 }: {
   canEdit?: boolean;
-  mode?: "connected" | "demo";
+  mode?: "connected" | "demo" | "all";
   initialFilter?: string;
 }) {
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
   const [items, setItems] = useState<ContentRow[]>([]);
+  const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string }>>([]);
+  useEffect(() => {
+    if (mode !== "all") return;
+    const controller = new AbortController();
+    void fetch("/api/review/brand-kit", { signal: controller.signal, cache: "no-store" }).then((res) => res.json()).then((data) => {
+      if (data.ok && Array.isArray(data.customers)) setReviewBrands(data.customers);
+    }).catch(() => { /* Content-derived brands remain available if the supplementary list fails. */ });
+    return () => controller.abort();
+  }, [mode]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>(
     initialFilter && tabs.some((t) => t.value === initialFilter) ? initialFilter : "all",
@@ -124,8 +134,8 @@ export function ContentQueueClient({
   }, [loadContent]);
 
   const scopedItems = useMemo(
-    () => items.filter((item) => (isDemo ? item.fanpageConnected === false : item.fanpageConnected !== false)),
-    [items, isDemo],
+    () => items.filter((item) => mode === "all" || (isDemo ? item.fanpageConnected === false : item.fanpageConnected !== false)),
+    [items, isDemo, mode],
   );
 
   const brands = useMemo(() => {
@@ -146,8 +156,12 @@ export function ContentQueueClient({
         });
       }
     }
+    for (const brand of reviewBrands) {
+      const key = brand.slug || brand.businessName;
+      if (!map.has(key)) map.set(key, { key, name: brand.businessName, logoUrl: null, total: 0, pending: 0 });
+    }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
-  }, [scopedItems]);
+  }, [scopedItems, reviewBrands]);
 
   const brandAndSearchFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -227,22 +241,23 @@ export function ContentQueueClient({
             {isDemo ? "Bài mẫu khách mới" : "Đồng bộ Javis OS"}
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-fg">
-            {isDemo ? "Bài Demo (Chưa gắn Fanpage)" : "Sổ Duyệt Bài"}
+            {mode === "all" ? "Duyệt bài" : isDemo ? "Bài Demo (Chưa gắn Fanpage)" : "Sổ Duyệt Bài"}
           </h1>
           <p className="mt-1 text-xs text-fg-2">
             {isDemo
               ? "Bài viết mẫu cho khách chưa kết nối Fanpage. Admin xem, yêu cầu sửa hoặc duyệt cho khách xem demo trên Portal; sau khi gắn Fanpage ở tab Kết nối, bài sẽ chuyển sang Sổ Duyệt Bài."
-              : "Chỉ hiển thị bài viết của khách hàng đã kết nối Fanpage Meta."}
+              : mode === "all" ? "Chọn Brand để xem bài và Brand Kit. Quyền duyệt theo tài khoản được cấp." : "Chỉ hiển thị bài viết của khách hàng đã kết nối Fanpage Meta."}
           </p>
-          {syncInfo && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
+          {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
+        <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
         <button
           type="button"
           onClick={() => void loadContent()}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-xs font-medium text-fg hover:border-line-strong"
         >
           <RefreshCw size={14} />
-          <span>Quét lại từ Javis</span>
+          <span>{mode === "all" ? "Làm mới" : "Quét lại từ Javis"}</span>
         </button>
       </div>
 
@@ -494,7 +509,7 @@ export function ContentQueueClient({
               actions={canEdit ? item.actions : []}
               approveLabel="Gửi khách duyệt"
               approveDisabledReason={
-                !isDemo && canEdit && item.actions.includes("approve") && !item.scheduledAt
+                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") && !item.scheduledAt
                   ? "Vui lòng đặt lịch đăng (thủ công hoặc Tự sắp lịch) trước khi gửi khách duyệt."
                   : undefined
               }
@@ -504,7 +519,7 @@ export function ContentQueueClient({
                   : "Admin duyệt bài này. Nếu fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn lịch đăng ngay."
               }
               scheduleControl={
-                !isDemo && canEdit && item.actions.includes("approve") ? (
+                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") ? (
                   <div className="rounded-xl border border-line bg-canvas/80 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">

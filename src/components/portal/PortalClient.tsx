@@ -1,16 +1,16 @@
 "use client";
 
-import { ExternalLink, LogOut, Palette, Sparkles } from "lucide-react";
+import { ExternalLink, LogOut } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
-import { BrandKitSummary } from "@/components/ui/BrandKitSummary";
+import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { leadPlanLabels, type LeadPlanValue } from "@/lib/lead-fields";
+
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -71,12 +71,11 @@ const contentStatusLabel: Record<string, string> = {
   published: "Đã đăng",
 };
 
-export function PortalClient({ username }: { username: string }) {
+export function PortalClient({ username, embedded = false }: { username: string; embedded?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<PortalOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"content" | "brand">("content");
   const [contentFilter, setContentFilter] = useState<"pending" | "approved" | "published" | "all">("all");
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
@@ -154,8 +153,8 @@ export function PortalClient({ username }: { username: string }) {
   }
 
   return (
-    <div className="min-h-dvh bg-canvas text-fg">
-      <header className="sticky top-0 z-30 border-b border-line bg-canvas/80 backdrop-blur-xl">
+    <div className={embedded ? "text-fg" : "min-h-dvh bg-canvas text-fg"}>
+      {!embedded && <header className="sticky top-0 z-30 border-b border-line bg-canvas/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link href="/">
             <Logo />
@@ -173,9 +172,9 @@ export function PortalClient({ username }: { username: string }) {
             </button>
           </div>
         </div>
-      </header>
+      </header>}
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+      <section className={embedded ? "space-y-5" : "mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8"}>
         {loading ? (
           <div className="space-y-4">
             <div className="h-28 animate-pulse rounded-2xl border border-line bg-surface" />
@@ -210,9 +209,6 @@ export function PortalClient({ username }: { username: string }) {
                 <div>
                   <span className="font-mono text-xs text-accent">{data.customer.code}</span>
                   <h1 className="mt-1 text-2xl font-bold tracking-tight text-fg">{data.customer.businessName}</h1>
-                  <p className="mt-1 text-sm text-fg-2">
-                    {leadPlanLabels[data.customer.plan as LeadPlanValue] ?? data.customer.plan}
-                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4 sm:gap-3">
                   <div className="rounded-xl border border-line bg-canvas px-3 py-2">
@@ -244,46 +240,7 @@ export function PortalClient({ username }: { username: string }) {
               </div>
             )}
 
-            <div className="inline-flex rounded-xl border border-line bg-surface p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("content")}
-                className={cn(
-                  "relative inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium transition-colors",
-                  activeTab === "content" ? "text-canvas" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                {activeTab === "content" && (
-                  <m.span
-                    layoutId="portal-tab-pill"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-accent"
-                  />
-                )}
-                <Sparkles size={14} className="relative z-10" />
-                <span className="relative z-10">Duyệt bài viết</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("brand")}
-                className={cn(
-                  "relative inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium transition-colors",
-                  activeTab === "brand" ? "text-canvas" : "text-fg-2 hover:text-fg",
-                )}
-              >
-                {activeTab === "brand" && (
-                  <m.span
-                    layoutId="portal-tab-pill"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-accent"
-                  />
-                )}
-                <Palette size={14} className="relative z-10" />
-                <span className="relative z-10">Brand Kit</span>
-              </button>
-            </div>
-
-            {activeTab === "content" ? (
+            <BrandKitButton customerId={data.selectedCustomerId} />
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -416,34 +373,10 @@ export function PortalClient({ username }: { username: string }) {
                   </div>
                 )}
               </div>
-            ) : (
-              <div className="space-y-5">
-                <BrandKitSummary
-                  brandName={data.customer.businessName}
-                  brandCode={data.customer.code}
-                  logoUrl={
-                    data.brandAssets.find((a) => a.assetType === "image" && a.fileUrl)?.fileUrl ??
-                    data.contentItems.find((i) => i.logoUrl)?.logoUrl ??
-                    null
-                  }
-                  logoLabel={data.brandAssets.find((a) => a.assetType === "image" && a.fileUrl)?.title ?? null}
-                  hotline={data.brandAssets.find((a) => a.metadata?.hotline)?.metadata?.hotline ?? null}
-                  address={data.brandAssets.find((a) => a.metadata?.address)?.metadata?.address ?? null}
-                  pronouns={data.brandAssets.find((a) => a.metadata?.pronouns)?.metadata?.pronouns ?? null}
-                  tone={data.brandAssets.find((a) => a.metadata?.tone)?.metadata?.tone ?? null}
-                  style={data.brandAssets.find((a) => a.metadata?.style)?.metadata?.style ?? null}
-                  avoidWords={Array.from(new Set(data.brandAssets.flatMap((a) => a.metadata?.avoidWords ?? [])))}
-                  pricingLines={
-                    data.brandAssets.find((a) => (a.metadata?.pricingLines?.length ?? 0) > 0)?.metadata
-                      ?.pricingLines ?? []
-                  }
-                  colors={Array.from(new Set(data.brandAssets.flatMap((a) => a.metadata?.colors ?? [])))}
-                />
-              </div>
-            )}
+
           </div>
         )}
-      </main>
+      </section>
 
     </div>
   );

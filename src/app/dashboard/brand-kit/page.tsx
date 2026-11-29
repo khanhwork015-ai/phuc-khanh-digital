@@ -1,8 +1,2 @@
-import { BrandAssetsClient } from "@/components/dashboard/BrandAssetsClient";
-import { getSessionUser } from "@/lib/auth";
-import { canManageCustomers } from "@/lib/permissions";
-
-export default async function DashboardBrandKitPage() {
-  const user = await getSessionUser();
-  return <BrandAssetsClient canEdit={user ? canManageCustomers(user.role) : false} />;
-}
+import { redirect } from "next/navigation";
+export default function LegacyReviewPage() { redirect("/review"); }

@@ -4,7 +4,7 @@ import type { UserRole } from "@/db/types";
 import { buildSessionCookieOptions, createSession, hashPassword, verifyPassword } from "@/lib/auth";
 import { isLegacyPasswordHash } from "@/lib/password";
 import { loginSchema } from "@/lib/auth-schema";
-import { isDashboardRole } from "@/lib/permissions";
+import { appSurface, loginDestination } from "@/lib/app-surface";
 import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
 
 const isLoginRateLimited = createRateLimiter(10 * 60 * 1000, 10);
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(password), user.id);
   }
 
-  const redirectTo = isDashboardRole(user.role) ? "/dashboard/content" : "/portal";
+  const redirectTo = loginDestination(user.role, appSurface(req.headers.get("host") ?? ""));
   const response = NextResponse.json({
     ok: true,
     user: {

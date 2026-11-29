@@ -8,8 +8,9 @@ import { useState } from "react";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { easeOutExpo } from "@/lib/theme";
+import type { AppSurface } from "@/lib/app-surface";
 
-export function LoginForm({ nextPath }: { nextPath?: string }) {
+export function LoginForm({ nextPath, surface = "combined" }: { nextPath?: string; surface?: AppSurface }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -50,9 +51,10 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
       }
 
       const target =
-        nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
+        nextPath && /^\/(review|dashboard|portal)(\/|\?|$)/.test(nextPath) && !nextPath.includes("\\")
           ? nextPath
           : data.redirectTo || "/portal";
+      if (/^https?:\/\//.test(target)) { window.location.assign(target); return; }
       router.push(target);
       router.refresh();
     } catch {
@@ -82,7 +84,7 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
 
       <div className="rounded-2xl border border-line bg-surface/90 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
         <div className="mb-6">
-          <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">Cổng Khách Hàng & Quản Trị</p>
+          <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">{surface === "approval" ? "Cổng duyệt bài" : surface === "dashboard" ? "Cổng quản trị" : "Đăng nhập hệ thống"}</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-fg">Đăng nhập hệ thống</h1>
           <p className="mt-1.5 text-sm text-fg-2">
             Truy cập bảng điều khiển quản trị hoặc không gian duyệt bài riêng của thương hiệu.

@@ -1,39 +1,41 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth-constants";
+import { allowedSurfaceApi, appSurface, approvalUrl, removedDashboardPage } from "@/lib/app-surface";
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const host = req.headers.get("host") ?? "";
+  const publicOrigin = new URL(req.url);
+  if (host) publicOrigin.host = host;
+  const forwardedProtocol = req.headers.get("x-forwarded-proto");
+  if (forwardedProtocol === "https" || forwardedProtocol === "http") publicOrigin.protocol = `${forwardedProtocol}:`;
   const hasSessionCookie = Boolean(req.cookies.get(SESSION_COOKIE_NAME)?.value);
   const isDashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
+  const surface = appSurface(host);
+  if (pathname.startsWith("/api/") && !allowedSurfaceApi(surface, pathname, req.method)) {
+    return NextResponse.json({ ok: false, message: "Chức năng không được phục vụ trên cổng này." }, { status: 404 });
+  }
+  if (surface === "approval" && (pathname === "/" || isDashboard || pathname === "/portal")) {
+    return NextResponse.redirect(new URL("/review", publicOrigin));
+  }
+  if (surface === "dashboard" && (pathname === "/" || pathname === "/review" || pathname === "/portal" || removedDashboardPage(pathname))) {
+    return NextResponse.redirect(new URL(pathname === "/" ? "/dashboard" : approvalUrl(), publicOrigin));
+  }
 
   if ((host.startsWith("admin.") || host.startsWith("duyet.")) && pathname === "/") {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(new URL("/login", publicOrigin));
   }
 
-  const isProtected = pathname.startsWith("/dashboard") || pathname.startsWith("/portal");
+  const isProtected = isDashboard || pathname === "/review" || pathname.startsWith("/portal");
   if (isProtected && !hasSessionCookie) {
-    const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("next", isDashboard ? "/dashboard/content" : pathname);
+    const loginUrl = new URL("/login", publicOrigin);
+    loginUrl.searchParams.set("next", isDashboard ? "/dashboard" : "/review");
     return NextResponse.redirect(loginUrl);
-  }
-
-  // Full document loads (including F5) start at approval. Next.js client-side
-  // navigation and prefetch requests can still open the other dashboard tabs.
-  if (
-    isDashboard &&
-    pathname !== "/dashboard/content" &&
-    req.headers.get("sec-fetch-dest") === "document"
-  ) {
-    const approvalUrl = req.nextUrl.clone();
-    approvalUrl.pathname = "/dashboard/content";
-    approvalUrl.search = "";
-    return NextResponse.redirect(approvalUrl);
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/portal/:path*"],
+  matcher: ["/", "/dashboard/:path*", "/portal/:path*", "/review", "/api/:path*"],
 };

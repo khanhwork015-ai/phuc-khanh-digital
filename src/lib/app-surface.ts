@@ -1,0 +1,28 @@
+import type { UserRole } from "../db/types.ts";
+
+export type AppSurface = "approval" | "dashboard" | "combined";
+export function appSurface(host = "", configured = process.env.APP_SURFACE): AppSurface {
+  if (configured === "approval" || configured === "dashboard") return configured;
+  const hostname = host.toLowerCase().split(":")[0];
+  if (hostname === "duyet.phuckhanh.digital") return "approval";
+  if (hostname === "dashboard.phuckhanh.digital") return "dashboard";
+  return "combined";
+}
+export function approvalUrl() { return process.env.APPROVAL_PUBLIC_URL || "https://duyet.phuckhanh.digital/review"; }
+export function loginDestination(role: UserRole, surface: AppSurface): string {
+  if (surface === "approval") return "/review";
+  if (role === "CUSTOMER") return surface === "dashboard" ? approvalUrl() : "/review";
+  return "/dashboard";
+}
+export function removedDashboardPage(pathname: string) {
+  return ["/dashboard/content", "/dashboard/demo", "/dashboard/brand-kit"].some((route) => pathname === route || pathname.startsWith(`${route}/`));
+}
+export function allowedSurfaceApi(surface: AppSurface, pathname: string, method: string) {
+  if (surface === "dashboard" && (pathname.startsWith("/api/portal/") || pathname.startsWith("/api/review/") ||
+      /^\/api\/admin\/content\/[^/]+\/(decision|schedule)$/.test(pathname))) return false;
+  if (surface !== "approval") return true;
+  if (pathname.startsWith("/api/auth/") || pathname === "/api/local-media" || pathname.startsWith("/api/review/")) return true;
+  if (pathname.startsWith("/api/portal/")) return true;
+  if (pathname === "/api/admin/content" && method === "GET") return true;
+  return /^\/api\/admin\/content\/[^/]+\/(decision|schedule)$/.test(pathname) && method === "POST";
+}
