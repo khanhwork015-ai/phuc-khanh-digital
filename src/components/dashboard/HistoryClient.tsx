@@ -8,6 +8,17 @@ const timeFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeSt
 const dayFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "long", timeZone: "Asia/Bangkok" });
 const controlClass = "min-h-10 rounded-xl border border-line bg-surface px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-45";
 
+function actionStyle(action: ActivityEvent["action"]) {
+  if (["delete", "recall", "account_deleted"].includes(action)) return "border-red-500/35 bg-red-500/10 text-red-300 [[data-theme=light]_&]:text-red-700";
+  if (["content_created", "account_created"].includes(action)) return "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 [[data-theme=light]_&]:text-emerald-700";
+  if (["request_edit", "permissions_changed", "account_updated"].includes(action)) return "border-amber-500/35 bg-amber-500/10 text-amber-300 [[data-theme=light]_&]:text-amber-700";
+  return "border-sky-500/35 bg-sky-500/10 text-sky-300 [[data-theme=light]_&]:text-sky-700";
+}
+
+function ActionBadge({ action }: { action: ActivityEvent["action"] }) {
+  return <span className={`inline-flex rounded-lg border px-2.5 py-1 text-xs font-bold ${actionStyle(action)}`}>Đã {activityActions[action]}</span>;
+}
+
 function HistoryGroupRow({ group }: { group: ActivityGroup }) {
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [page, setPage] = useState(-1);
@@ -30,25 +41,33 @@ function HistoryGroupRow({ group }: { group: ActivityGroup }) {
     finally { setLoading(false); pending.current = false; }
   }
 
-  const summary = `${activityRoleLabels[group.actorRole]} ${group.actorName} đã ${activityActions[group.action]} ${group.postCount > 0 ? `${group.postCount} bài` : `(${group.eventCount} thao tác)`}${group.brandName ? ` cho ${group.brandName}` : ""}`;
   return (
     <details className="group border-b border-line last:border-b-0"
       onToggle={(event) => { if (event.currentTarget.open && page === -1) void loadDetails(); }}>
       <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-4 transition-colors hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-accent sm:px-5 [&::-webkit-details-marker]:hidden">
         <ChevronDown aria-hidden="true" size={18} className="mt-1 shrink-0 text-accent transition-transform group-open:rotate-180" />
         <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-semibold leading-relaxed text-fg">{summary}</p>
-          <p className="mt-1 text-xs leading-relaxed text-fg-2">
+          <p className="break-words text-base font-bold leading-relaxed text-accent sm:text-lg">{activityRoleLabels[group.actorRole]}: <span className="text-fg">{group.actorName}</span></p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-fg-2">
+            <ActionBadge action={group.action} />
+            <span>{group.postCount > 0 ? `${group.postCount} bài` : `(${group.eventCount} thao tác)`}</span>
+            {group.brandName && <span>cho <strong className="font-semibold text-fg">{group.brandName}</strong></span>}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-fg-2">
             {dayFormat.format(new Date(`${group.day}T00:00:00+07:00`))} · {group.eventCount} log · Gần nhất {timeFormat.format(new Date(group.latestAt))}
           </p>
         </div>
-        <span className="shrink-0 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs tabular-nums text-accent">{group.postCount || group.eventCount}</span>
+        <span className={`shrink-0 rounded-lg border px-2.5 py-1 text-sm font-bold tabular-nums ${actionStyle(group.action)}`}>{group.postCount || group.eventCount}</span>
       </summary>
       <div className="border-t border-line bg-canvas/50 px-4 pb-4 sm:px-5 sm:pl-12">
         <ol className="divide-y divide-line">
           {events.map((event) => (
             <li key={event.id} className="space-y-1.5 py-4">
-              <p className="break-words text-sm font-medium text-fg">{event.postTitle || "Thao tác hệ thống"}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <ActionBadge action={event.action} />
+                <p className="min-w-0 break-words text-sm font-bold text-fg sm:text-base">{event.postTitle || "Thao tác hệ thống"}</p>
+              </div>
+              <p className="text-xs text-fg-2"><span className="font-semibold text-accent">{activityRoleLabels[event.actorRole]}:</span> <strong className="text-fg">{event.actorName}</strong>{event.brandName && <> · Brand: <strong className="text-fg">{event.brandName}</strong></>}</p>
               <p className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-2">
                 <Clock3 aria-hidden="true" size={13} className="mt-0.5 shrink-0" />
                 {event.occurredAt
