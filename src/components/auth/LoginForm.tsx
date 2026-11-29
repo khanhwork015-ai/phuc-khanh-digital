@@ -10,9 +10,9 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { easeOutExpo } from "@/lib/theme";
 import type { AppSurface } from "@/lib/app-surface";
 
-export function LoginForm({ nextPath, surface = "combined" }: { nextPath?: string; surface?: AppSurface }) {
+export function LoginForm({ nextPath, surface = "combined", initialUsername = "" }: { nextPath?: string; surface?: AppSurface; initialUsername?: string }) {
   const router = useRouter();
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");

@@ -12,6 +12,16 @@ export function middleware(req: NextRequest) {
   const hasSessionCookie = Boolean(req.cookies.get(SESSION_COOKIE_NAME)?.value);
   const isDashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const surface = appSurface(host);
+  if (surface === "approval" && /^\/[a-zA-Z0-9_.-]+\/?$/.test(pathname)) {
+    const username = pathname.replace(/^\/|\/$/g, "");
+    const reserved = ["login", "review", "dashboard", "portal", "api", "_next", "favicon.ico", "robots.txt", "sitemap.xml", "icon.svg", "opengraph-image", "twitter-image"];
+    if (!reserved.includes(username.toLowerCase())) {
+      const loginUrl = new URL("/login", publicOrigin);
+      loginUrl.search = req.nextUrl.search;
+      loginUrl.searchParams.set("username", username);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
   if (pathname.startsWith("/api/") && !allowedSurfaceApi(surface, pathname, req.method)) {
     return NextResponse.json({ ok: false, message: "Chức năng không được phục vụ trên cổng này." }, { status: 404 });
   }
@@ -37,5 +47,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/portal/:path*", "/review", "/api/:path*"],
+  matcher: ["/", "/:username", "/dashboard/:path*", "/portal/:path*", "/review", "/api/:path*"],
 };
