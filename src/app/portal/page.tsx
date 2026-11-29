@@ -16,7 +16,7 @@ export default async function PortalPage() {
     redirect("/login?next=/portal");
   }
   if (isDashboardRole(user.role)) {
-    redirect("/dashboard");
+    redirect("/dashboard/content");
   }
 
   return (

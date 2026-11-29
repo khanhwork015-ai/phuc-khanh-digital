@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
   if (!user) {
-    redirect("/login?next=/dashboard");
+    redirect("/login?next=/dashboard/content");
   }
   if (!isDashboardRole(user.role)) {
     redirect("/portal");

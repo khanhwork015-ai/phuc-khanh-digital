@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(password), user.id);
   }
 
-  const redirectTo = isDashboardRole(user.role) ? "/dashboard" : "/portal";
+  const redirectTo = isDashboardRole(user.role) ? "/dashboard/content" : "/portal";
   const response = NextResponse.json({
     ok: true,
     user: {

@@ -59,15 +59,19 @@ const demoTabs = [
 export function ContentQueueClient({
   canEdit = false,
   mode = "connected",
+  initialFilter,
 }: {
   canEdit?: boolean;
   mode?: "connected" | "demo";
+  initialFilter?: string;
 }) {
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
   const [items, setItems] = useState<ContentRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<string>("all");
+  const [filter, setFilter] = useState<string>(
+    initialFilter && tabs.some((t) => t.value === initialFilter) ? initialFilter : "all",
+  );
   const [brandFilter, setBrandFilter] = useState<string>("all");
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const brandDropdownRef = useRef<HTMLDivElement>(null);

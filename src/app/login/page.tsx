@@ -16,7 +16,7 @@ export default async function LoginPage({
 }) {
   const user = await getSessionUser();
   if (user) {
-    redirect(isDashboardRole(user.role) ? "/dashboard" : "/portal");
+    redirect(isDashboardRole(user.role) ? "/dashboard/content" : "/portal");
   }
 
   const { next } = await searchParams;

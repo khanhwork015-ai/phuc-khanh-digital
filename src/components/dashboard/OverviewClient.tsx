@@ -94,24 +94,28 @@ export function OverviewClient() {
       value: `${stats.activeCustomers}/${stats.totalCustomers}`,
       hint: "Hợp đồng đang hoạt động",
       icon: Users,
+      href: "/dashboard/customers",
     },
     {
       label: "Lead mới chờ xử lý",
       value: String(stats.newLeads),
       hint: `Tổng ${stats.totalLeads} lượt đăng ký`,
       icon: Inbox,
+      href: "/dashboard/leads",
     },
     {
       label: "Tỷ lệ chuyển đổi",
       value: `${stats.conversionRate}%`,
       hint: `${stats.convertedLeads} lead đã ký hợp đồng`,
       icon: TrendingUp,
+      href: "/dashboard/leads",
     },
     {
       label: "Bài chờ khách duyệt",
       value: String(stats.pendingClientContent),
       hint: "Đồng bộ từ Javis OS",
       icon: FileClock,
+      href: "/dashboard/content?status=pending_client",
     },
   ];
 
@@ -137,16 +141,26 @@ export function OverviewClient() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.35, delay: index * 0.05, ease: easeOutExpo }}
-              className="rounded-2xl border border-line bg-surface/80 p-5 transition-colors hover:border-line-strong"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-fg-2">{card.label}</span>
-                <div className="flex size-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
-                  <Icon size={16} />
+              <Link
+                href={card.href}
+                className="group block rounded-2xl border border-line bg-surface/80 p-5 transition-colors hover:border-line-accent hover:bg-surface focus-visible:border-accent focus-visible:outline-none"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-fg-2">{card.label}</span>
+                  <div className="flex size-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                    <Icon size={16} />
+                  </div>
                 </div>
-              </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-fg">{card.value}</p>
-              <p className="mt-1 text-xs text-fg-3">{card.hint}</p>
+                <p className="mt-3 text-2xl font-bold tracking-tight text-fg">{card.value}</p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className="text-xs text-fg-3">{card.hint}</p>
+                  <ArrowRight
+                    size={13}
+                    className="shrink-0 text-fg-3 transition-all group-hover:translate-x-0.5 group-hover:text-accent"
+                  />
+                </div>
+              </Link>
             </m.div>
           );
         })}
