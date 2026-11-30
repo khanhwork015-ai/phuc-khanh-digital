@@ -297,3 +297,10 @@ export async function applyBridgeCycle(id: string, actor: string): Promise<Bridg
   catch (error) { return scheduleEngineError(error); }
   finally { invalidateBridgeCache(); }
 }
+
+export type ContentGenerationJob = { ok: boolean; id?: string; error?: string };
+export async function queueBridgeContent(input: { requestId: string; customerId: string; brandSlug: string; brandName: string; count: number; note: string }) {
+  const binding = getApprovalEngineBinding();
+  return await runEngine(["--server", binding.server, "--runtime-server", binding.runtimeServer], 30_000,
+    path.join(process.cwd(), "tools", "approval-ui", "queue_content.py"), false, JSON.stringify(input)) as ContentGenerationJob;
+}

@@ -137,6 +137,8 @@ export function ContentQueueClient({
     void loadContent();
   }, [loadContent]);
 
+  const refreshContent = useCallback(() => loadContent(true), [loadContent]);
+
   const scopedItems = useMemo(
     () => items.filter((item) => mode === "all" || (isDemo ? item.fanpageConnected === false : item.fanpageConnected !== false)),
     [items, isDemo, mode],
@@ -276,7 +278,7 @@ export function ContentQueueClient({
         customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
         brandName={activeBrand?.name}
         overdue={scopedItems.filter((item) => (item.customerSlug || item.customerName) === brandFilter && item.status !== "published" && item.scheduledAt && Date.parse(item.scheduledAt) < Date.now()).length}
-        onChanged={() => loadContent(true)} /> }
+        onChanged={refreshContent} /> }
 
       {notice && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">

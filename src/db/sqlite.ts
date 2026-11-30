@@ -5,6 +5,7 @@ import { hashPassword } from "@/lib/password";
 import { migrateFanpageAccess } from "@/lib/fanpage-access";
 import { migratePublishingCycles } from "@/lib/publishing-cycles";
 import { migrateActivityLog } from "@/lib/activity-log";
+import { migrateContentGeneration } from "@/lib/content-generation";
 
 const globalForSqlite = globalThis as unknown as {
   pkSqlite?: DatabaseSync;
@@ -118,6 +119,7 @@ function initSchema(db: DatabaseSync) {
   migrateFanpageAccess(db);
   migrateActivityLog(db);
   migratePublishingCycles(db);
+  migrateContentGeneration(db);
 
   const adminUsername = process.env.SEED_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
@@ -141,6 +143,7 @@ export function getSqliteDb(): DatabaseSync {
         (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user_fanpage_access'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'activity_events'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_cycles'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_generation_requests'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_slots'").get() ||
          !(db.prepare("PRAGMA table_info(publishing_cycles)").all() as Array<{ name: string }>).some((column) => column.name === "repeat_origin"))) {
       const backupDir = path.join(path.dirname(dbPath), "backups");
