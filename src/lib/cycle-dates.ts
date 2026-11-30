@@ -9,3 +9,13 @@ export function monthlyCycleEnd(start: string, months = 1): string {
   const nextStart = Date.UTC(year, month + months, Math.min(date.getUTCDate(), lastDay));
   return new Date(nextStart - 86400000).toISOString().slice(0, 10);
 }
+
+export function formatCycleDate(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split("-").reverse().join("/") : "";
+}
+
+export function parseCycleDate(value: string): string {
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(value)) return "";
+  const iso = value.split("/").reverse().join("-");
+  return monthlyCycleEnd(iso) ? iso : "";
+}

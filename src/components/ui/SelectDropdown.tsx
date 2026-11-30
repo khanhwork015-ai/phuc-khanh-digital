@@ -25,6 +25,7 @@ type SelectDropdownProps = {
   className?: string;
   menuClassName?: string;
   size?: "sm" | "md";
+  disabled?: boolean;
 };
 
 export function SelectDropdown({
@@ -36,6 +37,7 @@ export function SelectDropdown({
   className,
   menuClassName,
   size = "md",
+  disabled = false,
 }: SelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -64,9 +66,10 @@ export function SelectDropdown({
         type="button"
         aria-label={ariaLabel}
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          "inline-flex w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-left transition-colors",
+          "inline-flex w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent",
           size === "sm" ? "h-9 text-xs font-medium" : "h-10 text-sm",
           open ? "border-line-accent text-fg" : "border-line text-fg hover:border-line-strong",
         )}
@@ -91,7 +94,7 @@ export function SelectDropdown({
       </button>
 
       <AnimatePresence>
-        {open && (
+        {open && !disabled && (
           <m.div
             initial={{ opacity: 0, y: 6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
