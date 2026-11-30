@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Plus, Save, Wand2 } from "lucide-react";
+import { monthlyCycleEnd } from "@/lib/cycle-dates";
 
 type Slot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
 type Plan = { id: string; startsOn: string; endsOn: string; targetCount: number; version: number; slots: Slot[]; assigned: number; published: number; missed: number };
@@ -11,12 +12,12 @@ const stateLabel: Record<string, string> = { pending_review: "Chờ duyệt", pe
 
 export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { customerId?: string; brandName?: string; overdue: number; onChanged: () => Promise<void> }) {
   const [plans, setPlans] = useState<Plan[]>([]), [selected, setSelected] = useState("");
-  const [startsOn, setStartsOn] = useState(today), [endsOn, setEndsOn] = useState(() => after(today(), 29)), [target, setTarget] = useState(10);
+  const [startsOn, setStartsOn] = useState(today), [endsOn, setEndsOn] = useState(() => monthlyCycleEnd(today())), [target, setTarget] = useState(10);
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   const current = plans.find((plan) => plan.id === selected);
   const select = useCallback((plan?: Plan) => {
-    setSelected(plan?.id ?? ""); setStartsOn(plan?.startsOn ?? today()); setEndsOn(plan?.endsOn ?? after(today(), 29)); setTarget(plan?.targetCount ?? 10);
+    setSelected(plan?.id ?? ""); setStartsOn(plan?.startsOn ?? today()); setEndsOn(plan?.endsOn ?? monthlyCycleEnd(today())); setTarget(plan?.targetCount ?? 10);
   }, []);
   useEffect(() => {
     if (!customerId) return;
@@ -51,13 +52,13 @@ export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { 
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-base font-bold text-fg"><CalendarDays aria-hidden="true" size={18} className="text-accent" />Kế hoạch chu kỳ · {brandName}</h2>
         <p className="mt-1 text-xs leading-relaxed text-fg-2">Trải đều theo chỉ tiêu, giữ chỗ cho bài chưa viết. Chỉ áp dụng Brand này; tối thiểu 4 giờ giữa hai bài.</p></div>
-      <button type="button" disabled={busy || loading} onClick={() => { const day = current ? after(current.endsOn, 1) : today(); select(); setStartsOn(day); setEndsOn(after(day, 29)); setMessage(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-fg-2 disabled:opacity-40"><Plus aria-hidden="true" size={14} />Chu kỳ mới</button>
+      <button type="button" disabled={busy || loading} onClick={() => { const day = current ? after(current.endsOn, 1) : today(); select(); setStartsOn(day); setEndsOn(monthlyCycleEnd(day)); setMessage(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-fg-2 disabled:opacity-40"><Plus aria-hidden="true" size={14} />Chu kỳ mới</button>
     </div>
     {loading ? <p role="status" className="text-sm text-fg-2">Đang tải kế hoạch…</p> : <>
       {plans.length > 0 && <label className="block text-xs text-fg-2">Chọn kế hoạch<select name="cycleId" aria-label="Chọn kế hoạch chu kỳ" disabled={busy} value={selected} onChange={(event) => select(plans.find((plan) => plan.id === event.target.value))} className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg"><option value="">Tạo kế hoạch mới</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.startsOn} → {plan.endsOn} · {plan.targetCount} bài</option>)}</select></label>}
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-xs text-fg-2">Ngày bắt đầu<input type="date" name="startsOn" autoComplete="off" aria-label="Ngày bắt đầu chu kỳ" value={startsOn} disabled={busy || Boolean(current?.assigned)} onChange={(event) => setStartsOn(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg disabled:opacity-50" /></label>
-        <label className="text-xs text-fg-2">Ngày kết thúc<input type="date" name="endsOn" autoComplete="off" aria-label="Ngày kết thúc chu kỳ" value={endsOn} disabled={busy || Boolean(current?.assigned)} onChange={(event) => setEndsOn(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg disabled:opacity-50" /></label>
+        <label className="text-xs text-fg-2">Ngày bắt đầu<input type="date" name="startsOn" autoComplete="off" aria-label="Ngày bắt đầu chu kỳ" value={startsOn} disabled={busy || Boolean(current?.assigned)} onChange={(event) => { setStartsOn(event.target.value); setEndsOn(monthlyCycleEnd(event.target.value)); }} className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg disabled:opacity-50" /></label>
+        <label className="text-xs text-fg-2">Kết thúc chu kỳ · 1 tháng<input type="date" name="endsOn" autoComplete="off" aria-label="Ngày kết thúc chu kỳ tự tính" value={endsOn} readOnly className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg disabled:opacity-50" /></label>
         <label className="text-xs text-fg-2">Chỉ tiêu bài<input type="number" name="targetCount" inputMode="numeric" autoComplete="off" aria-label="Chỉ tiêu bài trong chu kỳ" min={1} max={120} value={target} disabled={busy} onChange={(event) => setTarget(Number(event.target.value))} className="mt-1 min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm text-fg" /></label>
       </div>
       {current && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Chỉ tiêu", current.targetCount], ["Đã gắn bài", current.assigned], ["Chỗ chưa có nội dung", current.targetCount - current.assigned], ["Đã đăng", current.published]].map(([label, value]) => <div key={label} className="rounded-xl border border-line bg-canvas p-3"><p className="text-xs text-fg-2">{label}</p><p className="mt-1 text-xl font-bold tabular-nums text-accent">{value}</p></div>)}</div>}
@@ -65,7 +66,7 @@ export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { 
         <button type="button" disabled={busy || !startsOn || !endsOn || !target} onClick={() => void submit("save")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-fg disabled:opacity-40"><Save aria-hidden="true" size={14} />Lưu kế hoạch</button>
         <button type="button" disabled={busy || !current || current.endsOn < today() || startsOn !== current.startsOn || endsOn !== current.endsOn || target !== current.targetCount} onClick={() => void submit("apply")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-40"><Wand2 aria-hidden="true" size={14} />{busy ? "Đang xử lý…" : "Sắp đều trong chu kỳ"}</button>
       </div>
-      <p className="text-xs leading-relaxed text-fg-2">Gồm cả bài chưa đăng có lịch quá hạn. Giữ lịch đã đăng/chờ đăng tương lai; không tự duyệt bài. {overdue > 0 ? `${overdue} bài của Brand đang quá hạn.` : ""} {current?.missed ? `${current.missed} chỗ đã qua hạn; cần theo dõi phần thiếu.` : ""}</p>
+      <p className="text-xs leading-relaxed text-fg-2">Nếu vượt chỉ tiêu (ví dụ 12 bài/10 chỗ), bài dư giữ làm dự phòng chưa có lịch. Tăng chỉ tiêu hoặc tạo chu kỳ sau để xếp tiếp. Gồm cả bài chưa đăng có lịch quá hạn. Giữ lịch đã đăng/chờ đăng tương lai; không tự duyệt bài. {overdue > 0 ? `${overdue} bài của Brand đang quá hạn.` : ""} {current?.missed ? `${current.missed} chỗ đã qua hạn; cần theo dõi phần thiếu.` : ""}</p>
       {message && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 p-3 text-sm text-fg"><p role="status" aria-live="polite">{message}</p><button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
       {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => <li key={slot.id} className="rounded-lg border border-line p-3 text-xs [content-visibility:auto]"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p></li>)}</ol></details>}
     </>}

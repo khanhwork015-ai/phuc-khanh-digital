@@ -3,7 +3,7 @@
 ## Cách sử dụng
 
 1. Chọn đúng Brand ở trang Duyệt bài. Chế độ Tất cả chỉ xem danh sách, không sắp lịch nhiều Brand cùng lúc.
-2. Nhập ngày bắt đầu, ngày kết thúc và chỉ tiêu bài; bấm **Lưu kế hoạch**.
+2. Chọn ngày bắt đầu và chỉ tiêu bài; ngày kết thúc tự tính sau 1 tháng (kết thúc trước ngày bắt đầu chu kỳ kế tiếp một ngày; tháng ngắn dùng ngày cuối tháng làm mốc kế tiếp); bấm **Lưu kế hoạch**.
 3. Bấm **Sắp đều trong chu kỳ** để gắn nội dung vào những chỗ còn trống.
 4. Khi có thêm bài, bấm lại nút này. Các bài đã có lịch tương lai trong kế hoạch được giữ nguyên, bài mới điền vào chỗ dự phòng.
 
@@ -32,3 +32,5 @@ Các job cũ không tự được cập nhật mã hay đối soát chỉ bằng
 ## Cơ sở chọn giờ
 
 Các báo cáo tổng hợp cho kết quả khác nhau: [Sprout Social](https://sproutsocial.com/insights/best-times-to-post-on-facebook/) thiên về trưa đến tối, [Hootsuite](https://blog.hootsuite.com/best-time-to-post-on-facebook/) có nhiều khung buổi sáng. Cần đo Insights/reach riêng từng Fanpage để điều chỉnh vận hành. Khoảng cách 4 giờ là quy tắc người dùng đã chốt, không phải yêu cầu Meta.
+
+Ví dụ 12 bài chờ nhưng chỉ tiêu 10: gắn tối đa 10 bài, 2 bài còn lại là dự phòng chưa có lịch; không xóa và không tự tăng chỉ tiêu. Có thể tăng chỉ tiêu rồi sắp lại, hoặc tạo chu kỳ kế tiếp. Kế hoạch cũ vẫn giữ nguyên khoảng ngày đã lưu để không đổi lịch hiện hành.
