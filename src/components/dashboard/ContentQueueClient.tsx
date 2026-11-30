@@ -7,6 +7,7 @@ import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 
 type ContentRow = {
@@ -150,7 +151,7 @@ export function ContentQueueClient({
         map.set(key, {
           key,
           name: item.customerName,
-          logoUrl: item.logoUrl,
+          logoUrl: brandAvatar(item.customerName, item.logoUrl),
           total: 1,
           pending: item.status === "pending_review" ? 1 : 0,
         });
@@ -158,7 +159,7 @@ export function ContentQueueClient({
     }
     for (const brand of reviewBrands) {
       const key = brand.slug || brand.businessName;
-      if (!map.has(key)) map.set(key, { key, name: brand.businessName, logoUrl: null, total: 0, pending: 0 });
+      if (!map.has(key)) map.set(key, { key, name: brand.businessName, logoUrl: brandAvatar(brand.businessName), total: 0, pending: 0 });
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }, [scopedItems, reviewBrands]);
@@ -502,7 +503,7 @@ export function ContentQueueClient({
               code={item.code}
               statusLabel={item.rawStatus || statusLabel[item.status] || item.status}
               pageName={item.customerName}
-              logoUrl={item.logoUrl}
+              logoUrl={brandAvatar(item.customerName, item.logoUrl)}
               timeLabel={formatPostTime(item.scheduledAt)}
               caption={item.caption}
               mediaUrls={item.mediaUrls}
