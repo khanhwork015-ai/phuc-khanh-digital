@@ -285,7 +285,6 @@ export function ContentQueueClient({
         key={brandFilter}
         customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
         brandName={activeBrand?.name}
-        overdue={scopedItems.filter((item) => (item.customerSlug || item.customerName) === brandFilter && item.status !== "published" && item.scheduledAt && Date.parse(item.scheduledAt) < Date.now()).length}
         onChanged={refreshContent} /> }
 
       {notice && (

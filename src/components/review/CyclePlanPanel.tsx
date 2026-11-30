@@ -8,13 +8,13 @@ import { SelectDropdown } from "@/components/ui/SelectDropdown";
 import { CycleDateInput } from "./CycleDateInput";
 
 type Slot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
-type Plan = { id: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; forever: number; slots: Slot[]; assigned: number; published: number; missed: number };
+type Plan = { id: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; forever: number; slots: Slot[]; assigned: number; published: number };
 type GenerationProgress = { creating: number; created: number };
 const today = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 const showTime = (time: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(time));
 const stateLabel: Record<string, string> = { pending_review: "Chờ duyệt", pending_client: "Chờ khách", approved: "Đã duyệt", scheduled: "Chờ đăng", published: "Đã đăng", changes_requested: "Đang sửa" };
 
-export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { customerId?: string; brandName?: string; overdue: number; onChanged: () => Promise<void> }) {
+export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerId?: string; brandName?: string; onChanged: () => Promise<void> }) {
   const [plans, setPlans] = useState<Plan[]>([]), [selected, setSelected] = useState("");
   const [startsOn, setStartsOn] = useState(today), [endsOn, setEndsOn] = useState(() => monthlyCycleEnd(today())), [target, setTarget] = useState(10);
   const [months, setMonths] = useState(1), [forever, setForever] = useState(false);
@@ -134,7 +134,6 @@ export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { 
         <button type="button" onClick={() => { setGenerationError(""); setCreateOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-4 text-xs font-bold text-accent hover:bg-accent/15"><Sparkles aria-hidden="true" size={14} />Tạo bài</button>
       </div>
       {generationError && <p role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{generationError}</p>}
-      <p className="text-xs leading-relaxed text-fg-2">{forever ? `Vĩnh viễn: ${target} bài mỗi tháng. Tự tạo kế hoạch tháng hiện tại khi mở trang; bấm Sắp đều để gắn bài, không tự duyệt/đăng. Chọn Theo số tháng rồi lưu để dừng lặp. Kỳ đang xem: ${formatCycleDate(startsOn)}–${formatCycleDate(endsOn)}. ` : "Chỉ tiêu tính cho toàn bộ số tháng đã chọn. "}Nếu vượt chỉ tiêu (ví dụ 12 bài/10 chỗ), bài dư giữ làm dự phòng chưa có lịch. Tăng chỉ tiêu hoặc tạo chu kỳ sau để xếp tiếp. Gồm cả bài chưa đăng có lịch quá hạn. Giữ lịch đã đăng/chờ đăng tương lai; không tự duyệt bài. {overdue > 0 ? `${overdue} bài của Brand đang quá hạn.` : ""} {current?.missed ? `${current.missed} chỗ đã qua hạn; cần theo dõi phần thiếu.` : ""}</p>
       {message && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 p-3 text-sm text-fg"><p role="status" aria-live="polite">{message}</p><button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
       {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => <li key={slot.id} className="rounded-lg border border-line p-3 text-xs [content-visibility:auto]"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p></li>)}</ol></details>}
     </>}
