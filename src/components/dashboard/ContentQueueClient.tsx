@@ -95,6 +95,7 @@ export function ContentQueueClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
+  const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!brandMenuOpen) return;
@@ -117,11 +118,6 @@ export function ContentQueueClient({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [brandMenuOpen]);
-
-  const jumpToReview = useCallback((id: string) => {
-    setFilter("all"); setBrandFilter("all"); setSearch("");
-    window.setTimeout(() => document.getElementById(`review-post-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
-  }, []);
 
   const loadContent = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -201,6 +197,25 @@ export function ContentQueueClient({
         : brandAndSearchFiltered.filter((i) => i.status === filter),
     [brandAndSearchFiltered, filter],
   );
+
+  const jumpToReview = useCallback((id: string) => {
+    setJumpTargetId(id);
+    if (!filtered.some((item) => item.id === id)) {
+      setFilter("all");
+      setSearch("");
+    }
+  }, [filtered]);
+
+  useEffect(() => {
+    if (!jumpTargetId) return;
+    const target = document.getElementById(`review-post-${jumpTargetId}`);
+    if (!target) return;
+    const frame = window.requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      setJumpTargetId(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [filtered, jumpTargetId]);
 
   const countOf = (v: string) =>
     v === "all" ? brandAndSearchFiltered.length : brandAndSearchFiltered.filter((i) => i.status === v).length;
