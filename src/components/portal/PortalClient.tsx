@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
+import { scheduleError } from "@/lib/publish-policy";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { Logo } from "@/components/ui/Logo";
@@ -305,6 +306,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
                           }
                           pageName={item.fanpageName || data.customer.businessName || "Fanpage"}
                           logoUrl={brandAvatar(item.fanpageName || data.customer.businessName, item.logoUrl)}
+                          approveDisabledReason={item.actions.includes("approve") ? scheduleError(item.scheduledAt) ?? undefined : undefined}
                           timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
                           caption={item.caption}
                           mediaUrls={item.mediaUrls}
@@ -342,6 +344,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
                         statusLabel={contentStatusLabel[item.status] ?? item.status}
                         pageName={item.fanpageName || data.customer.businessName || "Fanpage"}
                         logoUrl={brandAvatar(item.fanpageName || data.customer.businessName, item.logoUrl)}
+                          approveDisabledReason={item.actions.includes("approve") ? scheduleError(item.scheduledAt) ?? undefined : undefined}
                         timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
                         caption={item.caption}
                         mediaUrls={item.mediaUrls}

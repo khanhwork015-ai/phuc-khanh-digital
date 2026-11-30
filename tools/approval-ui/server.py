@@ -12,6 +12,7 @@ trong data/accounts.json (ngoài thư mục fanpages).
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, closing
 import base64
 import hashlib
 import hmac
@@ -20,6 +21,7 @@ import mimetypes
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -27,7 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -138,8 +140,12 @@ PIN_TOKENS: dict[str, dict[str, Any]] = {}
 IP_FAILS: dict[str, list[float]] = {}
 
 
+def publish_now() -> datetime:
+    return datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None)
+
+
 def now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M")
+    return publish_now().strftime("%Y-%m-%d %H:%M")
 
 
 def log(msg: str) -> None:
@@ -248,7 +254,12 @@ def dump_frontmatter(meta: dict[str, Any]) -> str:
 
 def write_post(target: Path, meta: dict[str, Any], body: str) -> None:
     text = f"{dump_frontmatter(meta)}\n\n{body.strip()}\n" if body.strip() else f"{dump_frontmatter(meta)}\n"
-    target.write_text(text, encoding="utf-8")
+    temporary = target.with_name(target.name + "." + secrets.token_hex(6) + ".tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def split_post_body(body: str) -> tuple[str, str]:
@@ -423,6 +434,84 @@ def resolve_post_file(rel_file: str) -> Path | None:
     return target
 
 
+# Shared by CLI workers and the HTTP server, including concurrent Javis jobs.
+MIN_POST_GAP = timedelta(hours=4)
+
+@contextmanager
+def publishing_lock():
+    with FILE_LOCK:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with (DATA_DIR / "publishing.lock").open("a+b") as lock:
+            if lock.tell() == 0:
+                lock.write(b"0"); lock.flush()
+            lock.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def approval_digest(meta, body):
+    value = json.dumps([body, meta.get("title"), meta.get("images")], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def approval_error(meta, body, slug):
+    if not meta.get("admin_approved_by") or not parse_dt(str(meta.get("admin_approved_at") or "")):
+        return "Thiếu bằng chứng duyệt nội bộ. Phải đưa bài về Chờ duyệt để duyệt lại."
+    if meta.get("approval_digest") != approval_digest(meta, body):
+        return "Nội dung chưa có dấu duyệt hợp lệ hoặc đã thay đổi sau duyệt. Phải duyệt lại."
+    if (meta.get("requires_customer_approval") == "1" or needs_customer_approval(slug)) and not (
+        meta.get("customer_approved_by") and parse_dt(str(meta.get("customer_approved_at") or ""))):
+        return "Thiếu xác nhận duyệt của khách. Không được đăng."
+    return ""
+
+
+def page_post_metadata(target):
+    # Fail closed if any source cannot be read; do not silently lose publish history.
+    for other in sorted(target.parent.parent.glob("*/" + "*.md")):
+        if other == target or other.parent.name not in ("bai-nhap", "bai-da-dang", "da-dang"):
+            continue
+        meta, _ = parse_frontmatter(other.read_text(encoding="utf-8"))
+        yield other, meta
+
+
+def schedule_conflicts(target, allow_inflight=False):
+    times = []
+    for _, meta in page_post_metadata(target):
+        status = normalize_status(str(meta.get("status") or ""))
+        if meta.get("publishing_started_at") and not meta.get("published_at"):
+            if meta.get("publish_uncertain") or not allow_inflight:
+                raise ValueError("Fanpage đang có bài đăng dở/chưa xác định kết quả. Kiểm tra Post ID trước khi đăng tiếp.")
+        previous = parse_dt(str(meta.get("last_published_at") or ""))
+        if previous: times.append(previous)
+        raw = meta.get("published_at") if status == STATUS_DA_DANG else (meta.get("publish_at") or meta.get("scheduled_at"))
+        if status in (STATUS_DA_DANG, STATUS_CHO_DANG, STATUS_DA_DUYET, STATUS_CHO_KHACH, STATUS_CHO_DUYET):
+            dt = parse_dt(str(raw or ""))
+            if dt: times.append(dt)
+            elif status in (STATUS_DA_DANG, STATUS_CHO_DANG):
+                raise ValueError("Có bài đã đăng/chờ đăng thiếu giờ hợp lệ. Cần đối soát trước khi xếp lịch.")
+    return times
+
+
+def validate_review_schedule(target, meta):
+    dt, _ = resolve_publish_time(meta, get_page_info(target.parent.parent))
+    previous = parse_dt(str(meta.get("last_published_at") or ""))
+    if (previous and dt - previous < MIN_POST_GAP) or any(abs(dt - other) < MIN_POST_GAP for other in schedule_conflicts(target)):
+        raise ValueError("Mỗi Fanpage phải cách nhau ít nhất 4 giờ, tính cả bài đã đăng. Hãy sắp lại lịch trước khi duyệt.")
+    return dt
+
+
 # ---------------------------------------------------------------- lịch đăng
 def parse_dt(value: str) -> datetime | None:
     value = (value or "").strip()
@@ -439,7 +528,7 @@ def next_slot(page_info: dict[str, Any]) -> datetime:
     if isinstance(raw, str):
         raw = [raw]
     hours = sorted(h for h in (str(x).strip() for x in raw) if re.match(r"^\d{1,2}:\d{2}$", h)) or ["14:00"]
-    now = datetime.now()
+    now = publish_now()
     for offset in range(0, 3):
         day = (now + timedelta(days=offset)).date()
         for hhmm in hours:
@@ -450,16 +539,11 @@ def next_slot(page_info: dict[str, Any]) -> datetime:
     return now + timedelta(minutes=15)
 
 
-def resolve_publish_time(meta: dict[str, Any], page_info: dict[str, Any]) -> tuple[datetime | None, str]:
-    """Trả (thời điểm đăng, ghi chú). None = đăng ngay."""
-    raw = str(meta.get("scheduled_at") or "").strip()
-    dt = parse_dt(raw)
-    if dt is None:
-        if raw and ("ngay" in raw.lower() or "now" in raw.lower()):
-            return None, "đăng ngay"
-        return next_slot(page_info), "khung giờ ưu tiên kế tiếp"
-    if dt <= datetime.now() + timedelta(minutes=2):
-        return None, "lịch đã qua, đăng ngay"
+def resolve_publish_time(meta: dict[str, Any], page_info: dict[str, Any]) -> tuple[datetime, str]:
+    """Never convert a missing/expired approval schedule into immediate publishing."""
+    dt = parse_dt(str(meta.get("scheduled_at") or ""))
+    if dt is None or dt <= publish_now() + timedelta(minutes=2):
+        raise ValueError("Lịch đăng thiếu, không hợp lệ hoặc đã quá giờ. Bắt buộc sắp lại lịch tương lai trước khi duyệt.")
     return dt, "đúng lịch đã chốt"
 
 
@@ -545,8 +629,8 @@ def build_publish_text(rel_file: str, page_info: dict[str, Any], title: str, tok
         f"   Nếu JSON có ok=false thì DỪNG, không đăng, báo lại đúng lý do (thường là bài đã bị yêu cầu sửa).\n"
         f"2. Có photo: gọi fb_page_photo(photo=<photo>, message=<message>, page_id=<page_id>). "
         f"Không có ảnh: gọi fb_page_post(message=<message>, page_id=<page_id>).\n"
-        f"3. Đăng thành công: chạy python {srv} --mark-published \"{rel_file}\" --post-id <post_id trả về>.\n"
-        f"   Đăng lỗi: chạy python {srv} --mark-failed \"{rel_file}\" --reason \"<lỗi ngắn>\".\n"
+        f"3. Đăng thành công: chạy python {srv} --mark-published \"{rel_file}\" --post-id <post_id trả về> --token {token}.\n"
+        f"   Đăng lỗi: chạy python {srv} --mark-failed \"{rel_file}\" --reason \"<lỗi ngắn>\" --token {token}.\n"
         f"4. Báo ngắn bằng tiếng Việt: mã bài, Post ID, giờ đăng. Không dùng ký tự gạch dài."
     )
 
@@ -582,6 +666,8 @@ def schedule_publish(target: Path, actor: str) -> dict[str, Any]:
     meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
     page_info = get_page_info(target.parent.parent)
     rel_file = target.relative_to(FANPAGES_DIR).as_posix()
+    if normalize_status(str(meta.get("status") or "")) != STATUS_DA_DUYET or meta.get("post_id") or meta.get("publishing_started_at"):
+        return {"ok": False, "error": "Chỉ được hẹn bài Đã duyệt, chưa đăng và không có phiên đăng dở."}
     if not page_info.get("connected"):
         err = "Brand chưa gắn Fanpage thật. Vào tab 'Kết nối Fanpage' để gắn rồi bấm hẹn đăng lại."
         meta["status"] = STATUS_DA_DUYET
@@ -589,8 +675,17 @@ def schedule_publish(target: Path, actor: str) -> dict[str, Any]:
         write_post(target, meta, body)
         audit(actor, "schedule_blocked", f"{rel_file}: chưa gắn Fanpage")
         return {"ok": False, "error": err}
-    when, note = resolve_publish_time(meta, page_info)
-    token = secrets.token_hex(6)
+    err = approval_error(meta, body, page_info["slug"])
+    if normalize_status(str(meta.get("status") or "")) != STATUS_DA_DUYET:
+        err = "Chỉ được hẹn bài Đã duyệt; không hẹn lại bài đang chờ đăng."
+    if err:
+        return {"ok": False, "error": err}
+    try:
+        when = validate_review_schedule(target, meta)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    note = "đúng lịch, giãn cách tối thiểu 4 giờ"
+    token = secrets.token_hex(16)
     title = str(meta.get("title") or target.stem)
     label = f"Đăng bài {target.stem[:40]} ({page_info['name']})"
     resp = create_javis_job(build_publish_text(rel_file, page_info, title, token), label,
@@ -599,7 +694,7 @@ def schedule_publish(target: Path, actor: str) -> dict[str, Any]:
         meta["status"] = STATUS_CHO_DANG
         meta["publish_job_id"] = str(resp["id"])
         meta["publish_token"] = token
-        meta["publish_at"] = (when or datetime.now() + timedelta(minutes=1)).strftime("%Y-%m-%d %H:%M")
+        meta["publish_at"] = when.strftime("%Y-%m-%d %H:%M")
         meta["schedule_error"] = ""
         write_post(target, meta, body)
         audit(actor, "schedule", f"{rel_file} -> {meta['publish_at']} job {resp['id']}")
@@ -1335,7 +1430,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
     target = resolve_post_file(rel_file)
     if target is None:
         raise ValueError("Đường dẫn bài không hợp lệ.")
-    with FILE_LOCK:
+    with publishing_lock():
         meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
         page_slug = target.parent.parent.name
         post_view = {
@@ -1346,12 +1441,25 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
         if not can_view(user, post_view) or action not in allowed_actions(user, post_view):
             raise PermissionError("Bài này không còn ở bước bạn được thao tác. Tải lại trang để xem trạng thái mới.")
 
+        if meta.get("publishing_started_at") and not meta.get("published_at"):
+            raise ValueError("Bài đang đăng/chưa rõ kết quả. Đối soát trước khi sửa hoặc duyệt lại.")
+
         ts = now_str()
         who = user.get("display_name") or user["username"]
         result: dict[str, Any] = {"ok": True}
         rel = target.relative_to(FANPAGES_DIR).as_posix()
 
+        if action == "approve":
+            if user["role"] == "admin" or get_page_info(target.parent.parent).get("connected"):
+                validate_review_schedule(target, meta)
+            if user["role"] != "admin":
+                # Customer has not stamped yet; validate the internal evidence separately.
+                if not meta.get("admin_approved_by") or meta.get("approval_digest") != approval_digest(meta, body):
+                    raise ValueError("Thiếu dấu duyệt nội bộ hợp lệ. Không thể duyệt khách.")
+
         if action == "approve" and user["role"] == "admin":
+            meta["approval_digest"] = approval_digest(meta, body)
+            meta["requires_customer_approval"] = "1" if needs_customer_approval(page_slug) else "0"
             meta["admin_approved_at"] = ts
             meta["admin_approved_by"] = who
             meta["reviewed_at"] = ts
@@ -1412,6 +1520,11 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["publish_job_id"] = ""
             meta["publish_token"] = ""
             meta["publish_at"] = ""
+            meta["approval_digest"] = ""
+            meta["admin_approved_at"] = ""
+            meta["admin_approved_by"] = ""
+            meta["customer_approved_at"] = ""
+            meta["customer_approved_by"] = ""
             role_label = "Khách" if user["role"] == "customer" else "Admin"
             body = append_feedback_section(body, f"[{ts}] [{role_label}: {who}] {feedback}")
             write_post(target, meta, body)
@@ -1430,6 +1543,14 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
 
 # ---------------------------------------------------------------- lệnh cho cộng sự
 def cli_prepare_publish(rel_file: str, token: str) -> dict[str, Any]:
+    with publishing_lock():
+        result = _prepare_publish_locked(rel_file, token)
+        if not result.get("ok") and not result.get("deferred"):
+            audit("publisher", "publish_blocked", f"{rel_file}: {result.get('error', 'Không đủ điều kiện đăng')}")
+        return result
+
+
+def _prepare_publish_locked(rel_file: str, token: str) -> dict[str, Any]:
     target = resolve_post_file(rel_file)
     if target is None:
         return {"ok": False, "error": "Không tìm thấy file bài."}
@@ -1439,10 +1560,59 @@ def cli_prepare_publish(rel_file: str, token: str) -> dict[str, Any]:
         return {"ok": False, "error": f"Bài đã đăng rồi (post_id {meta.get('post_id')})."}
     if status != STATUS_CHO_DANG:
         return {"ok": False, "error": f"Bài đang ở trạng thái '{status}', không phải 'Chờ đăng'. Không đăng."}
-    if token and str(meta.get("publish_token") or "") != token:
+    if not token or not secrets.compare_digest(str(meta.get("publish_token") or ""), token):
         return {"ok": False, "error": "Lịch này đã cũ (bài đã được duyệt lại với lịch mới). Không đăng."}
     page_dir = target.parent.parent
     page_info = get_page_info(page_dir)
+    if not page_info.get("connected") or not str(page_info.get("page_id") or "").isdigit():
+        return {"ok": False, "error": "Fanpage chưa có kết nối/ID hợp lệ. Không được đăng."}
+    error = approval_error(meta, body, page_dir.name)
+    if error:
+        return {"ok": False, "error": error}
+    if meta.get("publishing_started_at"):
+        return {"ok": False, "error": "Bài đã được một worker nhận đăng. Không đăng lặp; cần đối soát nếu worker lỗi."}
+    due = parse_dt(str(meta.get("publish_at") or ""))
+    now = publish_now()
+    if due is None or due > now:
+        return {"ok": False, "error": "Chưa tới giờ đăng hoặc thiếu lịch hợp lệ."}
+    try:
+        # Actual publication time, not old scheduled time, controls catch-up after outages.
+        previous = parse_dt(str(meta.get("last_published_at") or ""))
+        blockers = [previous] if previous else []
+        for _, other in page_post_metadata(target):
+            previous = parse_dt(str(other.get("last_published_at") or ""))
+            if previous: blockers.append(previous)
+            if other.get("publishing_started_at") and not other.get("published_at"):
+                if other.get("publish_uncertain"):
+                    raise ValueError("Fanpage có bài chưa rõ kết quả. Cần đối soát trước khi đăng tiếp.")
+                blockers.append(now)  # Still running: defer and re-check at the next attempt.
+
+            if normalize_status(str(other.get("status") or "")) == STATUS_DA_DANG:
+                dt = parse_dt(str(other.get("published_at") or ""))
+                if dt is None: raise ValueError("Bài đã đăng thiếu giờ thực tế. Cần đối soát.")
+                blockers.append(dt)
+        earliest = max([now] + [dt + MIN_POST_GAP for dt in blockers])
+        if earliest > now:
+            # Reserve a future slot for this late job; next workers see that reservation.
+            candidate = earliest.replace(second=0, microsecond=0) + timedelta(minutes=1)
+            times = schedule_conflicts(target, allow_inflight=True)
+            while any(abs(candidate - dt) < MIN_POST_GAP for dt in times):
+                candidate += timedelta(minutes=1)
+            new_token = secrets.token_hex(16)
+            job = create_javis_job(build_publish_text(rel_file, page_info, str(meta.get("title") or target.stem), new_token),
+                                   f"Giãn cách 4 giờ: {target.stem[:40]}", PUBLISH_AGENT, candidate, chat_id_from_sop())
+            if not job.get("ok") or not job.get("id"):
+                return {"ok": False, "error": "Chưa xếp lại được lịch giãn cách. Không đăng; cần hẹn lại."}
+            meta.update(publish_token=new_token, publish_job_id=str(job["id"]), publish_at=candidate.strftime("%Y-%m-%d %H:%M"),
+                        scheduled_at=candidate.strftime("%Y-%m-%d %H:%M"))
+            write_post(target, meta, body)
+            audit("publisher", "publish_deferred", f"{rel_file} -> {meta['publish_at']}; tối thiểu 4 giờ")
+            return {"ok": False, "deferred": True, "publish_at": meta["publish_at"], "error": "Đã giãn lịch tối thiểu 4 giờ. Dừng job cũ, không đăng."}
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    # Persist before releasing the process lock. Never automatically expire an ambiguous attempt.
+    meta["publishing_started_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
+    write_post(target, meta, body)
     out_txt = page_dir / "da-lam-sach" / "bai" / f"{target.stem}.txt"
     out_txt.parent.mkdir(parents=True, exist_ok=True)
     caption, _ = split_post_body(body)
@@ -1469,13 +1639,126 @@ def cli_prepare_publish(rel_file: str, token: str) -> dict[str, Any]:
             "tool": "fb_page_photo" if photo else "fb_page_post"}
 
 
+def require_web_actor(rel_file, username, role=None):
+    """CLI flags are not proof of an Admin login. Recheck the web's actual session."""
+    token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
+    db_path = os.environ.get("PK_WEB_DB_PATH", "")
+    if not token or not db_path:
+        raise PermissionError("CLI không có phiên web hợp lệ. Phải thao tác bằng tài khoản đăng nhập trên trang duyệt.")
+    target = resolve_post_file(rel_file)
+    if target is None: raise ValueError("Không tìm thấy bài.")
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.is_active = 1",
+                         (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
+        if not row or row['username'] != username or row['role'] not in ('ADMIN','MODERATOR','CUSTOMER'):
+            raise PermissionError("Phiên đăng nhập hết hạn hoặc không có quyền duyệt.")
+        effective_role = 'customer' if row['role'] == 'CUSTOMER' else 'admin'
+        if role and effective_role != role: raise PermissionError("Không được tự khai vai trò Admin qua CLI.")
+        customer = db.execute("SELECT id FROM customers WHERE javis_client_slug = ?", (target.parent.parent.name,)).fetchone()
+        if not customer: raise PermissionError("Brand chưa có trong hệ thống web.")
+        if row['role'] != 'ADMIN' and not db.execute("SELECT 1 FROM user_fanpage_access WHERE user_id = ? AND customer_id = ?", (row['id'],customer['id'])).fetchone():
+            raise PermissionError("Tài khoản không được gán Fanpage này.")
+        return {"username":row['username'], "display_name":row['username'], "role":effective_role, "fanpages":[target.parent.parent.name]}
+
+
+def audit_publishing():
+    """Read-only inventory; never emits publishing tokens, credentials or captions."""
+    records = []
+    for target in sorted(FANPAGES_DIR.glob("*/bai-nhap/*.md")):
+        meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
+        status = normalize_status(str(meta.get("status") or ""))
+        problems = []
+        if status in (STATUS_DA_DUYET, STATUS_CHO_DANG, STATUS_DA_DANG, STATUS_CHO_KHACH):
+            error = approval_error(meta, body, target.parent.parent.name)
+            if error: problems.append(error)
+        if status in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET):
+            try: validate_review_schedule(target, meta)
+            except ValueError as exc: problems.append(str(exc))
+        if meta.get("publishing_started_at") and not meta.get("published_at"):
+            problems.append("Đã nhận đăng nhưng chưa có kết quả; cần đối soát Facebook/Javis.")
+        if status == STATUS_DA_DANG and (not meta.get("post_id") or not parse_dt(str(meta.get("published_at") or ""))):
+            problems.append("Bài Đã đăng thiếu Post ID/giờ đăng thực tế.")
+        records.append({"file": target.relative_to(FANPAGES_DIR).as_posix(), "brand": target.parent.parent.name,
+                        "title": str(meta.get("title") or target.stem), "status": status,
+                        "admin_approved_by": str(meta.get("admin_approved_by") or ""),
+                        "admin_approved_at": str(meta.get("admin_approved_at") or ""),
+                        "scheduled_at": str(meta.get("scheduled_at") or ""), "publish_at": str(meta.get("publish_at") or ""),
+                        "published_at": str(meta.get("published_at") or ""), "post_id": str(meta.get("post_id") or ""),
+                        "job_id": str(meta.get("publish_job_id") or ""), "problems": problems})
+    by_brand = {}
+    for row in records:
+        if row["status"] == STATUS_DA_DANG and parse_dt(row["published_at"]):
+            by_brand.setdefault(row["brand"], []).append(row)
+    for rows in by_brand.values():
+        rows.sort(key=lambda row: row["published_at"])
+        for previous, current in zip(rows, rows[1:]):
+            if parse_dt(current["published_at"]) - parse_dt(previous["published_at"]) < MIN_POST_GAP:
+                current["problems"].append("Đã đăng cách bài trước dưới 4 giờ: " + previous["file"])
+    return {"ok": True, "read_only": True, "minimum_gap_hours": 4, "total": len(records),
+            "problem_count": sum(bool(row["problems"]) for row in records), "posts": records}
+
+
+def set_post_schedule(rel_file, scheduled_at, actor):
+    with publishing_lock():
+        target = resolve_post_file(rel_file)
+        if target is None: return {"ok": False, "error": "Không tìm thấy bài."}
+        meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
+        if normalize_status(str(meta.get("status") or "")) not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET) or meta.get("publishing_started_at"):
+            return {"ok": False, "error": "Không được đổi lịch khi bài đang/chờ đăng hoặc đã đăng."}
+        try:
+            if scheduled_at == "auto":
+                candidate = next_slot(get_page_info(target.parent.parent))
+                times = schedule_conflicts(target)
+                previous = parse_dt(str(meta.get("last_published_at") or ""))
+                if previous: times.append(previous)
+                while any(abs(candidate - dt) < MIN_POST_GAP for dt in times):
+                    candidate += timedelta(minutes=1)
+                scheduled_at = candidate.strftime("%Y-%m-%d %H:%M")
+            proposed = {**meta, "scheduled_at": scheduled_at}
+            dt = validate_review_schedule(target, proposed)
+        except ValueError as exc: return {"ok": False, "error": str(exc)}
+        meta["scheduled_at"] = scheduled_at
+        write_post(target, meta, body)
+        audit(actor, "schedule_changed", f"{rel_file} -> {scheduled_at}; khoảng cách 4 giờ")
+        return {"ok": True, "scheduledAt": dt.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"}
+
+
+def mark_publish_result(rel_file, token, post_id, reason=""):
+    with publishing_lock():
+        target = resolve_post_file(rel_file)
+        if target is None: return {"ok": False, "error": "Không tìm thấy bài."}
+        meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
+        if not token or not secrets.compare_digest(str(meta.get("publish_token") or ""), token) or not meta.get("publishing_started_at"):
+            return {"ok": False, "error": "Thiếu token/phiên nhận đăng hợp lệ. Không đổi trạng thái."}
+        page = get_page_info(target.parent.parent)
+        if post_id:
+            if not re.fullmatch(r"\d+_\d+", post_id) or not post_id.startswith(str(page.get("page_id")) + "_"):
+                return {"ok": False, "error": "Post ID không thuộc đúng Fanpage. Cần đối soát."}
+            meta.update(status=STATUS_DA_DANG, post_id=post_id, published_at=publish_now().strftime("%Y-%m-%d %H:%M:%S"), publish_token="", schedule_error="", publish_uncertain="")
+            audit("publisher", "published", f"{rel_file} post_id={post_id}")
+        else:
+            # A network failure may have happened AFTER Facebook created the post.
+            meta["publish_uncertain"] = "1"
+            meta["schedule_error"] = f"Cần đối soát Facebook trước khi thử lại: {reason}"[:200]
+            audit("publisher", "publish_uncertain", f"{rel_file}: {reason[:120]}")
+        write_post(target, meta, body)
+    sync_pending_queue_file()
+    return {"ok": bool(post_id), "error": "" if post_id else meta["schedule_error"]}
+
+
 def cli_set_status(rel_file: str, **fields: Any) -> dict[str, Any]:
     target = resolve_post_file(rel_file)
     if target is None:
         return {"ok": False, "error": "Không tìm thấy file bài."}
-    with FILE_LOCK:
+    with publishing_lock():
         meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
         note = fields.pop("_note", "")
+        if fields.get("status") == STATUS_CHO_DUYET:
+            if normalize_status(str(meta.get("status") or "")) != STATUS_SUA_LAI or meta.get("publishing_started_at"):
+                return {"ok": False, "error": "Chỉ bài Sửa lại, không có phiên đăng dở, mới được gửi duyệt lại."}
+            for key in ("approval_digest", "admin_approved_at", "admin_approved_by", "customer_approved_at", "customer_approved_by", "publish_token", "publish_job_id", "publish_at"):
+                meta[key] = ""
         meta.update(fields)
         if note:
             body = append_feedback_section(body, f"[{now_str()}] [Đã sửa xong] {note}")
@@ -2024,6 +2307,10 @@ def main() -> int:
     parser.add_argument("--reset-password", metavar="USERNAME")
     parser.add_argument("--list-users", action="store_true")
     parser.add_argument("--schedule", metavar="FILE", help="Hẹn đăng 1 bài đang 'Đã duyệt' (dùng cho cộng sự).")
+    parser.add_argument("--require-web-session", action="store_true")
+    parser.add_argument("--audit-publishing", action="store_true")
+    parser.add_argument("--set-schedule", metavar="FILE")
+    parser.add_argument("--scheduled-at", default="")
     parser.add_argument("--prepare-publish", metavar="FILE")
     parser.add_argument("--token", default="")
     parser.add_argument("--mark-published", metavar="FILE")
@@ -2064,13 +2351,8 @@ def main() -> int:
         global NEEDS_CUSTOMER_OVERRIDE
         if args.needs_customer:
             NEEDS_CUSTOMER_OVERRIDE = args.needs_customer == "1"
-        actor = {
-            "username": args.actor_username,
-            "display_name": args.actor_name or args.actor_username,
-            "role": args.actor_role,
-            "fanpages": [x.strip() for x in args.actor_fanpages.split(",") if x.strip()],
-        }
         try:
+            actor = require_web_actor(args.decide, args.actor_username, args.actor_role)
             return emit(apply_decision(actor, args.decide, args.action, (args.feedback or "").strip()))
         except (ValueError, PermissionError) as exc:
             return emit({"ok": False, "error": str(exc), "forbidden": isinstance(exc, PermissionError)})
@@ -2104,23 +2386,27 @@ def main() -> int:
         target = resolve_post_file(args.schedule)
         if target is None:
             return emit({"ok": False, "error": "Không tìm thấy file bài."})
-        with FILE_LOCK:
+        with publishing_lock():
             res = schedule_publish(target, "cli")
         sync_pending_queue_file()
         return emit(res)
+    if args.audit_publishing:
+        return emit(audit_publishing())
+    if args.set_schedule:
+        try:
+            require_web_actor(args.set_schedule, args.actor_username, "admin")
+            return emit(set_post_schedule(args.set_schedule, args.scheduled_at, args.actor_username))
+        except (ValueError, PermissionError) as exc:
+            return emit({"ok": False, "error": str(exc)})
     if args.prepare_publish:
         try:
             return emit(cli_prepare_publish(args.prepare_publish, args.token))
         except subprocess.CalledProcessError as exc:
             return emit({"ok": False, "error": f"clean_before_post.py lỗi: {(exc.stderr or b'').decode('utf-8', 'replace')[:300]}"})
     if args.mark_published:
-        if not args.post_id:
-            return emit({"ok": False, "error": "Thiếu --post-id."})
-        return emit(cli_set_status(args.mark_published, status=STATUS_DA_DANG, post_id=args.post_id,
-                                   published_at=now_str(), publish_token="", schedule_error=""))
+        return emit(mark_publish_result(args.mark_published, args.token, args.post_id))
     if args.mark_failed:
-        return emit(cli_set_status(args.mark_failed, status=STATUS_DA_DUYET, publish_job_id="", publish_token="",
-                                   schedule_error=f"Đăng lỗi {now_str()}: {args.reason}"[:200]))
+        return emit(mark_publish_result(args.mark_failed, args.token, "", args.reason))
     if args.mark_revised:
         return emit(cli_set_status(args.mark_revised, status=STATUS_CHO_DUYET, feedback="",
                                    media_status="ready", _note=args.note or "Đã chỉnh theo góp ý"))

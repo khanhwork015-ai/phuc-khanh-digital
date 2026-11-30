@@ -11,7 +11,7 @@ from typing import Any
 def delete_post(engine: Any, rel_file: str, actor_role: str, actor: str) -> dict[str, Any]:
     if actor_role != "admin":
         raise PermissionError("Chỉ Admin mới được huỷ bài.")
-    with engine.FILE_LOCK:
+    with engine.publishing_lock():
         target = engine.resolve_post_file(rel_file)
         if target is None:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")

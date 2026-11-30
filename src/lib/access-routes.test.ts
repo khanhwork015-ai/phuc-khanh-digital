@@ -26,14 +26,14 @@ function fixture() {
       customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, created_at TEXT, updated_at TEXT, last_login_at TEXT);
     CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE);
     CREATE TABLE content_items (id TEXT PRIMARY KEY, customer_id TEXT, javis_item_id TEXT, title TEXT,
-      caption TEXT DEFAULT '', media_urls TEXT DEFAULT '[]', status TEXT DEFAULT 'pending_review', scheduled_at TEXT, updated_at TEXT);
+      caption TEXT DEFAULT '', media_urls TEXT DEFAULT '[]', status TEXT DEFAULT 'pending_review', scheduled_at TEXT, published_at TEXT, updated_at TEXT);
     CREATE TABLE brand_assets (id TEXT, customer_id TEXT, title TEXT, asset_type TEXT, file_url TEXT, metadata TEXT, updated_at TEXT);
     INSERT INTO users (id, username, role, is_active) VALUES
       ('admin', 'admin', 'ADMIN', 1), ('mod', 'mod', 'MODERATOR', 1), ('client', 'client', 'CUSTOMER', 1);`);
   for (const [id, slug] of [[pageA, "page-a"], [pageB, "page-b"], [pageC, "page-c"]]) {
     db.prepare("INSERT INTO customers (id, code, business_name, javis_client_slug) VALUES (?, ?, ?, ?)").run(id, slug, slug, slug);
     db.prepare("INSERT INTO content_items (id, customer_id, javis_item_id, title, scheduled_at) VALUES (?, ?, ?, ?, ?)")
-      .run(slug, id, `${slug}/bai-nhap/post.md`, slug, "2026-12-01T08:00:00Z");
+      .run(slug, id, `${slug}/bai-nhap/post.md`, slug, new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
   }
   migrateFanpageAccess(db);
   migrateActivityLog(db);
@@ -295,4 +295,23 @@ test("Ảnh và tài liệu cũng bị giới hạn theo page, chặn đường 
     assert.equal(path.dirname(path.resolve(temp)), fixtureRoot);
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("Backend từ chối duyệt quá hạn và lịch dưới 4 giờ từ bài đã đăng", async () => {
+  const { db, call, state } = fixture();
+  try {
+    db.prepare("UPDATE content_items SET status = 'pending_review', scheduled_at = ? WHERE id = 'page-a'")
+      .run(new Date(Date.now() - 60 * 60 * 1000).toISOString());
+    const before = state.decisions.length;
+    assert.equal((await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a")).status, 409);
+    assert.equal(state.decisions.length, before);
+    db.prepare("INSERT INTO content_items (id, customer_id, javis_item_id, title, status, published_at) VALUES ('published', ?, 'old.md', 'Old', 'published', ?)")
+      .run(pageA, new Date().toISOString());
+    const close = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: close }, "page-a")).status, 409);
+    const valid = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: valid }, "page-a")).status, 200);
+    db.prepare("UPDATE content_items SET status = 'pending_client' WHERE id = 'page-a'").run();
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { auto: true }, "page-a")).status, 200);
+  } finally { db.close(); }
 });

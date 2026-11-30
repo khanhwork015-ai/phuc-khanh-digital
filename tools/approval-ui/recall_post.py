@@ -90,7 +90,7 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
     reason = reason.strip()
     if not 3 <= len(reason) <= 1500:
         raise ValueError("Vui lòng nhập lý do thu hồi từ 3 đến 1500 ký tự.")
-    with engine.FILE_LOCK:
+    with engine.publishing_lock():
         target = engine.resolve_post_file(rel_file)
         if target is None:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")
@@ -110,7 +110,8 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
             meta["recall_reason"] = reason
             engine.write_post(target, meta, body)
         reason = str(meta.get("recall_reason") or reason)
-        meta.update(status=engine.STATUS_SUA_LAI, feedback=reason, reviewed_at=engine.now_str(),
+        meta["last_published_at"] = meta.get("published_at") or meta.get("last_published_at") or ""
+        meta.update(publishing_started_at="", publish_uncertain="", approval_digest="", status=engine.STATUS_SUA_LAI, feedback=reason, reviewed_at=engine.now_str(),
                     edit_requested_by=actor, edit_requested_by_role="admin", post_id="", published_at="",
                     publish_job_id="", publish_token="", publish_at="", scheduled_at="", schedule_error="",
                     admin_approved_at="", admin_approved_by="", customer_approved_at="", customer_approved_by="")

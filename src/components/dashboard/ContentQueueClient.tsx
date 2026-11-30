@@ -7,6 +7,7 @@ import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { scheduleError } from "@/lib/publish-policy";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 
@@ -247,7 +248,7 @@ export function ContentQueueClient({
           <p className="mt-1 text-xs text-fg-2">
             {isDemo
               ? "Bài viết mẫu cho khách chưa kết nối Fanpage. Admin xem, yêu cầu sửa hoặc duyệt cho khách xem demo trên Portal; sau khi gắn Fanpage ở tab Kết nối, bài sẽ chuyển sang Sổ Duyệt Bài."
-              : mode === "all" ? "Chọn Brand để xem bài và Brand Kit. Quyền duyệt theo tài khoản được cấp." : "Chỉ hiển thị bài viết của khách hàng đã kết nối Fanpage Meta."}
+              : mode === "all" ? "Mỗi Fanpage cách tối thiểu 4 giờ/bài, tính từ giờ đăng thực tế. Lịch quá hạn phải sắp lại trước khi duyệt." : "Chỉ hiển thị bài viết của khách hàng đã kết nối Fanpage Meta."}
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
@@ -510,8 +511,8 @@ export function ContentQueueClient({
               actions={canEdit ? item.actions : []}
               approveLabel="Gửi khách duyệt"
               approveDisabledReason={
-                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") && !item.scheduledAt
-                  ? "Vui lòng đặt lịch đăng (thủ công hoặc Tự sắp lịch) trước khi gửi khách duyệt."
+                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") && scheduleError(item.scheduledAt)
+                  ? scheduleError(item.scheduledAt) ?? undefined
                   : undefined
               }
               approveHint={
@@ -520,12 +521,12 @@ export function ContentQueueClient({
                   : "Admin duyệt bài này. Nếu fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn lịch đăng ngay."
               }
               scheduleControl={
-                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") ? (
+                item.fanpageConnected !== false && canEdit && ["pending_review", "pending_client", "approved"].includes(item.status) ? (
                   <div className="rounded-xl border border-line bg-canvas/80 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
                         <CalendarClock size={14} className="text-accent" />
-                        Lịch đăng trước khi gửi khách
+                        Lịch đăng · tối thiểu 4 giờ/bài
                       </span>
                       <button
                         type="button"

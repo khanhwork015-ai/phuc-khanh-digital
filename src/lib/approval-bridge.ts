@@ -44,6 +44,7 @@ export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "dele
 
 export type BridgeDecisionResult = {
   ok: boolean;
+  scheduledAt?: string;
   message?: string;
   error?: string;
   forbidden?: boolean;
@@ -76,7 +77,14 @@ function pythonBin(): string {
   return process.env.JAVIS_PYTHON?.trim() || "python";
 }
 
-async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string): Promise<unknown> {
+async function webMutationEnv() {
+  const { cookies } = await import("next/headers");
+  const token = (await cookies()).get("pk_session")?.value;
+  if (!token) throw new Error("Thiếu phiên đăng nhập để thao tác engine.");
+  return { PK_WEB_SESSION_TOKEN: token, PK_WEB_DB_PATH: path.resolve(process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data/phuckhanh.db")) };
+}
+
+async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false): Promise<unknown> {
   const script = scriptOverride ?? getApprovalServerPath();
   if (!script) throw new Error("Không tìm thấy server.py của hệ thống duyệt bài (JAVIS_APPROVAL_SERVER).");
   let stdout = "";
@@ -85,7 +93,7 @@ async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: st
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", ...(mutation ? await webMutationEnv() : {}) },
     });
     stdout = res.stdout;
   } catch (err) {
@@ -140,6 +148,7 @@ export async function decideBridgePost(input: {
   const args = [
     "--decide",
     input.file,
+    "--require-web-session",
     "--action",
     input.action,
     "--actor-role",
@@ -165,7 +174,7 @@ export async function decideBridgePost(input: {
         path.join(process.cwd(), "tools", "approval-ui", input.action === "recall" ? "recall_post.py" : "delete_post.py"),
       )) as BridgeDecisionResult;
     }
-    const res = (await runEngine(args)) as BridgeDecisionResult;
+    const res = (await runEngine(args, 60_000, undefined, true)) as BridgeDecisionResult;
     return res;
   } finally {
     invalidateBridgeCache();
@@ -246,4 +255,10 @@ export async function unlinkBrandFromPage(slug: string, actor: string): Promise<
 /** Asks Javis (which holds the Meta connection) to refresh the Fanpage list in the background. */
 export async function requestMetaPagesSync(actor: string): Promise<BrandLinkActionResult> {
   return (await runEngine(["--request-meta-sync", "--actor-username", actor])) as BrandLinkActionResult;
+}
+
+/** Change canonical schedule under the same process lock as review and publish workers. */
+export async function setBridgeSchedule(file: string, scheduledAt: string, actor: string): Promise<BridgeDecisionResult> {
+  try { return await runEngine(["--set-schedule", file, "--scheduled-at", scheduledAt, "--actor-username", actor], 60_000, undefined, true) as BridgeDecisionResult; }
+  finally { invalidateBridgeCache(); }
 }

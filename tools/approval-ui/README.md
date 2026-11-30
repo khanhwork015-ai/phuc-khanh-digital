@@ -15,3 +15,7 @@ Máy chủ duyệt bài chạy trên máy vận hành, không chạy cùng websi
 - Chỉ khi tool trả `ok: true` cho đúng Post ID, bài mới chuyển sang `Sửa lại`, lưu lịch sử thu hồi và giao lý do cho `queue_revision`. Các phê duyệt và lịch đăng cũ được xoá; `--mark-revised` đưa bài về `Chờ duyệt` để Admin duyệt lại.
 - Nếu Facebook/Javis không xác nhận, bài giữ trạng thái `Đã đăng`. Nếu Facebook đã gỡ nhưng giao sửa thất bại, bài được giữ trong `Sửa lại` với thông báo lỗi để xử lý tiếp; không báo đã giao sửa thành công.
 - Kiểm tra bằng fixture tạm, không gỡ bài thật: `python -B -m unittest discover -s tools/approval-ui -p "test_*.py" -v`.
+
+## Chốt duyệt và giãn cách 4 giờ
+
+Xem `docs/publishing-safety.md` trước khi triển khai: cập nhật cả engine thật lẫn web, đối soát job cũ và các tool đăng trực tiếp. Lệnh `--audit-publishing` chỉ đọc. Phiên CLI tự khai Admin không được chấp nhận; worker bắt buộc token, dấu duyệt hợp lệ và khóa liên tiến trình.
