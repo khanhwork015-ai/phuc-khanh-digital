@@ -38,8 +38,10 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/brand/og-thumbnail.jpg",
-        width: 1200,
-        height: 800,
+        secureUrl: "/brand/og-thumbnail.jpg",
+        type: "image/jpeg",
+        width: 1024,
+        height: 682,
         alt: `${siteConfig.name} - Vận hành Fanpage trọn gói cho SME`,
       },
     ],
