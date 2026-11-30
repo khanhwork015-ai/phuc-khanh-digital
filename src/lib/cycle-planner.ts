@@ -6,8 +6,8 @@ export function buildCycleSlots(start: string, end: string, target: number, fixe
   const until = Date.parse(`${end}T00:00:00+07:00`) + 86400000;
   const days = (until - from) / 86400000;
   if (![start, end].every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(`${day}T00:00:00Z`)) && new Date(Date.parse(`${day}T00:00:00Z`)).toISOString().slice(0,10) === day)) throw new Error("Ngày chu kỳ không hợp lệ.");
-  if (!Number.isInteger(days) || days < 1 || days > 93 || !Number.isInteger(target) || target < 1 || target > 120)
-    throw new Error("Chu kỳ cần 1–93 ngày và chỉ tiêu 1–120 bài.");
+  if (!Number.isInteger(days) || days < 1 || days > 3660 || !Number.isInteger(target) || target < 1 || target > 120)
+    throw new Error("Chu kỳ cần 1–3660 ngày và chỉ tiêu 1–120 bài.");
   const kept = fixed.map(Date.parse);
   if (kept.some((time) => !Number.isFinite(time) || time < from || time >= until)) throw new Error("Có bài giữ lịch nằm ngoài chu kỳ.");
   if (kept.length > target) throw new Error("Chỉ tiêu không được thấp hơn số bài đã gắn/đã đăng/chờ đăng được giữ lại.");

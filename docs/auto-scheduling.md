@@ -34,3 +34,12 @@ Các job cũ không tự được cập nhật mã hay đối soát chỉ bằng
 Các báo cáo tổng hợp cho kết quả khác nhau: [Sprout Social](https://sproutsocial.com/insights/best-times-to-post-on-facebook/) thiên về trưa đến tối, [Hootsuite](https://blog.hootsuite.com/best-time-to-post-on-facebook/) có nhiều khung buổi sáng. Cần đo Insights/reach riêng từng Fanpage để điều chỉnh vận hành. Khoảng cách 4 giờ là quy tắc người dùng đã chốt, không phải yêu cầu Meta.
 
 Ví dụ 12 bài chờ nhưng chỉ tiêu 10: gắn tối đa 10 bài, 2 bài còn lại là dự phòng chưa có lịch; không xóa và không tự tăng chỉ tiêu. Có thể tăng chỉ tiêu rồi sắp lại, hoặc tạo chu kỳ kế tiếp. Kế hoạch cũ vẫn giữ nguyên khoảng ngày đã lưu để không đổi lịch hiện hành.
+
+## Nhiều tháng và Vĩnh viễn
+
+- Nhập số tháng (1–120): ngày kết thúc tự tính; chỉ tiêu là tổng bài cho toàn bộ số tháng đã chọn.
+- Chọn Vĩnh viễn: chỉ tiêu là số bài mỗi tháng, không có ngày chấm dứt. Chỉ tạo chỗ cho tháng đầu; khi mở trang sau khi kỳ cũ kết thúc, tự tạo kế hoạch tháng hiện tại theo mốc bắt đầu gốc. Không tạo chỗ vô hạn hoặc dồn các tháng bỏ lỡ vào hiện tại.
+- Việc gia hạn chỉ giữ chỗ, không gắn bài/duyệt/đăng tự động. Bấm Sắp đều để gắn bài hiện có của Brand vào tháng đang xem. Lịch sử các kỳ trước được giữ nguyên.
+- Muốn dừng lặp: chuyển sang Theo số tháng rồi Lưu kế hoạch. Kỳ hiện tại vẫn giữ ngày và lịch đã gắn; không tạo thêm tháng mới từ mẫu đó.
+- Kế hoạch đã gắn bài không đổi thời lượng; có thể dừng lặp của mẫu Vĩnh viễn mà không thay lịch hiện hành.
+- Nâng schema thêm hai cột metadata, sao lưu SQLite trước nâng cấp; không đổi lịch hay tạo mẫu Vĩnh viễn cho kế hoạch cũ.

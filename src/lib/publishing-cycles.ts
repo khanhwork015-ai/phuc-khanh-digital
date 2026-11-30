@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { monthlyCycleEnd } from "./cycle-dates.ts";
 import { buildCycleSlots } from "./cycle-planner.ts";
 
 export function migratePublishingCycles(db: DatabaseSync) {
@@ -13,15 +14,18 @@ export function migratePublishingCycles(db: DatabaseSync) {
     content_item_id TEXT UNIQUE REFERENCES content_items(id) ON DELETE SET NULL,
     UNIQUE(cycle_id, position));
     CREATE INDEX IF NOT EXISTS publishing_slots_cycle ON publishing_slots(cycle_id, scheduled_at);`);
+  const columns = db.prepare("PRAGMA table_info(publishing_cycles)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "duration_months")) db.exec("ALTER TABLE publishing_cycles ADD COLUMN duration_months INTEGER");
+  if (!columns.some((column) => column.name === "repeat_origin")) db.exec("ALTER TABLE publishing_cycles ADD COLUMN repeat_origin TEXT");
 }
 
-export type Cycle = { id: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version: number };
+export type Cycle = { id: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; repeatOrigin: string | null; forever: number };
 export type CycleSlot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
 
 export function getCycles(db: DatabaseSync, customerId: string) {
   migratePublishingCycles(db);
   const cycles = db.prepare(`SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn,
-    target_count AS targetCount, version FROM publishing_cycles WHERE customer_id = ? ORDER BY starts_on DESC`).all(customerId) as Cycle[];
+    target_count AS targetCount, version, duration_months AS months, repeat_origin AS repeatOrigin, (repeat_origin IS NOT NULL) AS forever FROM publishing_cycles WHERE customer_id = ? ORDER BY starts_on DESC`).all(customerId) as Cycle[];
   return cycles.map((cycle) => {
     const slots = db.prepare(`SELECT s.id, s.scheduled_at AS scheduledAt, s.content_item_id AS contentItemId, c.title, c.status
       FROM publishing_slots s LEFT JOIN content_items c ON c.id = s.content_item_id WHERE s.cycle_id = ? ORDER BY s.scheduled_at, s.position`).all(cycle.id) as CycleSlot[];
@@ -31,11 +35,17 @@ export function getCycles(db: DatabaseSync, customerId: string) {
   });
 }
 
-export function saveCycle(db: DatabaseSync, input: { id?: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version?: number }) {
+export function saveCycle(db: DatabaseSync, input: { id?: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version?: number; months?: number; forever?: boolean; repeatOrigin?: string }) {
   migratePublishingCycles(db);
   db.exec("BEGIN IMMEDIATE");
   try {
-    const existing = input.id ? db.prepare("SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn, version FROM publishing_cycles WHERE id = ?").get(input.id) as Cycle | undefined : undefined;
+    const existing = input.id ? db.prepare("SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn, version, repeat_origin AS repeatOrigin FROM publishing_cycles WHERE id = ?").get(input.id) as Cycle | undefined : undefined;
+    if (input.forever === undefined && existing?.repeatOrigin) input = { ...input, forever: true };
+    if (input.months !== undefined || input.forever) {
+      const end = (input.forever || input.months === 1) && existing?.repeatOrigin && existing.startsOn === input.startsOn ? existing.endsOn : input.repeatOrigin ? input.endsOn : monthlyCycleEnd(input.startsOn, input.forever ? 1 : input.months);
+      if (!end) throw new Error("Số tháng cần là số nguyên từ 1 đến 120 và ngày bắt đầu hợp lệ.");
+      input = { ...input, endsOn: end };
+    }
     if (input.id && (!existing || existing.customerId !== input.customerId)) throw new Error("Không tìm thấy chu kỳ của Brand này.");
     if (existing && existing.version !== input.version) throw new Error("Kế hoạch vừa được thay đổi. Tải lại trước khi lưu.");
     if (db.prepare("SELECT id FROM publishing_cycles WHERE customer_id = ? AND starts_on <= ? AND ends_on >= ? AND id != ? LIMIT 1")
@@ -51,9 +61,11 @@ export function saveCycle(db: DatabaseSync, input: { id?: string; customerId: st
     for (const row of previous) if (!anchors.some((entry) => entry.id === row.id) && Date.parse(row.time) > Date.now() + 2 * 60000) anchors.push(row);
     const times = buildCycleSlots(input.startsOn, input.endsOn, input.targetCount, anchors.map((row) => row.time));
     const id = existing?.id ?? crypto.randomUUID(), now = new Date().toISOString();
-    if (existing) db.prepare("UPDATE publishing_cycles SET target_count = ?, version = version + 1, updated_at = ? WHERE id = ?").run(input.targetCount, now, id);
+    if (existing) db.prepare("UPDATE publishing_cycles SET starts_on = ?, ends_on = ?, target_count = ?, version = version + 1, updated_at = ? WHERE id = ?").run(input.startsOn, input.endsOn, input.targetCount, now, id);
     else db.prepare("INSERT INTO publishing_cycles (id,customer_id,starts_on,ends_on,target_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
       .run(id, input.customerId, input.startsOn, input.endsOn, input.targetCount, now, now);
+    db.prepare("UPDATE publishing_cycles SET duration_months = ?, repeat_origin = ? WHERE id = ?")
+      .run(input.forever ? 1 : input.months ?? null, input.forever ? input.repeatOrigin ?? existing?.repeatOrigin ?? input.startsOn : null, id);
     db.prepare("DELETE FROM publishing_slots WHERE cycle_id = ?").run(id);
     const remaining = [...anchors];
     times.forEach((time, position) => {
@@ -75,4 +87,22 @@ export function cycleDateError(db: DatabaseSync, customerId: string, postId: str
   if (day < own.cycle.startsOn || day > own.cycle.endsOn) return "Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.";
   if (cycles.flatMap((cycle) => cycle.slots).some((slot) => slot.id !== own.slot.id && Math.abs(Date.parse(slot.scheduledAt) - Date.parse(time)) < 4 * 3600000)) return "Lịch cách một chỗ đã giữ trong kế hoạch dưới 4 giờ.";
   return null;
+}
+
+/** Materialize just the current month of a perpetual plan; never create publish jobs. */
+export function ensureRecurringCycle(db: DatabaseSync, customerId: string, today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)) {
+  const latest = getCycles(db, customerId)[0];
+  if (!latest?.repeatOrigin || latest.endsOn >= today) return;
+  const origin = latest.repeatOrigin;
+  const [year, month, day] = origin.split("-").map(Number);
+  const [nowYear, nowMonth] = today.split("-").map(Number);
+  let offset = (nowYear - year) * 12 + nowMonth - month;
+  const boundary = (n: number) => {
+    const last = new Date(Date.UTC(year, month + n, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month - 1 + n, Math.min(day, last))).toISOString().slice(0, 10);
+  };
+  if (boundary(offset) > today) offset--;
+  const startsOn = boundary(offset), endsOn = new Date(Date.parse(boundary(offset + 1) + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  // Original boundaries prevent Jan 31 → Feb 28 from drifting permanently to the 28th.
+  saveCycle(db, { customerId, startsOn, endsOn, targetCount: latest.targetCount, forever: true, repeatOrigin: origin });
 }
