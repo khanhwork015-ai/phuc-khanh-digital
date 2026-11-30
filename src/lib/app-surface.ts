@@ -18,11 +18,12 @@ export function removedDashboardPage(pathname: string) {
   return ["/dashboard/content", "/dashboard/demo", "/dashboard/brand-kit"].some((route) => pathname === route || pathname.startsWith(`${route}/`));
 }
 export function allowedSurfaceApi(surface: AppSurface, pathname: string, method: string) {
-  if (surface === "dashboard" && (pathname.startsWith("/api/portal/") || pathname.startsWith("/api/review/") ||
+  if (surface === "dashboard" && (pathname.startsWith("/api/portal/") || pathname.startsWith("/api/review/") || pathname === "/api/admin/content/schedule-all" ||
       /^\/api\/admin\/content\/[^/]+\/(decision|schedule)$/.test(pathname))) return false;
   if (surface !== "approval") return true;
   if (pathname.startsWith("/api/auth/") || pathname === "/api/local-media" || pathname.startsWith("/api/review/")) return true;
   if (pathname.startsWith("/api/portal/")) return true;
   if (pathname === "/api/admin/content" && method === "GET") return true;
+  if (pathname === "/api/admin/content/schedule-all" && method === "POST") return true;
   return /^\/api\/admin\/content\/[^/]+\/(decision|schedule)$/.test(pathname) && method === "POST";
 }

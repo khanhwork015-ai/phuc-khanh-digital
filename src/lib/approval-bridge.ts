@@ -45,6 +45,7 @@ export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "dele
 export type BridgeDecisionResult = {
   ok: boolean;
   scheduledAt?: string;
+  mirrorUpdated?: boolean;
   message?: string;
   error?: string;
   forbidden?: boolean;
@@ -84,17 +85,20 @@ async function webMutationEnv() {
   return { PK_WEB_SESSION_TOKEN: token, PK_WEB_DB_PATH: path.resolve(process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data/phuckhanh.db")) };
 }
 
-async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false): Promise<unknown> {
+async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false, input?: string): Promise<unknown> {
   const script = scriptOverride ?? getApprovalServerPath();
   if (!script) throw new Error("Không tìm thấy server.py của hệ thống duyệt bài (JAVIS_APPROVAL_SERVER).");
   let stdout = "";
   try {
-    const res = await execFileAsync(pythonBin(), ["-X", "utf8", script, ...args], {
+    const pending = execFileAsync(pythonBin(), ["-X", "utf8", script, ...args], {
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, PYTHONIOENCODING: "utf-8", ...(mutation ? await webMutationEnv() : {}) },
     });
+    pending.child.stdin?.on("error", () => { /* Child exit/JSON reports an unsupported engine or rejected input. */ });
+    pending.child.stdin?.end(input);
+    const res = await pending;
     stdout = res.stdout;
   } catch (err) {
     // The engine exits 1 when ok=false but still prints JSON on stdout.
@@ -257,8 +261,23 @@ export async function requestMetaPagesSync(actor: string): Promise<BrandLinkActi
   return (await runEngine(["--request-meta-sync", "--actor-username", actor])) as BrandLinkActionResult;
 }
 
+function scheduleEngineError(error: unknown): BridgeDecisionResult {
+  const stderr = (error as { stderr?: string }).stderr ?? "";
+  return { ok: false, error: stderr.includes("unrecognized arguments")
+    ? "Engine chưa hỗ trợ sắp lịch này. Cần cập nhật engine Javis cùng phiên bản web; lịch chưa được lưu."
+    : "Không kết nối hoặc chạy được engine sắp lịch. Kiểm tra dịch vụ/cấu hình Javis, rồi tải lại danh sách trước khi thử lại." };
+}
+
 /** Change canonical schedule under the same process lock as review and publish workers. */
 export async function setBridgeSchedule(file: string, scheduledAt: string, actor: string): Promise<BridgeDecisionResult> {
-  try { return await runEngine(["--set-schedule", file, "--scheduled-at", scheduledAt, "--actor-username", actor], 60_000, undefined, true) as BridgeDecisionResult; }
+  try { return await runEngine(["--schedule-policy-version", "2", "--set-schedule", file, "--scheduled-at", scheduledAt, "--actor-username", actor], 60_000, undefined, true) as BridgeDecisionResult; }
+  catch (error) { return scheduleEngineError(error); }
+  finally { invalidateBridgeCache(); }
+}
+
+export type BridgeScheduleBatchResult = BridgeDecisionResult & { items?: Array<{ file: string; scheduledAt: string }> };
+export async function setBridgeSchedules(files: string[], actor: string): Promise<BridgeScheduleBatchResult> {
+  try { return await runEngine(["--schedule-policy-version", "2", "--set-schedules", "--actor-username", actor], 120_000, undefined, true, JSON.stringify(files)) as BridgeScheduleBatchResult; }
+  catch (error) { return scheduleEngineError(error); }
   finally { invalidateBridgeCache(); }
 }

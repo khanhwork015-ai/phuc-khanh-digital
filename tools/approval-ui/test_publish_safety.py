@@ -159,4 +159,56 @@ with e.publishing_lock():
             _,err=child.communicate(timeout=10); self.assertEqual(child.returncode,0,err.decode(errors='replace'))
         self.assertEqual((self.root/'_data'/'events').read_text().splitlines(),['enter','exit','enter','exit'])
 
+    def test_auto_uses_next_preferred_window_instead_of_drifting_by_minutes(self):
+        self.write(status='Chờ duyệt')
+        fixed=datetime(2026,11,30,9,0)
+        self.other(status='Chờ đăng',publish_at='2026-11-30 12:00')
+        with patch.object(e,'publish_now',return_value=fixed):
+            result=e.set_post_schedule('brand/bai-nhap/one.md','auto','admin')
+        self.assertTrue(result['ok']); self.assertEqual(result['scheduledAt'],'2026-11-30T20:00:00+07:00')
+    def test_bulk_replaces_colliding_old_slots_without_changing_approval(self):
+        self.write(status='Chờ duyệt', scheduled_at='2026-11-30 12:00')
+        other=self.other('two',status='Chờ khách duyệt',scheduled_at='2026-11-30 12:00')
+        with patch.object(e,'publish_now',return_value=datetime(2026,11,30,9,0)):
+            result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'admin')
+        self.assertTrue(result['ok']); self.assertEqual(len(result['items']),2)
+        times=[e.parse_dt(e.parse_frontmatter(p.read_text(encoding='utf-8'))[0]['scheduled_at']) for p in [self.post,other]]
+        self.assertGreaterEqual(abs(times[1]-times[0]),timedelta(hours=4))
+        self.assertEqual(e.parse_frontmatter(other.read_text(encoding='utf-8'))[0]['status'],'Chờ khách duyệt')
+    def test_bulk_rolls_back_if_any_source_write_fails(self):
+        self.write(status='Chờ duyệt'); self.other('two',status='Chờ duyệt')
+        before={p:p.read_bytes() for p in self.post.parent.glob('*.md')}
+        original=e.write_post
+        calls=[]
+        def failing(target,meta,body):
+            calls.append(target)
+            if len(calls)==2: raise OSError('disk error')
+            return original(target,meta,body)
+        with patch.object(e,'write_post',side_effect=failing):
+            result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'admin')
+        self.assertFalse(result['ok'])
+        for p,raw in before.items(): self.assertEqual(p.read_bytes(),raw)
+
+    def test_batch_mirrors_database_under_lock_and_rolls_back_missing_mapping(self):
+        import sqlite3
+        db_path=self.root/'mirror.sqlite'
+        self.write(status='Chờ duyệt'); self.other('two',status='Chờ duyệt')
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute('CREATE TABLE content_items (javis_item_id TEXT, scheduled_at TEXT, updated_at TEXT)')
+            db.execute("INSERT INTO content_items VALUES ('brand/bai-nhap/one.md','old','old')")
+        before={p:p.read_bytes() for p in self.post.parent.glob('*.md')}
+        with patch.dict(e.os.environ, {'PK_WEB_DB_PATH':str(db_path)}):
+            result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'admin')
+            self.assertFalse(result['ok'])
+            for p,raw in before.items(): self.assertEqual(p.read_bytes(),raw)
+            with closing(sqlite3.connect(db_path)) as db, db:
+                self.assertEqual(db.execute('SELECT scheduled_at FROM content_items').fetchone()[0],'old')
+                db.execute("INSERT INTO content_items VALUES ('brand/bai-nhap/two.md','old','old')")
+            result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'admin')
+            self.assertTrue(result['ok']); self.assertTrue(result['mirrorUpdated'])
+            with closing(sqlite3.connect(db_path)) as db:
+                dates=[r[0] for r in db.execute('SELECT scheduled_at FROM content_items')]
+                self.assertTrue(all(d.endswith('Z') for d in dates))
+                self.assertGreaterEqual(abs(datetime.fromisoformat(dates[0])-datetime.fromisoformat(dates[1])),timedelta(hours=4))
+
 if __name__=='__main__': unittest.main()

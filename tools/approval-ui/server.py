@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 UI_DIR = Path(__file__).resolve().parent
+POSTING_WINDOWS = json.loads((UI_DIR / "posting-windows.json").read_text(encoding="utf-8-sig"))
 WORKSPACE_DIR = UI_DIR.parent.parent
 BRAIN_ROOT = WORKSPACE_DIR.parent
 FANPAGES_DIR = WORKSPACE_DIR / "fanpages"
@@ -334,7 +335,7 @@ def get_page_info(page_dir: Path) -> dict[str, Any]:
         "logo_url": logo_url,
         "page_id": str(conn.get("page_id") or "").strip(),
         "connected": _is_real_page_id(conn.get("page_id")),
-        "preferred_post_hours": conn.get("preferred_post_hours") or ["14:00"],
+        "preferred_post_hours": conn.get("preferred_post_hours") or POSTING_WINDOWS["defaultHours"],
     }
 
 
@@ -486,15 +487,17 @@ def page_post_metadata(target):
         yield other, meta
 
 
-def schedule_conflicts(target, allow_inflight=False):
+def schedule_conflicts(target, allow_inflight=False, excluded_targets=()):
     times = []
-    for _, meta in page_post_metadata(target):
+    for other, meta in page_post_metadata(target):
         status = normalize_status(str(meta.get("status") or ""))
         if meta.get("publishing_started_at") and not meta.get("published_at"):
             if meta.get("publish_uncertain") or not allow_inflight:
                 raise ValueError("Fanpage đang có bài đăng dở/chưa xác định kết quả. Kiểm tra Post ID trước khi đăng tiếp.")
         previous = parse_dt(str(meta.get("last_published_at") or ""))
         if previous: times.append(previous)
+        if other in excluded_targets:
+            continue
         raw = meta.get("published_at") if status == STATUS_DA_DANG else (meta.get("publish_at") or meta.get("scheduled_at"))
         if status in (STATUS_DA_DANG, STATUS_CHO_DANG, STATUS_DA_DUYET, STATUS_CHO_KHACH, STATUS_CHO_DUYET):
             dt = parse_dt(str(raw or ""))
@@ -523,20 +526,29 @@ def parse_dt(value: str) -> datetime | None:
     return None
 
 
-def next_slot(page_info: dict[str, Any]) -> datetime:
-    raw = page_info.get("preferred_post_hours") or ["14:00"]
-    if isinstance(raw, str):
-        raw = [raw]
-    hours = sorted(h for h in (str(x).strip() for x in raw) if re.match(r"^\d{1,2}:\d{2}$", h)) or ["14:00"]
+def pick_auto_slot(page_info, occupied, not_before=None):
+    raw = page_info.get("preferred_post_hours") or POSTING_WINDOWS["defaultHours"]
+    raw = [raw] if isinstance(raw, str) else raw
+    hours = []
+    for item in raw:
+        text = str(item).strip()
+        if not re.fullmatch(r"\d{1,2}:\d{2}", text): continue
+        hh, mm = map(int, text.split(":"))
+        if 0 <= hh < 24 and 0 <= mm < 60: hours.append((hh, mm))
+    if not hours: raise ValueError("Khung giờ đăng của Brand không hợp lệ. Dùng giờ HH:MM từ 00:00 đến 23:59.")
     now = publish_now()
-    for offset in range(0, 3):
-        day = (now + timedelta(days=offset)).date()
-        for hhmm in hours:
-            hh, mm = map(int, hhmm.split(":"))
-            cand = datetime(day.year, day.month, day.day, hh, mm)
-            if cand >= now + timedelta(minutes=15):
-                return cand
-    return now + timedelta(minutes=15)
+    earliest = max(now + timedelta(minutes=POSTING_WINDOWS["leadMinutes"]), not_before or now)
+    for offset in range(POSTING_WINDOWS["horizonDays"]):
+        day = earliest.date() + timedelta(days=offset)
+        for hh, mm in sorted(set(hours)):
+            candidate = datetime(day.year, day.month, day.day, hh, mm)
+            if candidate >= earliest and all(abs(candidate - taken) >= MIN_POST_GAP for taken in occupied):
+                return candidate
+    raise ValueError("Không còn khung giờ an toàn trong 180 ngày. Không tự ép lịch trùng.")
+
+
+def next_slot(page_info: dict[str, Any]) -> datetime:
+    return pick_auto_slot(page_info, [])
 
 
 def resolve_publish_time(meta: dict[str, Any], page_info: dict[str, Any]) -> tuple[datetime, str]:
@@ -1594,10 +1606,8 @@ def _prepare_publish_locked(rel_file: str, token: str) -> dict[str, Any]:
         earliest = max([now] + [dt + MIN_POST_GAP for dt in blockers])
         if earliest > now:
             # Reserve a future slot for this late job; next workers see that reservation.
-            candidate = earliest.replace(second=0, microsecond=0) + timedelta(minutes=1)
             times = schedule_conflicts(target, allow_inflight=True)
-            while any(abs(candidate - dt) < MIN_POST_GAP for dt in times):
-                candidate += timedelta(minutes=1)
+            candidate = pick_auto_slot(page_info, times, earliest)
             new_token = secrets.token_hex(16)
             job = create_javis_job(build_publish_text(rel_file, page_info, str(meta.get("title") or target.stem), new_token),
                                    f"Giãn cách 4 giờ: {target.stem[:40]}", PUBLISH_AGENT, candidate, chat_id_from_sop())
@@ -1699,29 +1709,94 @@ def audit_publishing():
             "problem_count": sum(bool(row["problems"]) for row in records), "posts": records}
 
 
+def mirror_web_schedules(items):
+    """Keep the web mirror ordered with source writes while the publishing lock is held."""
+    db_path = os.environ.get("PK_WEB_DB_PATH", "")
+    if not db_path: return False
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=rw", uri=True, timeout=5)) as db, db:
+        for item in items:
+            now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            count = db.execute("UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE javis_item_id = ?",
+                               (datetime.fromisoformat(item["scheduledAt"]).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"), now, item["file"])).rowcount
+            if count != 1: raise ValueError("Không khớp bài nguồn với database web. Cần tải lại và đồng bộ.")
+    return True
+
+
+def set_post_schedules(files, actor):
+    """Plan the whole batch under one lock; old slots of selected posts are replaced."""
+    with publishing_lock():
+        selected = {}
+        try:
+            for rel in files:
+                target = resolve_post_file(rel)
+                if target is None: raise ValueError(f"Không tìm thấy bài: {rel}")
+                if target in selected: raise ValueError("Danh sách bài bị trùng.")
+                original = target.read_bytes()
+                meta, body = parse_frontmatter(original.decode("utf-8-sig"))
+                if normalize_status(str(meta.get("status") or "")) not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET) or meta.get("publishing_started_at") or meta.get("post_id"):
+                    raise ValueError(f"Bài {target.stem} đã/chờ đăng hoặc đang có phiên đăng dở. Tải lại danh sách.")
+                page = get_page_info(target.parent.parent)
+                if not page.get("connected"): raise ValueError(f"Brand {page['name']} chưa kết nối Fanpage.")
+                selected[target] = (rel, meta, body, original, page)
+            occupied_by_page = {}
+            planned = []
+            ordered = sorted(selected, key=lambda target: (parse_dt(str(selected[target][1].get("scheduled_at") or "")) or datetime.max, str(target)))
+            for target in ordered:
+                rel, meta, body, original, page = selected[target]
+                page_key = target.parent.parent
+                if page_key not in occupied_by_page:
+                    occupied_by_page[page_key] = schedule_conflicts(target, excluded_targets=selected)
+                    previous = parse_dt(str(meta.get("last_published_at") or ""))
+                    if previous: occupied_by_page[page_key].append(previous)
+                candidate = pick_auto_slot(page, occupied_by_page[page_key])
+                occupied_by_page[page_key].append(candidate)
+                planned.append((target, rel, {**meta, "scheduled_at": candidate.strftime("%Y-%m-%d %H:%M")}, body, original, candidate))
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+        written = []
+        try:
+            for target, _, meta, body, original, _ in planned:
+                written.append((target, original))
+                write_post(target, meta, body)
+            mirror_updated = mirror_web_schedules([{"file": rel, "scheduledAt": candidate.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"} for _, rel, _, _, _, candidate in planned])
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            rollback_errors = []
+            for target, original in reversed(written):
+                try:
+                    temporary = target.with_name(target.name + ".rollback." + secrets.token_hex(6))
+                    temporary.write_bytes(original); os.replace(temporary, target)
+                except OSError: rollback_errors.append(str(target))
+            return {"ok": False, "error": "Không ghi được lịch; đã hoàn tác." if not rollback_errors else "Ghi/hoàn tác chưa đầy đủ. Cần đồng bộ và đối soát lại trước khi duyệt.", "detail": str(exc)}
+        items = []
+        for _, rel, meta, _, _, candidate in planned:
+            audit(actor, "schedule_changed", f"{rel} -> {meta['scheduled_at']}; tự sắp theo khung giờ, cách ít nhất 4 giờ")
+            items.append({"file": rel, "scheduledAt": candidate.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"})
+        return {"ok": True, "items": items, "mirrorUpdated": mirror_updated}
+
+
 def set_post_schedule(rel_file, scheduled_at, actor):
+    if scheduled_at == "auto":
+        result = set_post_schedules([rel_file], actor)
+        return {**result, "scheduledAt": result["items"][0]["scheduledAt"]} if result.get("ok") else result
     with publishing_lock():
         target = resolve_post_file(rel_file)
         if target is None: return {"ok": False, "error": "Không tìm thấy bài."}
         meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
-        if normalize_status(str(meta.get("status") or "")) not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET) or meta.get("publishing_started_at"):
+        if normalize_status(str(meta.get("status") or "")) not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET) or meta.get("publishing_started_at") or meta.get("post_id"):
             return {"ok": False, "error": "Không được đổi lịch khi bài đang/chờ đăng hoặc đã đăng."}
-        try:
-            if scheduled_at == "auto":
-                candidate = next_slot(get_page_info(target.parent.parent))
-                times = schedule_conflicts(target)
-                previous = parse_dt(str(meta.get("last_published_at") or ""))
-                if previous: times.append(previous)
-                while any(abs(candidate - dt) < MIN_POST_GAP for dt in times):
-                    candidate += timedelta(minutes=1)
-                scheduled_at = candidate.strftime("%Y-%m-%d %H:%M")
-            proposed = {**meta, "scheduled_at": scheduled_at}
-            dt = validate_review_schedule(target, proposed)
+        try: dt = validate_review_schedule(target, {**meta, "scheduled_at": scheduled_at})
         except ValueError as exc: return {"ok": False, "error": str(exc)}
+        original = target.read_bytes()
         meta["scheduled_at"] = scheduled_at
         write_post(target, meta, body)
+        try:
+            mirror_updated = mirror_web_schedules([{"file": rel_file, "scheduledAt": dt.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"}])
+        except (ValueError, sqlite3.Error):
+            temporary = target.with_name(target.name + ".rollback." + secrets.token_hex(6))
+            temporary.write_bytes(original); os.replace(temporary, target)
+            return {"ok": False, "error": "Không đồng bộ được lịch về web; đã hoàn tác lịch nguồn."}
         audit(actor, "schedule_changed", f"{rel_file} -> {scheduled_at}; khoảng cách 4 giờ")
-        return {"ok": True, "scheduledAt": dt.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"}
+        return {"ok": True, "scheduledAt": dt.strftime("%Y-%m-%dT%H:%M:00") + "+07:00", "mirrorUpdated": mirror_updated}
 
 
 def mark_publish_result(rel_file, token, post_id, reason=""):
@@ -2309,6 +2384,8 @@ def main() -> int:
     parser.add_argument("--schedule", metavar="FILE", help="Hẹn đăng 1 bài đang 'Đã duyệt' (dùng cho cộng sự).")
     parser.add_argument("--require-web-session", action="store_true")
     parser.add_argument("--audit-publishing", action="store_true")
+    parser.add_argument("--schedule-policy-version", type=int, choices=[2], default=2)
+    parser.add_argument("--set-schedules", action="store_true")
     parser.add_argument("--set-schedule", metavar="FILE")
     parser.add_argument("--scheduled-at", default="")
     parser.add_argument("--prepare-publish", metavar="FILE")
@@ -2392,6 +2469,17 @@ def main() -> int:
         return emit(res)
     if args.audit_publishing:
         return emit(audit_publishing())
+    if args.set_schedules:
+        try:
+            raw = sys.stdin.read(1_000_001)
+            if len(raw) > 1_000_000: raise ValueError("Danh sách quá lớn.")
+            files = json.loads(raw)
+            if not isinstance(files, list) or not 1 <= len(files) <= 1000 or not all(isinstance(item, str) for item in files):
+                raise ValueError("Danh sách bài không hợp lệ (1–1000 bài).")
+            for rel in files: require_web_actor(rel, args.actor_username, "admin")
+            return emit(set_post_schedules(files, args.actor_username))
+        except (ValueError, PermissionError) as exc:
+            return emit({"ok": False, "error": str(exc)})
     if args.set_schedule:
         try:
             require_web_actor(args.set_schedule, args.actor_username, "admin")

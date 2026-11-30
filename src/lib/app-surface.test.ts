@@ -17,3 +17,9 @@ test("Cổng duyệt không mở API quản trị tài khoản, lịch sử ho�
   assert.equal(allowedSurfaceApi("approval", "/api/admin/content/a/decision", "POST"), true);
   assert.equal(allowedSurfaceApi("approval", "/api/review/brand-kit", "GET"), true);
 });
+
+test("Sắp lịch tất cả chỉ phục vụ POST trên cổng duyệt", () => {
+  assert.equal(allowedSurfaceApi("approval", "/api/admin/content/schedule-all", "POST"), true);
+  assert.equal(allowedSurfaceApi("approval", "/api/admin/content/schedule-all", "GET"), false);
+  assert.equal(allowedSurfaceApi("dashboard", "/api/admin/content/schedule-all", "POST"), false);
+});

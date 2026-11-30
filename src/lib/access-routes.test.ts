@@ -39,7 +39,7 @@ function fixture() {
   migrateActivityLog(db);
   replaceUserCustomers(db, "client", [pageA, pageB]);
   replaceUserCustomers(db, "mod", [pageA]);
-  const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null };
+  const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null, engineEnabled: false, schedules: [] as string[][] };
   const posts = ["page-a", "page-b", "page-c"].map((slug) => ({
     file: `${slug}/bai-nhap/post.md`, fanpage_slug: slug, fanpage_name: slug, title: slug,
     status: "Chờ khách duyệt", body: "Caption", images: [], feedback: "", post_id: "", edit_requested_by_role: "",
@@ -61,6 +61,9 @@ function fixture() {
       importActivitySources: async () => null },
     "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso,
       listBridgePosts: async () => posts, listBrandLinks: async () => ({ brands: [] }),
+      getApprovalServerPath: () => state.engineEnabled ? "engine.py" : null,
+      setBridgeSchedule: async (file: string) => { state.schedules.push([file]); return { ok: true, mirrorUpdated: true, scheduledAt: new Date(Date.now()+24*3600000).toISOString() }; },
+      setBridgeSchedules: async (files: string[]) => { state.schedules.push(files); return { ok: true, mirrorUpdated: true, items: files.map((file, i) => ({ file, scheduledAt: new Date(Date.now()+(24+i*8)*3600000).toISOString() })) }; },
       decideBridgePost: async (input: Record<string, unknown>) => { state.decisions.push(input); return { ok: true }; } },
   };
   const modules = new Map<string, { exports: Record<string, unknown> }>();
@@ -313,5 +316,32 @@ test("Backend từ chối duyệt quá hạn và lịch dưới 4 giờ từ bà
     assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: valid }, "page-a")).status, 200);
     db.prepare("UPDATE content_items SET status = 'pending_client' WHERE id = 'page-a'").run();
     assert.equal((await call("admin/content/[id]/schedule", "POST", { auto: true }, "page-a")).status, 200);
+  } finally { db.close(); }
+});
+
+test("Tự sắp lịch ghi nguồn khi chỉ có engine, không phụ thuộc thư mục Fanpage", async () => {
+  const { db, call, state } = fixture();
+  try {
+    state.engineEnabled = true;
+    db.prepare("UPDATE content_items SET status = 'pending_review' WHERE id = 'page-a'").run();
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { auto: true }, "page-a")).status, 200);
+    assert.equal(state.schedules.length, 1);
+  } finally { db.close(); }
+});
+test("Tự sắp lịch tất cả giữ quyền Mod và chia mỗi page cách ít nhất 4 giờ", async () => {
+  const { db, call, state } = fixture();
+  try {
+    db.prepare("UPDATE content_items SET status = 'pending_review'").run();
+    db.prepare("INSERT INTO content_items (id, customer_id, javis_item_id, title, status, scheduled_at) VALUES ('another', ?, 'two.md', 'Two', 'pending_review', ?)")
+      .run(pageA, new Date(Date.now()+24*3600000).toISOString());
+    state.actorId = 'mod';
+    assert.equal((await call("admin/content/schedule-all", "POST", { ids: ['page-a','page-b'] })).status, 404);
+    const res = await call("admin/content/schedule-all", "POST", { ids: ['page-a','another'] });
+    assert.equal(res.status, 200);
+    const data = await res.json(); assert.equal(data.items.length, 2);
+    assert.ok(Math.abs(Date.parse(data.items[0].scheduledAt) - Date.parse(data.items[1].scheduledAt)) >= 4*3600000);
+    assert.equal(db.prepare("SELECT status FROM content_items WHERE id='another'").get()?.status, 'pending_review');
+    state.actorId = 'client';
+    assert.equal((await call("admin/content/schedule-all", "POST", { ids: ['page-a'] })).status, 403);
   } finally { db.close(); }
 });

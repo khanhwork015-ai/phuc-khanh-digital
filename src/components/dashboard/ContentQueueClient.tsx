@@ -92,6 +92,7 @@ export function ContentQueueClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
+  const [bulkScheduling, setBulkScheduling] = useState(false);
 
   useEffect(() => {
     if (!brandMenuOpen) return;
@@ -215,7 +216,29 @@ export function ContentQueueClient({
     return { ok: true };
   }
 
+  const bulkCandidates = scopedItems.filter((item) => item.fanpageConnected !== false &&
+    ["pending_review", "pending_client", "approved"].includes(item.status) &&
+    (brandFilter === "all" || (item.customerSlug || item.customerName) === brandFilter));
+
+  async function scheduleAll() {
+    if (bulkScheduling || schedulingId || bulkCandidates.length === 0) return;
+    setBulkScheduling(true);
+    try {
+      const res = await fetch("/api/admin/content/schedule-all", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: bulkCandidates.map((item) => item.id) }) });
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      setNotice(data.message ?? "Không sắp được lịch. Tải lại danh sách để kiểm tra.");
+      if (!res.ok || !data.ok) return;
+      const ids = new Set(bulkCandidates.map((item) => item.id));
+      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))));
+      await loadContent(true);
+    } catch {
+      setNotice("Chưa xác nhận được kết quả sắp lịch. Tải lại danh sách trước khi thử lại.");
+    } finally { setBulkScheduling(false); }
+  }
+
   async function saveSchedule(item: ContentRow, payload: { auto: true } | { scheduledAt: string }) {
+    if (bulkScheduling || schedulingId) return;
     setSchedulingId(item.id);
     try {
       const res = await fetch(`/api/admin/content/${item.id}/schedule`, {
@@ -229,7 +252,10 @@ export function ContentQueueClient({
         return;
       }
       setNotice(data.message ?? "Đã cập nhật lịch đăng.");
+      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== item.id)));
       await loadContent(true);
+    } catch {
+      setNotice("Chưa xác nhận được lịch mới. Tải lại danh sách trước khi thử lại.");
     } finally {
       setSchedulingId(null);
     }
@@ -237,7 +263,7 @@ export function ContentQueueClient({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">
             {isDemo ? "Bài mẫu khách mới" : "Đồng bộ Javis OS"}
@@ -252,6 +278,13 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {canEdit && !isDemo && <button type="button" disabled={bulkScheduling || Boolean(schedulingId) || loading || bulkCandidates.length === 0}
+          onClick={() => void scheduleAll()}
+          title={`Sắp lại ${bulkCandidates.length} bài chưa hẹn đăng ${brandFilter === "all" ? "trên các Fanpage được cấp quyền" : `của ${activeBrand?.name ?? "Brand đã chọn"}`}. Giữ nguyên bước duyệt.`}
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3 text-xs font-semibold text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-45">
+          <Wand2 aria-hidden="true" size={14} />{bulkScheduling ? "Đang sắp lịch…" : `Tự sắp lịch tất cả (${bulkCandidates.length})`}
+        </button>}
         <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
         <button
           type="button"
@@ -261,7 +294,10 @@ export function ContentQueueClient({
           <RefreshCw size={14} />
           <span>{mode === "all" ? "Làm mới" : "Quét lại từ Javis"}</span>
         </button>
+        </div>
       </div>
+
+      {canEdit && !isDemo && <p className="text-xs leading-relaxed text-fg-2">Tự sắp lịch áp dụng cho bài chưa hẹn đăng của {activeBrand?.name ?? "tất cả Fanpage được cấp quyền"}. Mặc định 12:00 và 20:00 (giờ Việt Nam), ưu tiên khung riêng của Brand nếu có; tối thiểu 4 giờ trên cùng Fanpage. Giữ nguyên bài đã/chờ đăng và bước duyệt.</p>}
 
       {notice && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
@@ -530,7 +566,7 @@ export function ContentQueueClient({
                       </span>
                       <button
                         type="button"
-                        disabled={schedulingId === item.id}
+                        disabled={Boolean(schedulingId) || bulkScheduling}
                         onClick={() => void saveSchedule(item, { auto: true })}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-accent bg-accent-muted px-2.5 text-[11px] font-semibold text-accent hover:bg-accent hover:text-canvas disabled:opacity-50"
                       >

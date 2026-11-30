@@ -1,0 +1,6 @@
+{
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "defaultHours": ["12:00", "20:00"],
+  "leadMinutes": 120,
+  "horizonDays": 180
+}
