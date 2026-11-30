@@ -102,11 +102,11 @@ export function CyclePlanPanel({ customerId, brandName, overdue, onChanged }: { 
       setGenerationError(error instanceof Error ? error.message : "Chưa xác nhận được kết quả giao việc.");
     } finally { setCreateBusy(false); }
   }
-  if (!customerId) return <div className="rounded-xl border border-accent/25 bg-accent/5 px-4 py-3 text-sm text-fg-2"><CalendarDays aria-hidden="true" className="mr-2 inline text-accent" size={16} />Chọn một Brand bên dưới để lập kế hoạch và sắp đều trong chu kỳ. Mỗi Brand có chỉ tiêu riêng.</div>;
+  if (!customerId) return <div className="rounded-xl border border-accent/25 bg-accent/5 px-4 py-3 text-sm text-fg-2"><CalendarDays aria-hidden="true" className="mr-2 inline text-accent" size={16} />Chọn một Brand trong bộ lọc để xem kế hoạch chu kỳ.</div>;
   return <section aria-label={`Kế hoạch chu kỳ ${brandName ?? "Brand"}`} className="space-y-4 rounded-2xl border border-accent/25 bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-base font-bold text-fg"><CalendarDays aria-hidden="true" size={18} className="text-accent" />Kế hoạch chu kỳ · {brandName}</h2>
-        <p className="mt-1 text-xs leading-relaxed text-fg-2">Trải đều theo chỉ tiêu, giữ chỗ cho bài chưa viết. Chỉ áp dụng Brand này; tối thiểu 4 giờ giữa hai bài.</p></div>
+        <p className="mt-1 hidden text-xs leading-relaxed text-fg-2 md:block">Trải đều theo chỉ tiêu, giữ chỗ cho bài chưa viết. Chỉ áp dụng Brand này; tối thiểu 4 giờ giữa hai bài.</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <p className="hidden text-xs text-fg-2 sm:block">Đang tạo: <strong className="text-fg">{generation.creating}</strong> · Đã tạo xong: <strong className="text-fg">{generation.created}</strong></p>
         <button type="button" aria-expanded={!collapsed} aria-controls="cycle-plan-content" onClick={() => setCollapsed((value) => !value)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs text-fg-2 hover:text-fg">

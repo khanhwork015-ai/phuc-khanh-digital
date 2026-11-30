@@ -88,6 +88,7 @@ export function ContentQueueClient({
   );
   const [brandFilter, setBrandFilter] = useState<string>("all");
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
+  const [brandSearch, setBrandSearch] = useState("");
   const brandDropdownRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<string>("");
   const [syncInfo, setSyncInfo] = useState<string | null>(null);
@@ -100,10 +101,14 @@ export function ContentQueueClient({
     const onPointerDown = (e: PointerEvent) => {
       if (!brandDropdownRef.current?.contains(e.target as Node)) {
         setBrandMenuOpen(false);
+        setBrandSearch("");
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setBrandMenuOpen(false);
+      if (e.key === "Escape") {
+        setBrandMenuOpen(false);
+        setBrandSearch("");
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -196,12 +201,15 @@ export function ContentQueueClient({
     v === "all" ? brandAndSearchFiltered.length : brandAndSearchFiltered.filter((i) => i.status === v).length;
 
   const activeBrand = brands.find((b) => b.key === brandFilter) ?? null;
+  const brandSearchTerm = brandSearch.trim().toLocaleLowerCase("vi");
+  const searchableBrands = brands.filter((brand) => brand.name.toLocaleLowerCase("vi").includes(brandSearchTerm));
 
   const hasActiveFilter = filter !== "all" || brandFilter !== "all" || search.trim() !== "";
 
   function resetFilters() {
     setFilter("all");
     setBrandFilter("all");
+    setBrandSearch("");
     setSearch("");
   }
 
@@ -307,7 +315,10 @@ export function ContentQueueClient({
               <button
                 type="button"
                 aria-expanded={brandMenuOpen}
-                onClick={() => setBrandMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  if (brandMenuOpen) setBrandSearch("");
+                  setBrandMenuOpen((prev) => !prev);
+                }}
                 className={cn(
                   "inline-flex h-9 w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-xs font-medium transition-colors sm:min-w-52",
                   brandMenuOpen || brandFilter !== "all"
@@ -343,13 +354,29 @@ export function ContentQueueClient({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 4, scale: 0.98 }}
                     transition={{ duration: 0.16, ease: easeOutExpo }}
-                    className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-line-strong bg-surface p-1.5 shadow-2xl"
+                    className="absolute right-0 z-30 mt-1.5 w-[min(20rem,calc(100vw-2.5rem))] rounded-xl border border-line-strong bg-surface p-1.5 shadow-2xl"
                   >
+                    <div className="sticky top-0 z-10 bg-surface pb-1.5">
+                      <div className="relative">
+                        <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-3" />
+                        <input
+                          type="search"
+                          autoFocus
+                          aria-label="Tìm Brand"
+                          value={brandSearch}
+                          onChange={(event) => setBrandSearch(event.target.value)}
+                          placeholder="Tìm Brand..."
+                          className="h-9 w-full rounded-lg border border-line bg-canvas pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-3 focus:border-accent focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-[min(16rem,calc(100dvh-12rem))] overflow-y-auto">
                     <button
                       type="button"
                       onClick={() => {
                         setBrandFilter("all");
                         setBrandMenuOpen(false);
+                        setBrandSearch("");
                       }}
                       className={cn(
                         "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
@@ -362,13 +389,14 @@ export function ContentQueueClient({
                       <span className="font-mono text-[11px] opacity-75">{scopedItems.length}</span>
                     </button>
 
-                    {brands.map((b) => (
+                    {searchableBrands.map((b) => (
                       <button
                         key={b.key}
                         type="button"
                         onClick={() => {
                           setBrandFilter(b.key);
                           setBrandMenuOpen(false);
+                          setBrandSearch("");
                         }}
                         className={cn(
                           "mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
@@ -398,6 +426,8 @@ export function ContentQueueClient({
                         </span>
                       </button>
                     ))}
+                    {searchableBrands.length === 0 && <p className="px-2.5 py-3 text-xs text-fg-3">Không tìm thấy Brand.</p>}
+                    </div>
                   </m.div>
                 )}
               </AnimatePresence>
@@ -415,53 +445,6 @@ export function ContentQueueClient({
             )}
           </div>
         </div>
-
-        {brands.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setBrandFilter("all")}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
-                brandFilter === "all"
-                  ? "border-line-strong bg-elevated text-fg"
-                  : "border-transparent bg-canvas/50 text-fg-3 hover:border-line hover:bg-canvas hover:text-fg",
-              )}
-            >
-              <span>Tất cả</span>
-              <span className="font-mono text-[11px] opacity-75">{scopedItems.length}</span>
-            </button>
-            {brands.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                onClick={() => setBrandFilter(b.key)}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors",
-                  brandFilter === b.key
-                    ? "border-line-accent bg-accent-muted text-accent"
-                    : "border-transparent bg-canvas/50 text-fg-2 hover:border-line hover:bg-canvas hover:text-fg",
-                )}
-              >
-                {b.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={b.logoUrl} alt="" className="size-4 rounded-full bg-white object-cover" />
-                ) : (
-                  <span className="flex size-4 items-center justify-center rounded-full bg-elevated text-[10px] font-bold text-accent">
-                    {b.name.charAt(0).toUpperCase()}
-                  </span>
-                )}
-                <span>{b.name}</span>
-                <span className="font-mono text-[11px] opacity-75">{b.total}</span>
-                {b.pending > 0 && (
-                  <span className="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-canvas">
-                    {b.pending}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
 
         <div className="flex flex-wrap gap-1.5 border-t border-line pt-3">
           {tabs.map((tab) => {
