@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hashPassword } from "@/lib/password";
 import { migrateFanpageAccess } from "@/lib/fanpage-access";
+import { migratePublishingCycles } from "@/lib/publishing-cycles";
 import { migrateActivityLog } from "@/lib/activity-log";
 
 const globalForSqlite = globalThis as unknown as {
@@ -116,6 +117,7 @@ function initSchema(db: DatabaseSync) {
 
   migrateFanpageAccess(db);
   migrateActivityLog(db);
+  migratePublishingCycles(db);
 
   const adminUsername = process.env.SEED_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
@@ -137,7 +139,9 @@ export function getSqliteDb(): DatabaseSync {
     const db = new DatabaseSync(dbPath);
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'users'").get() &&
         (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user_fanpage_access'").get() ||
-         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'activity_events'").get())) {
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'activity_events'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_cycles'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_slots'").get())) {
       const backupDir = path.join(path.dirname(dbPath), "backups");
       mkdirSync(backupDir, { recursive: true });
       db.prepare("VACUUM INTO ?").run(path.join(backupDir, `before-schema-upgrade-${Date.now()}.sqlite`));

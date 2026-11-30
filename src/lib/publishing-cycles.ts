@@ -1,0 +1,78 @@
+import type { DatabaseSync } from "node:sqlite";
+import { buildCycleSlots } from "./cycle-planner.ts";
+
+export function migratePublishingCycles(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS publishing_cycles (
+    id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    starts_on TEXT NOT NULL, ends_on TEXT NOT NULL, target_count INTEGER NOT NULL CHECK(target_count BETWEEN 1 AND 120),
+    version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS publishing_cycles_customer ON publishing_cycles(customer_id, starts_on, ends_on);
+    CREATE TABLE IF NOT EXISTS publishing_slots (
+    id TEXT PRIMARY KEY, cycle_id TEXT NOT NULL REFERENCES publishing_cycles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, scheduled_at TEXT NOT NULL,
+    content_item_id TEXT UNIQUE REFERENCES content_items(id) ON DELETE SET NULL,
+    UNIQUE(cycle_id, position));
+    CREATE INDEX IF NOT EXISTS publishing_slots_cycle ON publishing_slots(cycle_id, scheduled_at);`);
+}
+
+export type Cycle = { id: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version: number };
+export type CycleSlot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
+
+export function getCycles(db: DatabaseSync, customerId: string) {
+  migratePublishingCycles(db);
+  const cycles = db.prepare(`SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn,
+    target_count AS targetCount, version FROM publishing_cycles WHERE customer_id = ? ORDER BY starts_on DESC`).all(customerId) as Cycle[];
+  return cycles.map((cycle) => {
+    const slots = db.prepare(`SELECT s.id, s.scheduled_at AS scheduledAt, s.content_item_id AS contentItemId, c.title, c.status
+      FROM publishing_slots s LEFT JOIN content_items c ON c.id = s.content_item_id WHERE s.cycle_id = ? ORDER BY s.scheduled_at, s.position`).all(cycle.id) as CycleSlot[];
+    return { ...cycle, slots, assigned: slots.filter((slot) => slot.contentItemId).length,
+      published: slots.filter((slot) => slot.status === "published").length,
+      missed: slots.filter((slot) => !["published", "scheduled"].includes(slot.status ?? "") && Date.parse(slot.scheduledAt) <= Date.now() + 2 * 60000).length };
+  });
+}
+
+export function saveCycle(db: DatabaseSync, input: { id?: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version?: number }) {
+  migratePublishingCycles(db);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const existing = input.id ? db.prepare("SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn, version FROM publishing_cycles WHERE id = ?").get(input.id) as Cycle | undefined : undefined;
+    if (input.id && (!existing || existing.customerId !== input.customerId)) throw new Error("Không tìm thấy chu kỳ của Brand này.");
+    if (existing && existing.version !== input.version) throw new Error("Kế hoạch vừa được thay đổi. Tải lại trước khi lưu.");
+    if (db.prepare("SELECT id FROM publishing_cycles WHERE customer_id = ? AND starts_on <= ? AND ends_on >= ? AND id != ? LIMIT 1")
+      .get(input.customerId, input.endsOn, input.startsOn, input.id ?? "")) throw new Error("Chu kỳ bị chồng với một kế hoạch đã có của Brand.");
+    const previous = existing ? db.prepare(`SELECT s.content_item_id AS id, s.scheduled_at AS time, c.status FROM publishing_slots s
+      JOIN content_items c ON c.id = s.content_item_id WHERE s.cycle_id = ?`).all(existing.id) as Array<{ id: string; time: string; status: string }> : [];
+    if (previous.length && (existing!.startsOn !== input.startsOn || existing!.endsOn !== input.endsOn)) throw new Error("Chu kỳ đã gắn bài: giữ nguyên khoảng ngày; có thể chỉnh chỉ tiêu hoặc tạo chu kỳ kế tiếp.");
+    const from = `${input.startsOn}T00:00:00+07:00`, until = `${input.endsOn}T23:59:59.999+07:00`;
+    const locked = db.prepare(`SELECT id, status, CASE WHEN status = 'published' THEN published_at ELSE scheduled_at END AS time
+      FROM content_items WHERE customer_id = ? AND status IN ('published','scheduled')`).all(input.customerId) as Array<{ id: string; status: string; time: string | null }>;
+    if (locked.some((row) => !row.time || !Number.isFinite(Date.parse(row.time)))) throw new Error("Có bài đã/chờ đăng thiếu giờ hợp lệ. Cần đối soát trước khi lập kế hoạch.");
+    const anchors = locked.filter((row) => (row.status === "published" || Date.parse(row.time!) > Date.now() + 2 * 60000) && Date.parse(row.time!) >= Date.parse(from) && Date.parse(row.time!) <= Date.parse(until)) as Array<{ id: string; status: string; time: string }>;
+    for (const row of previous) if (!anchors.some((entry) => entry.id === row.id) && Date.parse(row.time) > Date.now() + 2 * 60000) anchors.push(row);
+    const times = buildCycleSlots(input.startsOn, input.endsOn, input.targetCount, anchors.map((row) => row.time));
+    const id = existing?.id ?? crypto.randomUUID(), now = new Date().toISOString();
+    if (existing) db.prepare("UPDATE publishing_cycles SET target_count = ?, version = version + 1, updated_at = ? WHERE id = ?").run(input.targetCount, now, id);
+    else db.prepare("INSERT INTO publishing_cycles (id,customer_id,starts_on,ends_on,target_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+      .run(id, input.customerId, input.startsOn, input.endsOn, input.targetCount, now, now);
+    db.prepare("DELETE FROM publishing_slots WHERE cycle_id = ?").run(id);
+    const remaining = [...anchors];
+    times.forEach((time, position) => {
+      const index = remaining.findIndex((row) => Date.parse(row.time) === Date.parse(time));
+      const linked = index < 0 ? null : remaining.splice(index, 1)[0].id;
+      db.prepare("INSERT INTO publishing_slots (id,cycle_id,position,scheduled_at,content_item_id) VALUES (?,?,?,?,?)").run(crypto.randomUUID(), id, position, time, linked);
+    });
+    db.exec("COMMIT");
+    return getCycles(db, input.customerId).find((cycle) => cycle.id === id)!;
+  } catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
+export function cycleDateError(db: DatabaseSync, customerId: string, postId: string, time: string): string | null {
+  const cycles = getCycles(db, customerId);
+  if (!cycles.length) return null;
+  const own = cycles.flatMap((cycle) => cycle.slots.map((slot) => ({ cycle, slot }))).find(({ slot }) => slot.contentItemId === postId);
+  if (!own) return "Bài chưa có chỗ trong kế hoạch. Chọn Brand và Sắp đều trong chu kỳ trước khi đổi lịch/duyệt.";
+  const day = new Date(Date.parse(time) + 7 * 3600000).toISOString().slice(0, 10);
+  if (day < own.cycle.startsOn || day > own.cycle.endsOn) return "Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.";
+  if (cycles.flatMap((cycle) => cycle.slots).some((slot) => slot.id !== own.slot.id && Math.abs(Date.parse(slot.scheduledAt) - Date.parse(time)) < 4 * 3600000)) return "Lịch cách một chỗ đã giữ trong kế hoạch dưới 4 giờ.";
+  return null;
+}

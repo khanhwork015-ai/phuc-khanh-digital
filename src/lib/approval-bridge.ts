@@ -290,3 +290,10 @@ export async function setBridgeSchedules(files: string[], actor: string): Promis
   catch (error) { return scheduleEngineError(error); }
   finally { invalidateBridgeCache(); }
 }
+
+export type BridgeCycleResult = BridgeScheduleBatchResult & { assigned?: number; changed?: number; unassigned?: number; expiredQueued?: number };
+export async function applyBridgeCycle(id: string, actor: string): Promise<BridgeCycleResult> {
+  try { return await runEngine(["--apply-cycle", id, "--actor-username", actor], 120_000, undefined, true) as BridgeCycleResult; }
+  catch (error) { return scheduleEngineError(error); }
+  finally { invalidateBridgeCache(); }
+}

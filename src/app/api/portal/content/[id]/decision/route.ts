@@ -5,6 +5,8 @@ import { requireSessionApi } from "@/lib/api-auth";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { canAccessCustomer } from "@/lib/fanpage-access";
+import { cycleDateError } from "@/lib/publishing-cycles";
+import { scheduleError } from "@/lib/publish-policy";
 import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
 const decisionSchema = z
@@ -43,17 +45,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getSqliteDb();
   const existing = db
     .prepare(
-      `SELECT ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
+      `SELECT ci.title, ci.scheduled_at AS scheduledAt, ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
        FROM content_items ci INNER JOIN customers c ON ci.customer_id = c.id
        WHERE ci.id = ? LIMIT 1`,
     )
-    .get(id) as { title: string; customerId: string; file: string; slug: string | null; businessName: string } | undefined;
+    .get(id) as { title: string; scheduledAt: string | null; customerId: string; file: string; slug: string | null; businessName: string } | undefined;
 
   if (!existing || !existing.slug || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết thuộc tài khoản của bạn." }, { status: 404 });
   }
 
   if (parsed.data.action === "approve") {
+    const error = scheduleError(existing.scheduledAt) || cycleDateError(db, existing.customerId, id, existing.scheduledAt!);
+    if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
     const brandLinks = await listBrandLinks().catch(() => null);
     if (brandLinks?.brands?.length) {
       const connected = Boolean(brandLinks.brands.find((b) => b.slug === existing.slug)?.connected);

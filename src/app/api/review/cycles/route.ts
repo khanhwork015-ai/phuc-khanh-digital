@@ -1,0 +1,36 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getSqliteDb } from "@/db/sqlite";
+import { requireContentManageApi, requireDashboardReadApi } from "@/lib/api-auth";
+import { canAccessCustomer } from "@/lib/fanpage-access";
+import { getCycles, saveCycle } from "@/lib/publishing-cycles";
+import { recordActivity } from "@/lib/activity-log";
+import { applyCycle } from "@/lib/cycle-actions";
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const schema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("save"), customerId: z.string().min(1), id: z.string().optional(), startsOn: date, endsOn: date, targetCount: z.number().int().min(1).max(120), version: z.number().int().optional() }),
+  z.object({ action: z.literal("apply"), customerId: z.string().min(1), id: z.string().min(1) }),
+]);
+export async function GET(req: Request) {
+  const auth = await requireDashboardReadApi(); if (!auth.ok) return auth.response;
+  const customerId = new URL(req.url).searchParams.get("customerId") ?? "";
+  if (!customerId || !canAccessCustomer(auth.user, customerId)) return NextResponse.json({ ok: false, message: "Không tìm thấy Brand được cấp quyền." }, { status: 404 });
+  return NextResponse.json({ ok: true, cycles: getCycles(getSqliteDb(), customerId) }, { headers: { "Cache-Control": "private, no-store" } });
+}
+export async function POST(req: Request) {
+  const auth = await requireContentManageApi(); if (!auth.ok) return auth.response;
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ ok: false, message: "Thông tin chu kỳ không hợp lệ." }, { status: 400 });
+  const input = parsed.data, db = getSqliteDb();
+  if (!canAccessCustomer(auth.user, input.customerId) || !db.prepare("SELECT id FROM customers WHERE id = ?").get(input.customerId)) return NextResponse.json({ ok: false, message: "Không tìm thấy Brand được cấp quyền." }, { status: 404 });
+  try {
+    if (input.action === "save") {
+      const cycle = saveCycle(db, input);
+      const brand = db.prepare("SELECT business_name AS name, javis_client_slug AS slug FROM customers WHERE id = ?").get(input.customerId) as { name: string; slug: string | null };
+      recordActivity(db, { actorName: auth.user.username, actorRole: auth.user.role, action: "schedule", brandName: brand.name, brandSlug: brand.slug ?? "", postTitle: "Kế hoạch chu kỳ", detail: `${input.id ? "Cập nhật" : "Tạo"} chu kỳ ${input.startsOn}–${input.endsOn}, chỉ tiêu ${input.targetCount} bài; chưa tự duyệt/đăng.` });
+      return NextResponse.json({ ok: true, cycle, message: "Đã lưu kế hoạch và giữ chỗ cho toàn chu kỳ. Bấm Sắp đều trong chu kỳ để gắn bài." });
+    }
+    return NextResponse.json(await applyCycle(db, input.customerId, input.id, auth.user));
+  } catch (error) { return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Không xử lý được chu kỳ." }, { status: 409 }); }
+}

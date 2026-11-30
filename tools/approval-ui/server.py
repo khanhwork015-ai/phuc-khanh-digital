@@ -516,8 +516,16 @@ def schedule_conflicts(target, allow_inflight=False, excluded_targets=()):
     return times
 
 
+def _engine_context():
+    from types import SimpleNamespace
+    return SimpleNamespace(**globals())
+
+
 def validate_review_schedule(target, meta):
     dt, _ = resolve_publish_time(meta, get_page_info(target.parent.parent))
+    from cycle_schedule import cycle_date_error
+    cycle_error = cycle_date_error(_engine_context(), target, dt)
+    if cycle_error: raise ValueError(cycle_error)
     previous = parse_dt(str(meta.get("last_published_at") or ""))
     if (previous and dt - previous < MIN_POST_GAP) or any(abs(dt - other) < MIN_POST_GAP for other in schedule_conflicts(target)):
         raise ValueError("Mỗi Fanpage phải cách nhau ít nhất 4 giờ, tính cả bài đã đăng. Hãy sắp lại lịch trước khi duyệt.")
@@ -1733,6 +1741,8 @@ def mirror_web_schedules(items):
             count = db.execute("UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE javis_item_id = ?",
                                (datetime.fromisoformat(item["scheduledAt"]).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"), now, item["file"])).rowcount
             if count != 1: raise ValueError("Không khớp bài nguồn với database web. Cần tải lại và đồng bộ.")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='publishing_slots'").fetchone():
+                db.execute("UPDATE publishing_slots SET scheduled_at=? WHERE content_item_id=(SELECT id FROM content_items WHERE javis_item_id=?)", (datetime.fromisoformat(item["scheduledAt"]).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),item["file"]))
     return True
 
 
@@ -1752,6 +1762,15 @@ def set_post_schedules(files, actor):
                 page = get_page_info(target.parent.parent)
                 if not page.get("connected"): raise ValueError(f"Brand {page['name']} chưa kết nối Fanpage.")
                 selected[target] = (rel, meta, body, original, page)
+            if len({target.parent.parent for target in selected}) > 1:
+                raise ValueError("Chỉ sắp lịch cho một Brand mỗi lần.")
+            web_db = os.environ.get("PK_WEB_DB_PATH", "")
+            if web_db:
+                with closing(sqlite3.connect(Path(web_db).resolve().as_uri() + "?mode=ro", uri=True)) as check:
+                    if check.execute("SELECT 1 FROM sqlite_master WHERE name='publishing_cycles'").fetchone():
+                        for target in selected:
+                            if check.execute("SELECT 1 FROM publishing_cycles p JOIN customers c ON c.id=p.customer_id WHERE c.javis_client_slug=? LIMIT 1", (target.parent.parent.name,)).fetchone():
+                                raise ValueError("Brand đã có kế hoạch. Dùng Sắp đều trong chu kỳ, không tự xếp theo từng bài.")
             occupied_by_page = {}
             planned = []
             ordered = sorted(selected, key=lambda target: (parse_dt(str(selected[target][1].get("scheduled_at") or "")) or datetime.max, str(target)))
@@ -1802,6 +1821,7 @@ def set_post_schedule(rel_file, scheduled_at, actor):
         except ValueError as exc: return {"ok": False, "error": str(exc)}
         original = target.read_bytes()
         meta["scheduled_at"] = scheduled_at
+        meta["publish_at"] = ""
         write_post(target, meta, body)
         try:
             mirror_updated = mirror_web_schedules([{"file": rel_file, "scheduledAt": dt.strftime("%Y-%m-%dT%H:%M:00") + "+07:00"}])
@@ -2400,6 +2420,7 @@ def main() -> int:
     parser.add_argument("--audit-publishing", action="store_true")
     parser.add_argument("--runtime-server", default="")
     parser.add_argument("--schedule-policy-version", type=int, choices=[2], default=2)
+    parser.add_argument("--apply-cycle", default="")
     parser.add_argument("--set-schedules", action="store_true")
     parser.add_argument("--set-schedule", metavar="FILE")
     parser.add_argument("--scheduled-at", default="")
@@ -2484,6 +2505,9 @@ def main() -> int:
         return emit(res)
     if args.audit_publishing:
         return emit(audit_publishing())
+    if args.apply_cycle:
+        from cycle_schedule import apply_cycle
+        return emit(apply_cycle(_engine_context(), args.apply_cycle, args.actor_username))
     if args.set_schedules:
         try:
             raw = sys.stdin.read(1_000_001)

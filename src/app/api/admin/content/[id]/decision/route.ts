@@ -5,6 +5,7 @@ import { requireContentManageApi } from "@/lib/api-auth";
 import { canAccessCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { cycleDateError } from "@/lib/publishing-cycles";
 import { scheduleError } from "@/lib/publish-policy";
 import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
@@ -87,7 +88,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   if (["approve", "retry_schedule"].includes(parsed.data.action) && existing.scheduledAt) {
-    const error = scheduleError(existing.scheduledAt);
+    const error = scheduleError(existing.scheduledAt) || cycleDateError(db, existing.customerId, existing.id, existing.scheduledAt);
     if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
   }
 

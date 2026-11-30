@@ -1,9 +1,10 @@
 import { getSqliteDb } from "@/db/sqlite";
 import type { SessionUser } from "@/lib/auth";
 import { canAccessCustomer } from "@/lib/fanpage-access";
-import { getApprovalServerPath, setBridgeSchedule, setBridgeSchedules } from "@/lib/approval-bridge";
+import { getApprovalServerPath, setBridgeSchedule } from "@/lib/approval-bridge";
 import { recordActivity } from "@/lib/activity-log";
-import { formatVietnamSchedule, parseVietnamSchedule, pickAutoSlot } from "@/lib/auto-schedule";
+import { formatVietnamSchedule, parseVietnamSchedule } from "@/lib/auto-schedule";
+import { cycleDateError } from "@/lib/publishing-cycles";
 import { scheduleError } from "@/lib/publish-policy";
 
 type Row = { id: string; title: string; customerId: string; file: string; status: string; brandName: string; brandSlug: string | null };
@@ -13,6 +14,7 @@ const eligible = ["pending_review", "pending_client", "approved"];
 
 /** The canonical engine owns file locking; SQLite-only mode owns one immediate transaction. */
 export async function scheduleContent(ids: string[], actor: SessionUser, manual?: string): Promise<Result> {
+  if (!manual || ids.length !== 1) return { ok: false, status: 409, message: "Đã bỏ tự sắp lịch từng bài/tất cả Brand. Chọn một Brand và dùng Sắp đều trong chu kỳ." };
   const db = getSqliteDb();
   const unique = [...new Set(ids)];
   function loadRows(): Row[] {
@@ -37,13 +39,14 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
   try {
     const rows = loadRows();
     if (manual && !Number.isFinite(parseVietnamSchedule(manual).getTime())) return { ok: false, status: 400, message: "Định dạng ngày giờ không hợp lệ." };
+    const cycleError = cycleDateError(db, rows[0].customerId, rows[0].id, parseVietnamSchedule(manual).toISOString());
+    if (cycleError) return { ok: false, status: 409, message: cycleError };
     const engine = getApprovalServerPath();
     if (!engine && (process.env.JAVIS_APPROVAL_SERVER?.trim() || process.env.JAVIS_FANPAGES_DIR?.trim())) {
       return { ok: false, status: 503, message: "Không tìm thấy engine đã cấu hình. Không lưu lịch tạm để tránh bị đồng bộ đè lại." };
     }
     let items: Item[];
     if (engine) {
-      if (manual) {
         const date = parseVietnamSchedule(manual);
         const error = scheduleError(Number.isFinite(date.getTime()) ? date.toISOString() : null);
         if (error) return { ok: false, status: 409, message: error };
@@ -52,19 +55,6 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
         if (!result.mirrorUpdated) throw new Error("Engine chưa đồng bộ lịch về web. Cần cập nhật đúng phiên bản engine.");
         if (!result.scheduledAt || scheduleError(result.scheduledAt)) throw new Error("Engine chưa trả lịch hợp lệ. Cần cập nhật engine cùng phiên bản web.");
         items = [{ id: rows[0].id, scheduledAt: new Date(result.scheduledAt).toISOString() }];
-      } else {
-        // Single and bulk use the exact same planner, including canonical published timestamps.
-        const result = unique.length === 1
-          ? await setBridgeSchedule(rows[0].file, "auto", actor.username).then((one) => ({ ...one, items: one.scheduledAt ? [{ file: rows[0].file, scheduledAt: one.scheduledAt }] : [] }))
-          : await setBridgeSchedules(rows.map((row) => row.file), actor.username);
-        if (!result.ok) return { ok: false, status: 409, message: result.error || "Không sắp được lịch nguồn." };
-        if (!result.mirrorUpdated) throw new Error("Engine chưa đồng bộ lịch về web. Cần cập nhật đúng phiên bản engine.");
-        items = rows.map((row) => {
-          const found = result.items?.find((item) => item.file === row.file);
-          if (!found || scheduleError(found.scheduledAt)) throw new Error("Engine chưa trả đủ lịch hợp lệ. Tải lại danh sách và cập nhật engine cùng phiên bản web.");
-          return { id: row.id, scheduledAt: new Date(found.scheduledAt).toISOString() };
-        });
-      }
       db.exec("BEGIN IMMEDIATE"); inTransaction = true;
       save(rows, items, false);
     } else {
@@ -90,13 +80,14 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
       }
       items = current.map((row) => {
         const times = occupied.get(row.customerId)!;
-        const candidate = manual ? parseVietnamSchedule(manual).toISOString() : pickAutoSlot(times);
+        const candidate = parseVietnamSchedule(manual).toISOString();
         const error = scheduleError(candidate, times);
         if (error) throw new Error(error);
         times.push(candidate);
         return { id: row.id, scheduledAt: candidate };
       });
       save(current, items);
+      for (const item of items) db.prepare("UPDATE publishing_slots SET scheduled_at = ? WHERE content_item_id = ?").run(item.scheduledAt, item.id);
     }
     db.exec("COMMIT"); inTransaction = false;
     return { ok: true, items, message: items.length === 1 ? `Đã đặt lịch ${formatVietnamSchedule(new Date(items[0].scheduledAt))} (giờ Việt Nam).` : `Đã sắp lịch ${items.length} bài, cách ít nhất 4 giờ trên từng Fanpage. Chưa duyệt hoặc đăng bài.` };

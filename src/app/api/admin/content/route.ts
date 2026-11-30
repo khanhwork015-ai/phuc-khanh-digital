@@ -55,6 +55,7 @@ export async function GET() {
         brandConnectedMap.size > 0 ? Boolean(brandConnectedMap.get(slug)) : true;
       return {
         id: r.id,
+        customerId: r.customerId,
         code: post?.code ?? r.file,
         title: r.title,
         caption: r.caption,
