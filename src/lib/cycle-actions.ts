@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionUser } from "@/lib/auth";
-import { applyBridgeCycle, getApprovalServerPath } from "@/lib/approval-bridge";
-import { getCycles } from "@/lib/publishing-cycles";
+import { applyBridgeCycle, getApprovalServerPath, swapBridgeCyclePost } from "@/lib/approval-bridge";
+import { getCycles, getCycleAvailablePosts } from "@/lib/publishing-cycles";
 import { recordActivity } from "@/lib/activity-log";
 import { scheduleError } from "@/lib/publish-policy";
 
@@ -58,4 +58,55 @@ export async function applyCycle(db: DatabaseSync, customerId: string, cycleId: 
   }
   const updated = getCycles(db, customerId).find((item) => item.id === cycleId)!;
   return { ok: true, cycle: updated, message: `Đã gắn/sắp lại ${changed} bài của Brand. Giữ ${updated.targetCount - updated.assigned} chỗ chưa có nội dung.${unassigned ? ` Còn ${unassigned} bài dự phòng vì thiếu chỗ tương lai; hãy điều chỉnh hoặc chọn chu kỳ kế tiếp.` : ""}${expiredQueued ? ` ${expiredQueued} lịch Chờ đăng quá hạn đã huỷ; cần đủ dấu duyệt và hẹn đăng lại theo lịch mới.` : ""} Không tự duyệt bài.`, unassigned };
+}
+
+export async function replaceCyclePost(db: DatabaseSync, customerId: string, cycleId: string, slotId: string, contentItemId: string, version: number, actor: SessionUser) {
+  const cycle = getCycles(db, customerId).find((item) => item.id === cycleId);
+  if (!cycle) throw new Error("Không tìm thấy chu kỳ của Brand.");
+  if (cycle.version !== version) throw new Error("Kế hoạch vừa thay đổi. Tải lại trước khi đổi bài.");
+  const slot = cycle.slots.find((item) => item.id === slotId);
+  if (!slot) throw new Error("Không tìm thấy chỗ trong kế hoạch này.");
+  if (slot.contentItemId === contentItemId) throw new Error("Bài này đã nằm ở chỗ đó.");
+  if (slot.status === "published") throw new Error("Bài đã đăng không thể đổi khỏi kế hoạch.");
+  const replacement = db.prepare(`SELECT id, title, status FROM content_items WHERE id = ? AND customer_id = ?`).get(contentItemId, customerId) as
+    { id: string; title: string; status: string } | undefined;
+  if (!replacement) throw new Error("Không tìm thấy bài dự bị trong Brand này. Tải lại danh sách bài.");
+  if (!["pending_review", "pending_client", "approved"].includes(replacement.status)) throw new Error("Chỉ chọn được bài chưa đăng và chưa có lịch đăng.");
+  if (db.prepare("SELECT 1 FROM publishing_slots WHERE content_item_id = ? LIMIT 1").get(contentItemId)) throw new Error("Bài này đã được gắn vào một chỗ khác.");
+  const currentItem = slot.contentItemId ? db.prepare("SELECT id, title, status FROM content_items WHERE id = ? AND customer_id = ?").get(slot.contentItemId, customerId) as
+    { id: string; title: string; status: string } | undefined : undefined;
+  if (currentItem?.status === "published") throw new Error("Bài đã đăng không thể đổi khỏi kế hoạch.");
+  const engine = getApprovalServerPath();
+  if (!engine && (process.env.JAVIS_APPROVAL_SERVER?.trim() || process.env.JAVIS_FANPAGES_DIR?.trim())) throw new Error("Không tìm thấy runtime Javis đã cấu hình. Không đổi bài trong bản sao.");
+  if (!engine && currentItem?.status === "scheduled") throw new Error("Cần kết nối Javis để huỷ lịch đang chờ đăng an toàn.");
+  if (engine) {
+    const result = await swapBridgeCyclePost({ cycleId, slotId, contentItemId, version, actor: actor.username });
+    if (!result.ok || !result.mirrorUpdated) throw new Error(result.error || "Chưa xác nhận được kết quả đổi bài. Tải lại để kiểm tra.");
+  } else {
+    const now = new Date().toISOString();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const currentCycle = getCycles(db, customerId).find((item) => item.id === cycleId);
+      const currentSlot = currentCycle?.slots.find((item) => item.id === slotId);
+      if (!currentCycle || currentCycle.version !== version || !currentSlot) throw new Error("Kế hoạch vừa thay đổi. Tải lại trước khi đổi bài.");
+      if (currentSlot.status === "published") throw new Error("Bài đã đăng không thể đổi khỏi kế hoạch.");
+      if (currentSlot.contentItemId) db.prepare("UPDATE content_items SET scheduled_at = NULL, updated_at = ? WHERE id = ?").run(now, currentSlot.contentItemId);
+      const updated = db.prepare("UPDATE publishing_slots SET content_item_id = ? WHERE id = ? AND cycle_id = ? AND content_item_id IS ?")
+        .run(contentItemId, slotId, cycleId, currentSlot.contentItemId);
+      if (updated.changes !== 1) throw new Error("Chỗ trong kế hoạch vừa được thay đổi. Tải lại trước khi thử lại.");
+      db.prepare("UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ? AND customer_id = ?")
+        .run(currentSlot.scheduledAt, now, contentItemId, customerId);
+      const versionUpdate = db.prepare("UPDATE publishing_cycles SET version = version + 1, updated_at = ? WHERE id = ? AND version = ?")
+        .run(now, cycleId, version);
+      if (versionUpdate.changes !== 1) throw new Error("Kế hoạch vừa thay đổi. Tải lại trước khi đổi bài.");
+      db.exec("COMMIT");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+  }
+  const brand = db.prepare("SELECT business_name AS name, javis_client_slug AS slug FROM customers WHERE id = ?").get(customerId) as { name: string; slug: string | null };
+  const oldTitle = currentItem?.title ?? "Chỗ trống";
+  recordActivity(db, { actorName: actor.username, actorRole: actor.role, action: "schedule", brandName: brand.name, brandSlug: brand.slug ?? "",
+    postTitle: replacement.title, detail: `Đổi bài trong chu kỳ ${cycle.startsOn}–${cycle.endsOn}, chỗ ${slot.position + 1}: ${oldTitle} → ${replacement.title}.` });
+  const updatedCycle = getCycles(db, customerId).find((item) => item.id === cycleId)!;
+  const availablePosts = getCycleAvailablePosts(db, customerId);
+  return { ok: true, cycle: updatedCycle, availablePosts, message: `Đã đổi bài cho chỗ ${slot.position + 1}. Bài cũ đã trở thành bài dự bị; không tự duyệt hoặc đăng.` };
 }

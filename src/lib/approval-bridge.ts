@@ -298,6 +298,14 @@ export async function applyBridgeCycle(id: string, actor: string): Promise<Bridg
   finally { invalidateBridgeCache(); }
 }
 
+export async function swapBridgeCyclePost(input: { cycleId: string; slotId: string; contentItemId: string; version: number; actor: string }) {
+  try {
+    return await runEngine(["--swap-cycle-post", input.cycleId, "--actor-username", input.actor], 60_000, undefined, true,
+      JSON.stringify({ slotId: input.slotId, contentItemId: input.contentItemId, version: input.version })) as { ok: boolean; mirrorUpdated?: boolean; error?: string };
+  } catch { return { ok: false, error: "Không kết nối hoặc đổi được bài qua engine Javis. Tải lại kế hoạch và danh sách bài trước khi thử lại." }; }
+  finally { invalidateBridgeCache(); }
+}
+
 export type ContentGenerationJob = { ok: boolean; id?: string; error?: string };
 export async function queueBridgeContent(input: { requestId: string; customerId: string; brandSlug: string; brandName: string; count: number; note: string }) {
   const binding = getApprovalEngineBinding();

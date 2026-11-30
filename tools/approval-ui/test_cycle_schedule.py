@@ -19,8 +19,8 @@ class CycleEngineTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db_path)) as db,db:
             for name,kind in [('id','TEXT'),('customer_id','TEXT'),('title','TEXT'),('status','TEXT'),('published_at','TEXT')]:db.execute(f'ALTER TABLE content_items ADD COLUMN {name} {kind}')
             db.execute("UPDATE content_items SET id='p1',customer_id='c',title='One',status='pending_review'")
-            db.executescript('CREATE TABLE publishing_cycles(id TEXT PRIMARY KEY,customer_id TEXT,starts_on TEXT,ends_on TEXT,target_count INTEGER,version INTEGER); CREATE TABLE publishing_slots(id TEXT PRIMARY KEY,cycle_id TEXT,position INTEGER,scheduled_at TEXT,content_item_id TEXT UNIQUE);')
-            db.execute("INSERT INTO publishing_cycles VALUES ('cycle','c',?,?,10,1)",(str(self.start),str(self.end)))
+            db.executescript('CREATE TABLE publishing_cycles(id TEXT PRIMARY KEY,customer_id TEXT,starts_on TEXT,ends_on TEXT,target_count INTEGER,version INTEGER,updated_at TEXT); CREATE TABLE publishing_slots(id TEXT PRIMARY KEY,cycle_id TEXT,position INTEGER,scheduled_at TEXT,content_item_id TEXT UNIQUE);')
+            db.execute("INSERT INTO publishing_cycles VALUES ('cycle','c',?,?,10,1,NULL)",(str(self.start),str(self.end)))
             for i in range(10):
                 when=(now+timedelta(days=1+i*3)).replace(hour=12,minute=0,second=0,microsecond=0)
                 db.execute('INSERT INTO publishing_slots VALUES (?,?,?,?,NULL)',(f's{i}','cycle',i,when.astimezone(timezone.utc).isoformat()))
@@ -72,3 +72,16 @@ class CycleEngineTests(unittest.TestCase):
         script="import importlib.util,sys,json;sys.path.insert(0,str(__import__('pathlib').Path(sys.argv[1]).parent));s=importlib.util.spec_from_file_location('e',sys.argv[1]);e=importlib.util.module_from_spec(s);s.loader.exec_module(e);e.cancel_javis_job=lambda job: False;from cycle_schedule import apply_cycle;print(json.dumps(apply_cycle(e,'cycle','admin')))"
         result=subprocess.run([sys.executable,'-c',script,str(self.bundled)],capture_output=True,text=True,encoding='utf-8',env=self.env,timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         self.assertFalse(json.loads(result.stdout)['ok']);self.assertEqual(before,self.post.read_bytes())
+
+    def test_swap_replaces_future_slot_and_returns_old_post_to_backlog(self):
+        self.apply()
+        self.add_post(6)
+        result=subprocess.run([sys.executable,str(self.bundled),'--swap-cycle-post','cycle','--actor-username','admin'],
+            input=json.dumps({'slotId':'s0','contentItemId':'p6','version':1}),capture_output=True,text=True,encoding='utf-8',env=self.env,timeout=15,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        data=json.loads(result.stdout);self.assertTrue(data['ok'],data)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s0'").fetchone()[0],'p6')
+            self.assertIsNone(db.execute("SELECT scheduled_at FROM content_items WHERE id='p1'").fetchone()[0])
+            self.assertIsNotNone(db.execute("SELECT scheduled_at FROM content_items WHERE id='p6'").fetchone()[0])

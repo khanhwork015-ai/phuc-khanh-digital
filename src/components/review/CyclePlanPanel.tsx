@@ -7,15 +7,17 @@ import { monthlyCycleEnd, formatCycleDate } from "@/lib/cycle-dates";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
 import { CycleDateInput } from "./CycleDateInput";
 
-type Slot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
+type Slot = { id: string; position: number; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
 type Plan = { id: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; forever: number; slots: Slot[]; assigned: number; published: number };
+type AvailablePost = { id: string; title: string; status: string };
 type GenerationProgress = { creating: number; created: number };
 const today = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 const showTime = (time: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(time));
 const stateLabel: Record<string, string> = { pending_review: "Chờ duyệt", pending_client: "Chờ khách", approved: "Đã duyệt", scheduled: "Chờ đăng", published: "Đã đăng", changes_requested: "Đang sửa" };
 
-export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerId?: string; brandName?: string; onChanged: () => Promise<void> }) {
+export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged }: { customerId?: string; brandName?: string; onJumpToPost?: (id: string) => void; onChanged: () => Promise<void> }) {
   const [plans, setPlans] = useState<Plan[]>([]), [selected, setSelected] = useState("");
+  const [availablePosts, setAvailablePosts] = useState<AvailablePost[]>([]);
   const [startsOn, setStartsOn] = useState(today), [endsOn, setEndsOn] = useState(() => monthlyCycleEnd(today())), [target, setTarget] = useState(10);
   const [months, setMonths] = useState(1), [forever, setForever] = useState(false);
   const [reload, setReload] = useState(0);
@@ -23,6 +25,7 @@ export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerI
   const [collapsed, setCollapsed] = useState(false), [createOpen, setCreateOpen] = useState(false);
   const [createCount, setCreateCount] = useState(1), [createNote, setCreateNote] = useState("");
   const [createBusy, setCreateBusy] = useState(false), [generationError, setGenerationError] = useState("");
+  const [replaceSlot, setReplaceSlot] = useState<Slot | null>(null), [replacePostId, setReplacePostId] = useState(""), [replaceBusy, setReplaceBusy] = useState(false);
   const [generation, setGeneration] = useState<GenerationProgress>({ creating: 0, created: 0 });
   const generationRef = useRef(generation), dialogRef = useRef<HTMLDialogElement>(null);
   const reduceMotion = useReducedMotion();
@@ -37,7 +40,7 @@ export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerI
     void fetch(`/api/review/cycles?customerId=${encodeURIComponent(customerId)}`, { signal: controller.signal, cache: "no-store" })
       .then((response) => response.json()).then((data) => {
         if (!data.ok) throw new Error(data.message ?? "Không tải được kế hoạch.");
-        setPlans(data.cycles);
+        setPlans(data.cycles); setAvailablePosts(Array.isArray(data.availablePosts) ? data.availablePosts : []);
         const active = data.cycles.find((plan: Plan) => plan.startsOn <= today() && plan.endsOn >= today()) ?? data.cycles.find((plan: Plan) => plan.startsOn > today()) ?? data.cycles[0];
         select(active);
       }).catch((error) => { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Lỗi kết nối."); })
@@ -102,6 +105,24 @@ export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerI
       setGenerationError(error instanceof Error ? error.message : "Chưa xác nhận được kết quả giao việc.");
     } finally { setCreateBusy(false); }
   }
+  async function replaceContent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!customerId || !current || !replaceSlot || !replacePostId || replaceBusy) return;
+    setReplaceBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/review/cycles", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "replace", customerId, id: current.id, slotId: replaceSlot.id, contentItemId: replacePostId, version: current.version }) });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message ?? "Không đổi được bài trong kế hoạch.");
+      setMessage(data.message ?? "Đã đổi bài trong kế hoạch.");
+      setPlans((previous) => previous.map((plan) => plan.id === data.cycle.id ? data.cycle : plan));
+      select(data.cycle);
+      setAvailablePosts(Array.isArray(data.availablePosts) ? data.availablePosts : []);
+      setReplaceSlot(null); setReplacePostId("");
+      await onChanged();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Chưa xác nhận được kết quả đổi bài."); }
+    finally { setReplaceBusy(false); }
+  }
   if (!customerId) return <div className="rounded-xl border border-accent/25 bg-accent/5 px-4 py-3 text-sm text-fg-2"><CalendarDays aria-hidden="true" className="mr-2 inline text-accent" size={16} />Chọn một Brand trong bộ lọc để xem kế hoạch chu kỳ.</div>;
   return <section aria-label={`Kế hoạch chu kỳ ${brandName ?? "Brand"}`} className="space-y-4 rounded-2xl border border-accent/25 bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -135,7 +156,7 @@ export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerI
       </div>
       {generationError && <p role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{generationError}</p>}
       {message && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 p-3 text-sm text-fg"><p role="status" aria-live="polite">{message}</p><button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
-      {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => <li key={slot.id} className="rounded-lg border border-line p-3 text-xs [content-visibility:auto]"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p></li>)}</ol></details>}
+      {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => { const canReplace = slot.status !== "published" && Date.parse(slot.scheduledAt) > Date.now() + 2 * 60_000 && availablePosts.length > 0; return <li key={slot.id} className="rounded-lg border border-line p-3 text-xs [content-visibility:auto]"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p><div className="mt-2 flex flex-wrap gap-2">{slot.contentItemId && onJumpToPost && <button type="button" onClick={() => onJumpToPost(slot.contentItemId!)} className="rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-semibold text-fg-2 hover:text-fg">Đi đến</button>}{canReplace && <button type="button" onClick={() => { setReplaceSlot(slot); setReplacePostId(availablePosts[0]?.id ?? ""); }} className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] font-semibold text-accent hover:bg-accent/15">Đổi bài</button>}</div></li>; })}</ol></details>}
     </>}
     </m.div>}
     </AnimatePresence>
@@ -156,6 +177,13 @@ export function CyclePlanPanel({ customerId, brandName, onChanged }: { customerI
           <button type="button" disabled={createBusy} onClick={() => setCreateOpen(false)} className="inline-flex min-h-10 items-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-40">Hủy</button>
           <button type="submit" disabled={createBusy} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{createBusy ? <Loader2 aria-hidden="true" size={14} className="animate-spin" /> : <Sparkles aria-hidden="true" size={14} />}{createBusy ? "Đang giao việc…" : "Giao tạo bài"}</button>
         </div>
+      </form>
+    </dialog>
+    <dialog open={Boolean(replaceSlot)} aria-label="Đổi bài trong kế hoạch" onCancel={() => !replaceBusy && setReplaceSlot(null)} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+      <form onSubmit={replaceContent} className="space-y-4 p-5 sm:p-6">
+        <div><h3 className="text-lg font-bold">Đổi bài trong kế hoạch</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Chọn một bài dự bị chưa đăng để thay cho chỗ {replaceSlot ? replaceSlot.position + 1 : ""}. Bài hiện tại sẽ trở thành bài dự bị.</p></div>
+        <label className="block text-sm font-medium text-fg">Bài thay thế<SelectDropdown ariaLabel="Chọn bài thay thế" value={replacePostId} disabled={replaceBusy} onChange={setReplacePostId} options={availablePosts.map((post) => ({ value: post.id, label: post.title, sublabel: stateLabel[post.status] ?? post.status }))} /></label>
+        <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-10 items-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-10 items-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
       </form>
     </dialog>
   </section>;

@@ -20,19 +20,28 @@ export function migratePublishingCycles(db: DatabaseSync) {
 }
 
 export type Cycle = { id: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; repeatOrigin: string | null; forever: number };
-export type CycleSlot = { id: string; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
+export type CycleSlot = { id: string; position: number; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
+export type CycleAvailablePost = { id: string; title: string; status: string };
 
 export function getCycles(db: DatabaseSync, customerId: string) {
   migratePublishingCycles(db);
   const cycles = db.prepare(`SELECT id, customer_id AS customerId, starts_on AS startsOn, ends_on AS endsOn,
     target_count AS targetCount, version, duration_months AS months, repeat_origin AS repeatOrigin, (repeat_origin IS NOT NULL) AS forever FROM publishing_cycles WHERE customer_id = ? ORDER BY starts_on DESC`).all(customerId) as Cycle[];
   return cycles.map((cycle) => {
-    const slots = db.prepare(`SELECT s.id, s.scheduled_at AS scheduledAt, s.content_item_id AS contentItemId, c.title, c.status
+    const slots = db.prepare(`SELECT s.id, s.position, s.scheduled_at AS scheduledAt, s.content_item_id AS contentItemId, c.title, c.status
       FROM publishing_slots s LEFT JOIN content_items c ON c.id = s.content_item_id WHERE s.cycle_id = ? ORDER BY s.scheduled_at, s.position`).all(cycle.id) as CycleSlot[];
     return { ...cycle, slots, assigned: slots.filter((slot) => slot.contentItemId).length,
       published: slots.filter((slot) => slot.status === "published").length,
       missed: slots.filter((slot) => !["published", "scheduled"].includes(slot.status ?? "") && Date.parse(slot.scheduledAt) <= Date.now() + 2 * 60000).length };
   });
+}
+
+export function getCycleAvailablePosts(db: DatabaseSync, customerId: string): CycleAvailablePost[] {
+  migratePublishingCycles(db);
+  return db.prepare(`SELECT p.id, p.title, p.status FROM content_items p
+    WHERE p.customer_id = ? AND p.status IN ('pending_review','pending_client','approved')
+      AND NOT EXISTS (SELECT 1 FROM publishing_slots s WHERE s.content_item_id = p.id)
+    ORDER BY p.updated_at DESC, p.title COLLATE NOCASE`).all(customerId) as CycleAvailablePost[];
 }
 
 export function saveCycle(db: DatabaseSync, input: { id?: string; customerId: string; startsOn: string; endsOn: string; targetCount: number; version?: number; months?: number; forever?: boolean; repeatOrigin?: string }) {

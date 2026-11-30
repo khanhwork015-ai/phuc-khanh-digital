@@ -118,6 +118,11 @@ export function ContentQueueClient({
     };
   }, [brandMenuOpen]);
 
+  const jumpToReview = useCallback((id: string) => {
+    setFilter("all"); setBrandFilter("all"); setSearch("");
+    window.setTimeout(() => document.getElementById(`review-post-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+  }, []);
+
   const loadContent = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
@@ -285,6 +290,7 @@ export function ContentQueueClient({
         key={brandFilter}
         customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
         brandName={activeBrand?.name}
+        onJumpToPost={jumpToReview}
         onChanged={refreshContent} /> }
 
       {notice && (
@@ -496,8 +502,8 @@ export function ContentQueueClient({
       ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {filtered.map((item) => (
-            <PostReviewModal
-              key={item.id}
+            <div key={item.id} id={`review-post-${item.id}`} className="scroll-mt-6">
+              <PostReviewModal
               inline
               title={item.title}
               code={item.code}
@@ -587,7 +593,8 @@ export function ContentQueueClient({
                   )}
                 </>
               }
-            />
+              />
+            </div>
           ))}
         </div>
       )}

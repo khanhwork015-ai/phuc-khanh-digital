@@ -2421,6 +2421,7 @@ def main() -> int:
     parser.add_argument("--runtime-server", default="")
     parser.add_argument("--schedule-policy-version", type=int, choices=[2], default=2)
     parser.add_argument("--apply-cycle", default="")
+    parser.add_argument("--swap-cycle-post", default="")
     parser.add_argument("--set-schedules", action="store_true")
     parser.add_argument("--set-schedule", metavar="FILE")
     parser.add_argument("--scheduled-at", default="")
@@ -2508,6 +2509,15 @@ def main() -> int:
     if args.apply_cycle:
         from cycle_schedule import apply_cycle
         return emit(apply_cycle(_engine_context(), args.apply_cycle, args.actor_username))
+    if args.swap_cycle_post:
+        try:
+            payload = json.loads(sys.stdin.read(10_001))
+            if not isinstance(payload, dict) or not isinstance(payload.get("slotId"), str) or not isinstance(payload.get("contentItemId"), str) or not isinstance(payload.get("version"), int):
+                raise ValueError("Thông tin đổi bài không hợp lệ.")
+            from cycle_schedule import swap_cycle_post
+            return emit(swap_cycle_post(_engine_context(), args.swap_cycle_post, payload["slotId"], payload["contentItemId"], payload["version"], args.actor_username))
+        except (ValueError, json.JSONDecodeError) as exc:
+            return emit({"ok": False, "error": str(exc)})
     if args.set_schedules:
         try:
             raw = sys.stdin.read(1_000_001)
