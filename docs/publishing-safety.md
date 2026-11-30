@@ -1,5 +1,7 @@
 # Quy tắc duyệt và giãn cách đăng Fanpage
 
+Cập nhật 30/11/2026: bridge web hiện chạy engine đi kèm web, còn đường dẫn engine ngoài xác định runtime/dữ liệu. Các bước dưới vẫn áp dụng khi đối soát job hoặc HTTP server Javis cũ; xem `docs/auto-scheduling.md` cho cơ chế triển khai mới.
+
 Quy định đã chốt ngày 30/11/2026: mỗi Fanpage cách tối thiểu **4 giờ giữa hai lần đăng thực tế**. Hai Fanpage khác nhau không chặn nhau về thời gian.
 
 ## Các chốt đã bổ sung

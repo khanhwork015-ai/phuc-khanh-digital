@@ -21,6 +21,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -35,8 +36,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-UI_DIR = Path(__file__).resolve().parent
-POSTING_WINDOWS = json.loads((UI_DIR / "posting-windows.json").read_text(encoding="utf-8-sig"))
+CODE_SERVER = Path(__file__).resolve()
+_runtime_server = os.environ.get("PK_APPROVAL_RUNTIME_SERVER", "").strip()
+if "--runtime-server" in sys.argv:
+    _runtime_index = sys.argv.index("--runtime-server")
+    if _runtime_index + 1 >= len(sys.argv): raise ValueError("Thiếu đường dẫn runtime Javis.")
+    _runtime_server = sys.argv[_runtime_index + 1]
+RUNTIME_SERVER = Path(_runtime_server).resolve() if _runtime_server else CODE_SERVER
+if not RUNTIME_SERVER.is_file(): raise ValueError("Không tìm thấy runtime Javis đã cấu hình.")
+UI_DIR = RUNTIME_SERVER.parent
+POSTING_WINDOWS = json.loads((CODE_SERVER.parent / "posting-windows.json").read_text(encoding="utf-8-sig"))
 WORKSPACE_DIR = UI_DIR.parent.parent
 BRAIN_ROOT = WORKSPACE_DIR.parent
 FANPAGES_DIR = WORKSPACE_DIR / "fanpages"
@@ -627,8 +636,13 @@ def chat_id_from_sop() -> str:
     return DEFAULT_CHAT_ID
 
 
+def engine_cli():
+    args = [str(CODE_SERVER), "--runtime-server", str(RUNTIME_SERVER)]
+    return subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+
+
 def build_publish_text(rel_file: str, page_info: dict[str, Any], title: str, token: str) -> str:
-    srv = "workspace/tools/approval-ui/server.py"
+    srv = engine_cli()
     return (
         f"ĐĂNG BÀI ĐÃ DUYỆT LÊN FACEBOOK - không hỏi lại, làm ngay.\n"
         f"Bài: workspace/fanpages/{rel_file}\n"
@@ -667,7 +681,7 @@ def build_revision_text(rel_file: str, page_info: dict[str, Any], title: str, fe
         f"3. Góp ý đụng tới ảnh hoặc thông điệp làm ảnh không còn khớp: cs-image-prompt viết lại prompt, "
         f"cs-visual-director tạo ảnh mới (javis_generate_image, logo theo ket-noi.md), lưu vào bai-nhap và cập nhật images.\n"
         f"4. Chấm lại QA Gate 4 tiêu chí của cs-qa-approval.\n"
-        f"5. Xong: chạy python workspace/tools/approval-ui/server.py --mark-revised \"{rel_file}\" --note \"<tóm tắt thay đổi>\" "
+        f"5. Xong: chạy python {engine_cli()} --mark-revised \"{rel_file}\" --note \"<tóm tắt thay đổi>\" "
         f"(tự đưa bài về 'Chờ duyệt' để admin duyệt lại rồi tới khách).\n"
         f"6. Báo ngắn bằng tiếng Việt kèm đúng 1 link duyệt: {PUBLIC_URL}"
     )
@@ -978,7 +992,7 @@ def request_meta_sync(actor: str) -> dict[str, Any]:
         last = 0.0
     if time.time() - last < 90:
         return {"ok": True, "already": True, "message": "Đang đồng bộ, đợi thêm chút."}
-    srv = "workspace/tools/approval-ui/server.py"
+    srv = engine_cli()
     inc = "workspace/tools/approval-ui/data/meta_pages_incoming.json"
     text = (
         "Đồng bộ danh sách Fanpage Meta cho web duyệt bài.\n"
@@ -2384,6 +2398,7 @@ def main() -> int:
     parser.add_argument("--schedule", metavar="FILE", help="Hẹn đăng 1 bài đang 'Đã duyệt' (dùng cho cộng sự).")
     parser.add_argument("--require-web-session", action="store_true")
     parser.add_argument("--audit-publishing", action="store_true")
+    parser.add_argument("--runtime-server", default="")
     parser.add_argument("--schedule-policy-version", type=int, choices=[2], default=2)
     parser.add_argument("--set-schedules", action="store_true")
     parser.add_argument("--set-schedule", metavar="FILE")

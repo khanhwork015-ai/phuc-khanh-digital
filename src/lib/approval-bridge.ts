@@ -74,6 +74,15 @@ export function getApprovalServerPath(): string | null {
   return existsSync(guess) ? guess : null;
 }
 
+/** Bundle code with the web release; external server path identifies existing runtime/data only. */
+export function getApprovalEngineBinding() {
+  const runtimeServer = getApprovalServerPath();
+  const server = path.join(process.cwd(), "tools", "approval-ui", "server.py");
+  if (!runtimeServer) throw new Error("Không tìm thấy runtime Javis đã cấu hình.");
+  if (!existsSync(server)) throw new Error("Bản triển khai web thiếu engine đi kèm. Cần lấy đầy đủ thư mục tools/approval-ui.");
+  return { server, runtimeServer: path.resolve(runtimeServer) };
+}
+
 function pythonBin(): string {
   return process.env.JAVIS_PYTHON?.trim() || "python";
 }
@@ -86,15 +95,15 @@ async function webMutationEnv() {
 }
 
 async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false, input?: string): Promise<unknown> {
-  const script = scriptOverride ?? getApprovalServerPath();
-  if (!script) throw new Error("Không tìm thấy server.py của hệ thống duyệt bài (JAVIS_APPROVAL_SERVER).");
+  const binding = getApprovalEngineBinding();
+  const script = scriptOverride ?? binding.server;
   let stdout = "";
   try {
     const pending = execFileAsync(pythonBin(), ["-X", "utf8", script, ...args], {
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, PYTHONIOENCODING: "utf-8", ...(mutation ? await webMutationEnv() : {}) },
+      env: { ...process.env, PK_APPROVAL_RUNTIME_SERVER: binding.runtimeServer, PYTHONIOENCODING: "utf-8", ...(mutation ? await webMutationEnv() : {}) },
     });
     pending.child.stdin?.on("error", () => { /* Child exit/JSON reports an unsupported engine or rejected input. */ });
     pending.child.stdin?.end(input);
@@ -133,7 +142,7 @@ export type EngineHistorySource = {
 export async function readEngineHistory(after = 0, auditOnly = false): Promise<EngineHistorySource> {
   const server = getApprovalServerPath();
   if (!server) throw new Error("Chưa cấu hình nguồn lịch sử Javis.");
-  const result = await runEngine(["--server", server, "--after", String(after), ...(auditOnly ? ["--audit-only"] : [])],
+  const result = await runEngine(["--server", getApprovalEngineBinding().server, "--after", String(after), ...(auditOnly ? ["--audit-only"] : [])],
     60_000, path.join(process.cwd(), "tools", "approval-ui", "history_source.py")) as EngineHistorySource;
   if (!result.ok || !Array.isArray(result.events) || !Array.isArray(result.posts)) throw new Error("Không đọc được lịch sử Javis.");
   return result;
@@ -172,7 +181,7 @@ export async function decideBridgePost(input: {
       const server = getApprovalServerPath();
       if (!server) throw new Error("Không tìm thấy hệ thống duyệt bài Javis.");
       return (await runEngine(
-        ["--server", server, "--file", input.file, "--actor-role", input.actorRole, "--actor", input.actorUsername,
+        ["--server", getApprovalEngineBinding().server, "--file", input.file, "--actor-role", input.actorRole, "--actor", input.actorUsername,
           ...(input.action === "recall" ? ["--reason", input.feedback ?? ""] : [])],
         input.action === "recall" ? 120_000 : 60_000,
         path.join(process.cwd(), "tools", "approval-ui", input.action === "recall" ? "recall_post.py" : "delete_post.py"),

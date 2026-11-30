@@ -30,6 +30,8 @@ Vì hai tập dữ liệu khác nhau, **12:00/20:00 là lựa chọn thử nghi�
 
 ## Triển khai và kiểm thử
 
-Cập nhật **cả web và engine đang được trỏ bởi `JAVIS_APPROVAL_SERVER`**, kèm file `posting-windows.json` ngay cạnh `server.py`. Bridge gửi `--schedule-policy-version 2`; engine cũ từ chối thay vì chạy ngầm quy tắc khác. Restart đúng dịch vụ có liên quan khi máy vận hành rảnh. Không thay lịch thật hoặc điều khiển phiên người khác trong phiên sửa này.
+Web dùng **engine đi kèm chính checkout web** (`tools/approval-ui/server.py` và `posting-windows.json`). `JAVIS_APPROVAL_SERVER` hoặc `JAVIS_FANPAGES_DIR` tiếp tục xác định thư mục runtime Javis hiện hành: bài, cấu hình Brand, accounts/settings, log và khóa liên tiến trình. Bridge không chạy/ghi đè mã `server.py` cũ tại runtime. Vì vậy cập nhật web không còn đòi sao chép engine thủ công vào brain để nút sắp lịch hoạt động.
+
+Lấy đủ code web rồi build và restart dịch vụ web theo quy trình đang dùng. Job đăng/sửa mới được tạo bởi bridge ghi rõ đường dẫn engine đi kèm cùng `--runtime-server` để tiếp tục dùng đúng dữ liệu khi chạy nền. Các job/HTTP server cũ đã tồn tại trước bản sửa không được tự đổi hoặc hủy; vẫn cần đối soát riêng theo hướng dẫn an toàn đăng bài. Không thay lịch thật hoặc điều khiển phiên người khác trong phiên sửa này.
 
 Kiểm thử: quyền Admin/Mod/Khách, engine-only config, 100 bài không trùng, mốc đã đăng và qua nửa đêm, thay lịch trùng cũ, lỗi ghi/rollback, source–SQLite mirror và giao diện nút theo Brand. Xem thêm [chốt an toàn khi đăng](publishing-safety.md).
