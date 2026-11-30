@@ -26,10 +26,12 @@ class RecallPostTests(unittest.TestCase):
                              'admin_approved_at: "old"\ncustomer_approved_at: "old"\n'
                              'publish_job_id: "old-job"\nscheduled_at: "2026-11-29"\n---\nCaption\n', encoding="utf-8")
         self.remove = Mock()
+        self.cancel = Mock(return_value=True)
         self.revision = Mock(return_value={"ok": True, "job_id": "revision-1"})
         self.sync = Mock()
         patches = [patch.object(engine, "FANPAGES_DIR", self.root),
                    patch.object(engine, "get_page_info", return_value={"page_id": "123"}),
+                   patch.object(engine, "cancel_javis_job", self.cancel),
                    patch.object(engine, "queue_revision", self.revision),
                    patch.object(engine, "sync_pending_queue_file", self.sync),
                    patch.object(engine, "audit", Mock()),
@@ -44,7 +46,7 @@ class RecallPostTests(unittest.TestCase):
     def meta(self):
         return engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))[0]
 
-    def test_facebook_removal_precedes_revision_and_clears_old_approvals(self):
+    def test_facebook_removal_precedes_return_to_review_and_clears_old_approvals(self):
         def removed(*args):
             self.assertEqual(self.meta()["status"], "Đã đăng")
             self.revision.assert_not_called()
@@ -52,14 +54,13 @@ class RecallPostTests(unittest.TestCase):
         self.assertTrue(self.recall()["ok"])
         self.remove.assert_called_once_with(engine, "123_456", "123")
         meta = self.meta()
-        self.assertEqual(meta["status"], "Sửa lại")
+        self.assertEqual(meta["status"], "Chờ duyệt")
         self.assertEqual(meta["feedback"], "Sửa thông tin giá")
         self.assertEqual(meta["recall_removed_post_id"], "123_456")
         for field in ["post_id", "published_at", "scheduled_at", "publish_job_id", "admin_approved_at", "customer_approved_at"]:
             self.assertEqual(meta[field], "")
         self.assertIn("Thu hồi bởi Admin tester", self.post.read_text(encoding="utf-8"))
-        self.revision.assert_called_once()
-        self.assertEqual(self.revision.call_args.args[1], "Sửa thông tin giá")
+        self.revision.assert_not_called()
 
     def test_failed_facebook_removal_preserves_published_post_exactly(self):
         original = self.post.read_bytes()
@@ -86,6 +87,48 @@ class RecallPostTests(unittest.TestCase):
                 self.recall()
         self.remove.assert_not_called()
 
+    def test_cancels_scheduled_job_before_returning_to_review(self):
+        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_job_id: "job-1"\npublish_token: "secret"\n'
+                             'publish_at: "2026-12-02 14:00"\nscheduled_at: "2026-12-02 14:00"\n'
+                             'admin_approved_at: "old"\n---\nCaption\n', encoding="utf-8")
+        def cancelled(job_id):
+            meta, _ = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
+            self.assertEqual(meta["status"], "Chờ đăng")
+            self.assertEqual(job_id, "job-1")
+            return True
+        self.cancel.side_effect = cancelled
+        result = self.recall()
+        meta = self.meta()
+        self.assertTrue(result["ok"])
+        self.assertIn("huỷ lịch đăng", result["message"])
+        self.assertEqual(meta["status"], "Chờ duyệt")
+        self.assertEqual(meta["recall_cancelled_job_id"], "job-1")
+        self.assertEqual(meta["feedback"], "Sửa thông tin giá")
+        for field in ["publish_job_id", "publish_token", "publish_at", "scheduled_at", "admin_approved_at"]:
+            self.assertEqual(meta[field], "")
+        self.cancel.assert_called_once_with("job-1")
+        self.remove.assert_not_called()
+        self.revision.assert_not_called()
+
+    def test_failed_schedule_cancellation_preserves_post(self):
+        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_job_id: "job-1"\n---\nCaption\n', encoding="utf-8")
+        original = self.post.read_bytes()
+        self.cancel.return_value = False
+        with self.assertRaisesRegex(ValueError, "Chưa huỷ được lịch đăng"):
+            self.recall()
+        self.assertEqual(self.post.read_bytes(), original)
+        self.sync.assert_not_called()
+
+    def test_approved_post_returns_to_review_without_external_schedule(self):
+        self.post.write_text('---\nstatus: "Đã duyệt"\nadmin_approved_at: "old"\nrecall_reason: "lý do cũ"\n---\nCaption\n', encoding="utf-8")
+        result = self.recall()
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.meta()["status"], "Chờ duyệt")
+        self.assertEqual(self.meta()["feedback"], "Sửa thông tin giá")
+        self.cancel.assert_not_called()
+        self.remove.assert_not_called()
+        self.revision.assert_not_called()
+
     def test_persisted_receipt_recovers_without_second_facebook_delete(self):
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         meta.update(recall_removed_post_id="123_456", recall_reason="Lý do đã xác nhận")
@@ -94,20 +137,12 @@ class RecallPostTests(unittest.TestCase):
         self.remove.assert_not_called()
         self.assertEqual(self.meta()["feedback"], "Lý do đã xác nhận")
 
-    def test_revision_error_keeps_removed_post_in_editing_with_reason(self):
-        self.revision.return_value = {"ok": False}
-        result = self.recall()
-        self.assertTrue(result["ok"])
-        self.assertIn("chưa giao", result["message"])
-        self.assertEqual(self.meta()["status"], "Sửa lại")
-        self.assertEqual(self.meta()["feedback"], "Sửa thông tin giá")
-
     def test_duplicate_request_does_not_remove_or_queue_twice(self):
         self.recall()
         with self.assertRaises(PermissionError):
             self.recall()
         self.remove.assert_called_once()
-        self.revision.assert_called_once()
+        self.revision.assert_not_called()
 
     def test_revised_post_returns_to_admin_review(self):
         self.recall()

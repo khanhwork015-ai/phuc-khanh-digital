@@ -9,11 +9,11 @@ Máy chủ duyệt bài chạy trên máy vận hành, không chạy cùng websi
 ## Huỷ và thu hồi bài trên web Next.js
 
 - `delete_post.py`: chỉ Admin được xoá bài có trạng thái `Chờ duyệt`; các trạng thái khác bị từ chối ở backend.
-- `recall_post.py`: chỉ Admin được thu hồi bài `Đã đăng`, bắt buộc lý do 3–1500 ký tự và Post ID / Fanpage hợp lệ.
+- `recall_post.py`: chỉ Admin được thu hồi bài `Đã duyệt`, `Chờ đăng` hoặc `Đã đăng`, bắt buộc lý do 3–1500 ký tự; huỷ lịch hoặc gỡ bài Facebook trước khi đưa bài về `Chờ duyệt`.
 - Thu hồi gọi `fb_page_delete` qua MCP Hub được xác thực của Javis (hỗ trợ cả menu tool trực tiếp và `javis_run_tool`). Token Fanpage vẫn do Javis quản lý.
 - Hub mặc định cùng host/cổng với `JAVIS_REMINDERS_URL` của engine. Có thể đặt `JAVIS_HUB_URL` bằng địa chỉ loopback. Token hub lấy từ `JAVIS_HUB_TOKEN`, `JAVIS_HUB_TOKEN_FILE`, `JAVIS_STATE_DIR/.hub_token`, hoặc tự tìm `server/.hub_token` từ thư mục brain lên trên. Không đưa token lên Git.
-- Chỉ khi tool trả `ok: true` cho đúng Post ID, bài mới chuyển sang `Sửa lại`, lưu lịch sử thu hồi và giao lý do cho `queue_revision`. Các phê duyệt và lịch đăng cũ được xoá; `--mark-revised` đưa bài về `Chờ duyệt` để Admin duyệt lại.
-- Nếu Facebook/Javis không xác nhận, bài giữ trạng thái `Đã đăng`. Nếu Facebook đã gỡ nhưng giao sửa thất bại, bài được giữ trong `Sửa lại` với thông báo lỗi để xử lý tiếp; không báo đã giao sửa thành công.
+- Chỉ khi Javis xác nhận huỷ lịch hoặc tool trả `ok: true` cho đúng Post ID, bài mới được đưa về `Chờ duyệt`. Các phê duyệt và lịch đăng cũ được xoá, lý do được lưu vào lịch sử bài viết.
+- Nếu Facebook/Javis không xác nhận, trạng thái bài được giữ nguyên để tránh một bài vẫn có thể tự đăng bị đưa về hàng chờ duyệt.
 - Kiểm tra bằng fixture tạm, không gỡ bài thật: `python -B -m unittest discover -s tools/approval-ui -p "test_*.py" -v`.
 
 ## Chốt duyệt và giãn cách 4 giờ

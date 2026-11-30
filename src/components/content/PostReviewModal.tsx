@@ -289,7 +289,7 @@ export function PostReviewModal({
               </div>
               <div className="min-w-0">
                 <h4 className="text-base font-semibold text-fg">
-                  {dialog === "recall" ? "Thu hồi bài đã đăng?" : dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : approveLabel}
+                  {dialog === "recall" ? "Thu hồi bài về Chờ duyệt?" : dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : approveLabel}
                 </h4>
                 <p className="mt-0.5 line-clamp-2 text-xs text-fg-3">{title}</p>
               </div>
@@ -297,14 +297,13 @@ export function PostReviewModal({
 
             {dialog === "recall" && (
               <p className="mt-4 text-sm leading-relaxed text-fg-2">
-                Bài đã đăng sẽ bị gỡ khỏi Fanpage, các tương tác trên bài cũ không thể khôi phục.
-                Bản nội dung được giữ lại để sửa theo lý do bên dưới; sửa xong sẽ quay về Chờ duyệt cho Admin.
+                Bài sẽ quay về Chờ duyệt. Lịch đăng sẽ bị huỷ; nếu bài đã đăng, bài đó sẽ bị gỡ khỏi Fanpage.
               </p>
             )}
             {dialog === "edit" || dialog === "recall" ? (
               <div className="mt-4 space-y-2">
                 <label htmlFor={reasonId} className="block text-xs font-semibold text-fg">
-                  {dialog === "recall" ? "Lý do thu hồi và nội dung cần sửa" : "Lý do yêu cầu sửa"} <span className="text-rose-300">*</span>
+                  {dialog === "recall" ? "Lý do thu hồi" : "Lý do yêu cầu sửa"} <span className="text-rose-300">*</span>
                 </label>
                 <textarea
                   id={reasonId}
@@ -317,7 +316,7 @@ export function PostReviewModal({
                   className="w-full resize-none rounded-xl border border-line bg-canvas p-3 text-sm text-fg focus:border-rose-400 focus:outline-none"
                 />
                 <div className="flex justify-between text-[11px] text-fg-3">
-                  <span>Bot sửa bài nhận nguyên văn nội dung này.</span>
+                  <span>{dialog === "recall" ? "Lý do sẽ được lưu vào lịch sử bài viết." : "Bot sửa bài nhận nguyên văn nội dung này."}</span>
                   <span>{reason.trim().length}/1500</span>
                 </div>
               </div>
@@ -353,7 +352,7 @@ export function PostReviewModal({
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-600 px-5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
-                  {busy ? "Đang gỡ bài..." : "Xác nhận thu hồi"}
+                  {busy ? "Đang thu hồi..." : "Xác nhận thu hồi"}
                 </button>
               ) : dialog === "delete" ? (
                 <button

@@ -203,7 +203,7 @@ export function customerCanSee(post: BridgePost): boolean {
 export function adminActions(post: Pick<BridgePost, "status">): BridgeAction[] {
   const acts: BridgeAction[] = [];
   if (post.status === "Chờ duyệt") acts.push("delete", "approve");
-  if (post.status === "Đã đăng") acts.push("recall");
+  if (["Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status)) acts.push("recall");
   if (post.status === "Đã duyệt") acts.push("retry_schedule");
   if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
   return acts;

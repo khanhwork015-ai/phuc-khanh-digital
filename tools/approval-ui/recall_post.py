@@ -95,43 +95,57 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
         if target is None:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")
         meta, body = engine.parse_frontmatter(target.read_text(encoding="utf-8"))
-        if engine.normalize_status(str(meta.get("status") or "")) != engine.STATUS_DA_DANG:
-            raise PermissionError("Chỉ được thu hồi bài đang Đã đăng. Tải lại để xem trạng thái mới.")
+        status = engine.normalize_status(str(meta.get("status") or ""))
+        if status not in (engine.STATUS_DA_DUYET, engine.STATUS_CHO_DANG, engine.STATUS_DA_DANG):
+            raise PermissionError("Chỉ được thu hồi bài Đã duyệt, Chờ đăng hoặc Đã đăng. Tải lại để xem trạng thái mới.")
+        if status != engine.STATUS_DA_DANG and (meta.get("post_id") or meta.get("publishing_started_at") or meta.get("publish_uncertain")):
+            raise PermissionError("Bài đang trong tiến trình đăng. Hãy kiểm tra trạng thái bài rồi thử lại.")
         post_id = str(meta.get("post_id") or "").strip()
-        page_id = str(engine.get_page_info(target.parent.parent).get("page_id") or "").strip()
-        if not post_id or not page_id or ("_" in post_id and post_id.split("_", 1)[0] != page_id):
-            raise ValueError("Thiếu hoặc không khớp Post ID / Fanpage. Bài chưa được gỡ.")
-        # A persisted receipt allows recovery after local finalization fails, without deleting on Facebook twice.
-        if str(meta.get("recall_removed_post_id") or "") != post_id:
-            remove_facebook_post(engine, post_id, page_id)
-            meta["recall_removed_post_id"] = post_id
-            meta["recalled_at"] = engine.now_str()
-            meta["recalled_by"] = actor
-            meta["recall_reason"] = reason
-            engine.write_post(target, meta, body)
-        reason = str(meta.get("recall_reason") or reason)
+        job_id = str(meta.get("publish_job_id") or "").strip()
+        if status == engine.STATUS_DA_DANG:
+            page_id = str(engine.get_page_info(target.parent.parent).get("page_id") or "").strip()
+            if not post_id or not page_id or ("_" in post_id and post_id.split("_", 1)[0] != page_id):
+                raise ValueError("Thiếu hoặc không khớp Post ID / Fanpage. Bài chưa được gỡ.")
+            # A persisted receipt allows recovery after local finalization fails, without deleting on Facebook twice.
+            if str(meta.get("recall_removed_post_id") or "") != post_id:
+                remove_facebook_post(engine, post_id, page_id)
+                meta.update(recall_removed_post_id=post_id, recalled_at=engine.now_str(), recalled_by=actor,
+                            recall_reason=reason, recalled_from_status=status)
+                engine.write_post(target, meta, body)
+            reason = str(meta.get("recall_reason") or reason)
+        else:
+            if status == engine.STATUS_CHO_DANG and not job_id:
+                raise ValueError("Không tìm thấy mã lịch đăng. Bài chưa được thu hồi.")
+            # Do not expose a post to review until its pending scheduler job is confirmed cancelled.
+            if job_id and str(meta.get("recall_cancelled_job_id") or "") != job_id:
+                if not engine.cancel_javis_job(job_id):
+                    raise ValueError("Chưa huỷ được lịch đăng. Bài vẫn giữ nguyên trạng thái để tránh tự đăng.")
+                meta.update(recall_cancelled_job_id=job_id, recalled_at=engine.now_str(), recalled_by=actor,
+                            recall_reason=reason, recalled_from_status=status)
+                engine.write_post(target, meta, body)
+            if job_id:
+                reason = str(meta.get("recall_reason") or reason)
         meta["last_published_at"] = meta.get("published_at") or meta.get("last_published_at") or ""
-        meta.update(publishing_started_at="", publish_uncertain="", approval_digest="", status=engine.STATUS_SUA_LAI, feedback=reason, reviewed_at=engine.now_str(),
-                    edit_requested_by=actor, edit_requested_by_role="admin", post_id="", published_at="",
+        meta.update(recalled_at=meta.get("recalled_at") or engine.now_str(), recalled_by=actor,
+                    recall_reason=reason, recalled_from_status=status,
+                    publishing_started_at="", publish_uncertain="", approval_digest="", status=engine.STATUS_CHO_DUYET,
+                    feedback=reason, reviewed_at=engine.now_str(),
+                    edit_requested_by="", edit_requested_by_role="", post_id="", published_at="",
                     publish_job_id="", publish_token="", publish_at="", scheduled_at="", schedule_error="",
                     admin_approved_at="", admin_approved_by="", customer_approved_at="", customer_approved_by="")
-        body = engine.append_feedback_section(body, f"[{engine.now_str()}] [Thu hồi bởi Admin {actor}] Post {post_id}: {reason}")
+        body = engine.append_feedback_section(body, f"[{engine.now_str()}] [Thu hồi bởi Admin {actor}] {status}: {reason}")
         engine.write_post(target, meta, body)
-        engine.audit(actor, "recall_post", f"{rel_file} post {post_id}: {reason}")
-        try:
-            revision = engine.queue_revision(target, reason, {"username": actor, "display_name": actor, "role": "admin"})
-        except Exception:
-            revision = {"ok": False}
-        if not revision.get("ok"):
-            meta["schedule_error"] = "Đã gỡ khỏi Facebook và lưu lý do, nhưng chưa giao được việc sửa cho Javis."
-            engine.write_post(target, meta, body)
+        engine.audit(actor, "recall_post", f"{rel_file} ({status}): {reason}")
     try:
         engine.sync_pending_queue_file()
     except Exception:
         pass
-    return {"ok": True, "message": (
-        "Đã gỡ bài trên Fanpage và chuyển sang Sửa lại. Sửa xong bài sẽ về Chờ duyệt để Admin duyệt lại."
-        if revision.get("ok") else meta["schedule_error"])}
+    message = {
+        engine.STATUS_DA_DANG: "Đã gỡ bài khỏi Fanpage và đưa về Chờ duyệt để Admin xét duyệt lại.",
+        engine.STATUS_CHO_DANG: "Đã huỷ lịch đăng và đưa bài về Chờ duyệt.",
+        engine.STATUS_DA_DUYET: "Đã thu hồi phê duyệt và đưa bài về Chờ duyệt.",
+    }[status]
+    return {"ok": True, "message": message}
 
 
 def main() -> int:
