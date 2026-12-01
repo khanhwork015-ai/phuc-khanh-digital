@@ -229,6 +229,15 @@ html[data-theme="light"] .pk-gold-ambient {
   animation: hero-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes contact-bell-ring {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  10% { transform: rotate(14deg); }
+  20% { transform: rotate(-12deg); }
+  30% { transform: rotate(10deg); }
+  40% { transform: rotate(-8deg); }
+  50% { transform: rotate(4deg); }
+}
+
 /* Lắc nhẹ ô PIN khi nhập sai (cổng duyệt demo) */
 @keyframes pin-shake {
   0%,
