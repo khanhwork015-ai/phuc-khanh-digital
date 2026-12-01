@@ -27,7 +27,8 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
   const [createBusy, setCreateBusy] = useState(false), [generationError, setGenerationError] = useState("");
   const [replaceSlot, setReplaceSlot] = useState<Slot | null>(null), [replacePostId, setReplacePostId] = useState(""), [replaceBusy, setReplaceBusy] = useState(false);
   const [generation, setGeneration] = useState<GenerationProgress>({ creating: 0, created: 0 });
-  const generationRef = useRef(generation), dialogRef = useRef<HTMLDialogElement>(null);
+  const generationRef = useRef(generation), dialogRef = useRef<HTMLDialogElement>(null), replaceDialogRef = useRef<HTMLDialogElement>(null);
+  const modalOpen = createOpen || Boolean(replaceSlot);
   const reduceMotion = useReducedMotion();
   const current = plans.find((plan) => plan.id === selected);
   const select = useCallback((plan?: Plan) => {
@@ -75,6 +76,18 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
     if (createOpen && !dialog.open) dialog.showModal();
     else if (!createOpen && dialog.open) dialog.close();
   }, [createOpen]);
+  useEffect(() => {
+    const dialog = replaceDialogRef.current;
+    if (!dialog) return;
+    if (replaceSlot && !dialog.open) dialog.showModal();
+    else if (!replaceSlot && dialog.open) dialog.close();
+  }, [replaceSlot]);
+  useEffect(() => {
+    if (!modalOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [modalOpen]);
   async function submit(action: "save" | "apply") {
     if (!customerId || busy || (action === "apply" && !current)) return;
     setBusy(true); setMessage("");
@@ -160,7 +173,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
     </>}
     </m.div>}
     </AnimatePresence>
-    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={() => setCreateOpen(false)} onClick={(event) => { if (event.target === event.currentTarget && !createBusy) setCreateOpen(false); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={(event) => { event.preventDefault(); if (!createBusy) setCreateOpen(false); }} onClick={(event) => { if (event.target === event.currentTarget && !createBusy) setCreateOpen(false); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={createContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Tạo bài · {brandName}</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Giao việc cho Cộng sự Sản xuất Content. Bài sẽ được đưa vào giao diện duyệt khi Javis đồng bộ xong.</p></div>
           <button type="button" disabled={createBusy} onClick={() => setCreateOpen(false)} aria-label="Đóng cửa sổ tạo bài" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button></div>
@@ -179,11 +192,17 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
         </div>
       </form>
     </dialog>
-    <dialog open={Boolean(replaceSlot)} aria-label="Đổi bài trong kế hoạch" onCancel={() => !replaceBusy && setReplaceSlot(null)} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
-      <form onSubmit={replaceContent} className="space-y-4 p-5 sm:p-6">
-        <div><h3 className="text-lg font-bold">Đổi bài trong kế hoạch</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Chọn một bài dự bị chưa đăng để thay cho chỗ {replaceSlot ? replaceSlot.position + 1 : ""}. Bài hiện tại sẽ trở thành bài dự bị.</p></div>
-        <label className="block text-sm font-medium text-fg">Bài thay thế<SelectDropdown ariaLabel="Chọn bài thay thế" value={replacePostId} disabled={replaceBusy} onChange={setReplacePostId} options={availablePosts.map((post) => ({ value: post.id, label: post.title, sublabel: stateLabel[post.status] ?? post.status }))} /></label>
-        <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-10 items-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-10 items-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
+    <dialog ref={replaceDialogRef} aria-label="Đổi bài trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!replaceBusy) setReplaceSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !replaceBusy) setReplaceSlot(null); }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+      <form onSubmit={replaceContent} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <div className="flex shrink-0 items-start justify-between gap-3 p-5 pb-0 sm:p-6 sm:pb-0">
+          <div className="min-w-0"><h3 className="text-lg font-bold">Đổi bài trong kế hoạch</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Chọn một bài dự bị chưa đăng để thay cho chỗ {replaceSlot ? replaceSlot.position + 1 : ""}. Bài hiện tại sẽ trở thành bài dự bị.</p></div>
+          <button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} aria-label="Đóng cửa sổ đổi bài" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button>
+        </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6">
+          <label htmlFor="cycle-replacement-post" className="mb-2 block text-sm font-medium text-fg">Bài thay thế</label>
+          {replaceSlot && <SelectDropdown id="cycle-replacement-post" ariaLabel="Chọn bài thay thế" value={replacePostId} disabled={replaceBusy} onChange={setReplacePostId} className="[&>button]:min-h-11" menuClassName="static mt-2 max-h-[min(15rem,30dvh)] min-w-0" options={availablePosts.map((post) => ({ value: post.id, label: post.title, sublabel: stateLabel[post.status] ?? post.status }))} />}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-line p-5 sm:px-6"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-40">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
       </form>
     </dialog>
   </section>;
