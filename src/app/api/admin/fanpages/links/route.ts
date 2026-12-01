@@ -14,8 +14,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sync") }),
 ]);
 
-function engineError(err: unknown) {
-  const message = err instanceof Error ? err.message : "Không gọi được hệ thống duyệt bài.";
+function engineError() {
+  const message = "Không kết nối được nguồn Fanpage Javis. Kiểm tra dịch vụ/cấu hình Javis và thử tải lại.";
   return NextResponse.json({ ok: false, message }, { status: 502 });
 }
 
@@ -24,14 +24,15 @@ export async function GET() {
   if (!auth.ok) return auth.response;
   try {
     const data = await listBrandLinks();
+    if (!data.ok || !Array.isArray(data.brands) || !Array.isArray(data.pages)) return engineError();
     return NextResponse.json({
       ok: true,
       brands: data.brands ?? [],
       pages: data.pages ?? [],
       syncedAt: data.synced_at ?? "",
     });
-  } catch (err) {
-    return engineError(err);
+  } catch {
+    return engineError();
   }
 }
 
@@ -60,10 +61,10 @@ export async function POST(req: Request) {
           ? await unlinkBrandFromPage(input.slug, actor)
           : await requestMetaPagesSync(actor);
     if (!result.ok) {
-      return NextResponse.json({ ok: false, message: result.error ?? "Thao tác không thành công." }, { status: 400 });
+      return NextResponse.json({ ok: false, message: result.error ?? "Thao tác không thành công." }, { status: result.forbidden ? 403 : 400 });
     }
     return NextResponse.json({ ok: true, message: result.message ?? "", heldPosts: result.held_posts ?? 0 });
-  } catch (err) {
-    return engineError(err);
+  } catch {
+    return engineError();
   }
 }

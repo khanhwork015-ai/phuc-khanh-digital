@@ -1671,6 +1671,19 @@ def _prepare_publish_locked(rel_file: str, token: str) -> dict[str, Any]:
             "tool": "fb_page_photo" if photo else "fb_page_post"}
 
 
+def require_web_admin(username):
+    """Connection mutations require an active Admin session, not a claimed CLI name."""
+    token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
+    db_path = os.environ.get("PK_WEB_DB_PATH", "")
+    if not token or not db_path:
+        raise PermissionError("Cần đăng nhập bằng tài khoản Admin để quản lý kết nối Fanpage.")
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.is_active=1 AND u.role='ADMIN'",
+            (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
+        if not row or row[0] != username:
+            raise PermissionError("Phiên Admin hết hạn hoặc không có quyền quản lý kết nối Fanpage.")
+
+
 def require_web_actor(rel_file, username, role=None):
     """CLI flags are not proof of an Admin login. Recheck the web's actual session."""
     token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
@@ -2406,6 +2419,12 @@ def main() -> int:
     parser.add_argument("--public-port", type=int, default=PUBLIC_LOCAL_PORT,
                         help="Cổng local cho link công khai (Funnel). 0 = tắt.")
     parser.add_argument("--import-meta-pages", action="store_true", help="Nhận data/meta_pages_incoming.json rồi thoát.")
+    connections = parser.add_mutually_exclusive_group()
+    connections.add_argument("--brand-links", action="store_true")
+    connections.add_argument("--link-brand", default="")
+    connections.add_argument("--unlink-brand", default="")
+    connections.add_argument("--request-meta-sync", action="store_true")
+    parser.add_argument("--page-id", default="")
     parser.add_argument("--sync-queue", action="store_true", help="Đồng bộ fanpages/_cho-duyet.md rồi thoát.")
     parser.add_argument("--create-user", metavar="USERNAME")
     parser.add_argument("--role", default="customer", choices=["admin", "moderator", "customer"])
@@ -2455,6 +2474,23 @@ def main() -> int:
         print(json.dumps(obj, ensure_ascii=False, indent=2))
         return 0 if (not isinstance(obj, dict) or obj.get("ok", True)) else 1
 
+    if args.brand_links:
+        try:
+            return emit({"ok": True, **list_brand_links()})
+        except (OSError, ValueError):
+            return emit({"ok": False, "error": "Không đọc được danh sách Brand/Fanpage từ runtime Javis. Kiểm tra nguồn dữ liệu và thử lại."})
+    if args.link_brand or args.unlink_brand or args.request_meta_sync:
+        try:
+            require_web_admin(args.actor_username)
+            if args.link_brand:
+                return emit(link_brand(args.link_brand, args.page_id, args.actor_username))
+            if args.unlink_brand:
+                return emit(unlink_brand(args.unlink_brand, args.actor_username))
+            return emit(request_meta_sync(args.actor_username))
+        except (ValueError, PermissionError) as exc:
+            return emit({"ok": False, "error": str(exc), "forbidden": isinstance(exc, PermissionError)})
+        except (OSError, sqlite3.Error):
+            return emit({"ok": False, "error": "Không xử lý được kết nối Fanpage qua Javis. Kiểm tra dịch vụ và thử lại."})
     if args.list_posts:
         _, posts = load_all_posts()
         for p in posts:

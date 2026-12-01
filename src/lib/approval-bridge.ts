@@ -250,7 +250,7 @@ export type BrandLinksResult = {
   error?: string;
 };
 
-export type BrandLinkActionResult = { ok: boolean; message?: string; error?: string; held_posts?: number };
+export type BrandLinkActionResult = { ok: boolean; message?: string; error?: string; held_posts?: number; forbidden?: boolean };
 
 /** Brands plus the Meta Fanpages the engine knows about (the engine holds no Meta token). */
 export async function listBrandLinks(): Promise<BrandLinksResult> {
@@ -258,16 +258,16 @@ export async function listBrandLinks(): Promise<BrandLinksResult> {
 }
 
 export async function linkBrandToPage(slug: string, pageId: string, actor: string): Promise<BrandLinkActionResult> {
-  return (await runEngine(["--link-brand", slug, "--page-id", pageId, "--actor-username", actor])) as BrandLinkActionResult;
+  return (await runEngine(["--link-brand", slug, "--page-id", pageId, "--actor-username", actor], 30_000, undefined, true)) as BrandLinkActionResult;
 }
 
 export async function unlinkBrandFromPage(slug: string, actor: string): Promise<BrandLinkActionResult> {
-  return (await runEngine(["--unlink-brand", slug, "--actor-username", actor])) as BrandLinkActionResult;
+  return (await runEngine(["--unlink-brand", slug, "--actor-username", actor], 30_000, undefined, true)) as BrandLinkActionResult;
 }
 
 /** Asks Javis (which holds the Meta connection) to refresh the Fanpage list in the background. */
 export async function requestMetaPagesSync(actor: string): Promise<BrandLinkActionResult> {
-  return (await runEngine(["--request-meta-sync", "--actor-username", actor])) as BrandLinkActionResult;
+  return (await runEngine(["--request-meta-sync", "--actor-username", actor], 30_000, undefined, true)) as BrandLinkActionResult;
 }
 
 function scheduleEngineError(error: unknown): BridgeDecisionResult {

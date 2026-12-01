@@ -39,7 +39,8 @@ function fixture() {
   migrateActivityLog(db);
   replaceUserCustomers(db, "client", [pageA, pageB]);
   replaceUserCustomers(db, "mod", [pageA]);
-  const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null, engineEnabled: false, schedules: [] as string[][] };
+  const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null, engineEnabled: false, schedules: [] as string[][],
+    brandLinksFailure: null as "throw" | "reject" | null, brandLinkActions: [] as Array<{ action: string; actor: string }> };
   const posts = ["page-a", "page-b", "page-c"].map((slug) => ({
     file: `${slug}/bai-nhap/post.md`, fanpage_slug: slug, fanpage_name: slug, title: slug,
     status: "Chờ khách duyệt", body: "Caption", images: [], feedback: "", post_id: "", edit_requested_by_role: "",
@@ -60,7 +61,13 @@ function fixture() {
       recordContentActivity: async (targetDb: DatabaseSync, input: Parameters<typeof recordActivity>[1]) => recordActivity(targetDb, input),
       importActivitySources: async () => null },
     "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso,
-      listBridgePosts: async () => posts, listBrandLinks: async () => ({ brands: [] }),
+      listBridgePosts: async () => posts, listBrandLinks: async () => {
+        if (state.brandLinksFailure === "throw") throw new Error("Command failed: C:/private/runtime/server.py --brand-links");
+        return { ok: state.brandLinksFailure !== "reject", brands: [], pages: [], synced_at: "" };
+      },
+      requestMetaPagesSync: async (actor: string) => { state.brandLinkActions.push({ action:"sync", actor }); return { ok:true }; },
+      linkBrandToPage: async (_slug: string, _pageId: string, actor: string) => { state.brandLinkActions.push({ action:"link", actor }); return { ok:true }; },
+      unlinkBrandFromPage: async (_slug: string, actor: string) => { state.brandLinkActions.push({ action:"unlink", actor }); return { ok:true }; },
       getApprovalServerPath: () => state.engineEnabled ? "engine.py" : null,
       setBridgeSchedule: async (file: string) => { state.schedules.push([file]); return { ok: true, mirrorUpdated: true, scheduledAt: new Date(Date.now()+24*3600000).toISOString() }; },
       setBridgeSchedules: async (files: string[]) => { state.schedules.push(files); return { ok: true, mirrorUpdated: true, items: files.map((file, i) => ({ file, scheduledAt: new Date(Date.now()+(24+i*8)*3600000).toISOString() })) }; },
@@ -107,6 +114,32 @@ test("Brand Kit trong cổng duyệt chỉ giới hạn Brand cho khách, nội 
     assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 200);
     state.actorId = "admin";
     assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 200);
+  } finally { db.close(); }
+});
+
+test("Kết nối Fanpage chỉ cho Admin và lỗi engine không lộ dòng lệnh hoặc giả danh sách rỗng", async () => {
+  const { db, state, call } = fixture();
+  try {
+    for (const actor of ["missing", "mod", "client"]) {
+      state.actorId=actor;
+      const status=actor === "missing" ? 401 : 403;
+      assert.equal((await call("admin/fanpages/links","GET")).status,status);
+      for (const body of [{ action:"sync" },{ action:"link",slug:"page-a",pageId:"123456" },{ action:"unlink",slug:"page-a" }])
+        assert.equal((await call("admin/fanpages/links","POST",body)).status,status);
+    }
+    assert.equal(state.brandLinkActions.length,0);
+    state.actorId="admin";
+    assert.equal((await call("admin/fanpages/links","GET")).status,200);
+    assert.equal((await call("admin/fanpages/links","POST",{ action:"sync" })).status,200);
+    assert.deepEqual(state.brandLinkActions,[{ action:"sync",actor:"admin" }]);
+    for (const failure of ["throw","reject"] as const) {
+      state.brandLinksFailure=failure;
+      const response=await call("admin/fanpages/links","GET");
+      const body=await response.json();
+      assert.equal(response.status,502);
+      assert.equal(body.ok,false);
+      assert.doesNotMatch(body.message,/Command failed|private|server\.py/);
+    }
   } finally { db.close(); }
 });
 

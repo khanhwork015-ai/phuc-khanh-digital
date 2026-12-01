@@ -53,6 +53,7 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
   const [pages, setPages] = useState<PageItem[]>([]);
   const [syncedAt, setSyncedAt] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -88,6 +89,7 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
         return "";
       }
       setBrands(json.brands ?? []);
+      setLoaded(true);
       setPages(json.pages ?? []);
       setSyncedAt(json.syncedAt ?? "");
       return json.syncedAt ?? "";
@@ -236,7 +238,7 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
       {loading ? (
         <p className="text-sm text-fg-2">Đang tải...</p>
       ) : brands.length === 0 ? (
-        <p className="text-sm text-fg-2">Chưa có brand nào trong hệ thống.</p>
+        loaded ? <p className="text-sm text-fg-2">Chưa có brand nào trong hệ thống.</p> : <div className="flex flex-wrap items-center gap-3"><p className="text-sm text-fg-2">Chưa tải được danh sách brand.</p><button type="button" onClick={() => { setNotice(null); setLoading(true); void load(); }} className="min-h-11 rounded-xl border border-line px-3 text-xs text-fg hover:border-line-strong">Thử tải lại</button></div>
       ) : (
         <div ref={menuContainerRef} className="divide-y divide-line rounded-xl border border-line">
           {brands.map((b) => {
