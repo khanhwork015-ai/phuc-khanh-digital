@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Check, CheckCircle2, ChevronDown, MessageCircle, Phone, RotateCcw, Send } from "lucide-react";
+import { ArrowUpRight, Check, CheckCircle2, ChevronDown, Mail, MessageCircle, Phone, RotateCcw, Send } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -153,6 +153,13 @@ export function LeadCaptureSection() {
             >
               <Phone size={16} strokeWidth={1.5} className="text-accent" aria-hidden />
               {contactConfig.phoneDisplay}
+            </a>
+            <a
+              href={`mailto:${contactConfig.email}`}
+              className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line-strong bg-white/[0.02] px-4 text-[14px] font-medium text-fg transition-[background-color,border-color,transform] duration-200 hover:-translate-y-px hover:border-white/30 hover:bg-white/[0.05] min-[400px]:col-span-2 lg:h-11 lg:w-auto lg:justify-start"
+            >
+              <Mail size={16} strokeWidth={1.5} className="text-accent" aria-hidden />
+              Gửi email
             </a>
           </Reveal>
         </div>

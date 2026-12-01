@@ -132,6 +132,7 @@ export const contactConfig = {
   phoneHref: "tel:0886684778",
   zaloUrl: "https://zalo.me/0886684778",
   messengerUrl: "https://m.me/61597044384950",
+  fanpageUrl: "https://www.facebook.com/profile.php?id=61597044384950",
   email: "phuckhanhdigital@gmail.com",
   workingHours: "Luôn mở cửa",
   address: "177, Ngô Quyền, Phường An Xuyên, TP. Cà Mau",

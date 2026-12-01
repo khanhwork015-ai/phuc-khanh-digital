@@ -1,5 +1,6 @@
 import { ApprovalPortalDemo } from "@/components/modules/ApprovalPortalDemo";
 import { Footer } from "@/components/modules/Footer";
+import { FloatingContactBar } from "@/components/modules/FloatingContactBar";
 import { HeroSection } from "@/components/modules/HeroSection";
 import { LeadCaptureSection } from "@/components/modules/LeadCaptureSection";
 import { Navbar } from "@/components/modules/Navbar";
@@ -38,6 +39,7 @@ export default function HomePage() {
       <div className="relative z-10">
         <Footer />
       </div>
+      <FloatingContactBar />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}

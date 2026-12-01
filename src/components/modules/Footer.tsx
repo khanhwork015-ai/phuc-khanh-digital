@@ -4,7 +4,7 @@ import { contactConfig, siteConfig } from "@/data/site-config";
 
 export function Footer() {
   return (
-    <footer className="bg-canvas py-14">
+    <footer className="bg-canvas pt-14 pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <div className="mx-auto max-w-7xl px-5 md:px-8">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <div>
@@ -37,7 +37,7 @@ export function Footer() {
             <ul className="mt-4 space-y-2.5 text-[14px] text-fg-2">
               <li>
                 <a href={contactConfig.phoneHref} className="transition-colors hover:text-fg">
-                  Hotline / Zalo: {contactConfig.phoneDisplay}
+                  Gọi: {contactConfig.phoneDisplay}
                 </a>
               </li>
               <li>
@@ -59,6 +59,9 @@ export function Footer() {
             </a>
             <a href={contactConfig.messengerUrl} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg-2">
               Messenger
+            </a>
+            <a href={contactConfig.fanpageUrl} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg-2">
+              Fanpage
             </a>
           </div>
         </div>
