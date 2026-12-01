@@ -1708,7 +1708,7 @@ def require_web_actor(rel_file, username, role=None, allowed_roles=("ADMIN", "MO
 
 
 def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[str, Any]:
-    actor = require_web_actor(rel_file, username, "admin", allowed_roles=("ADMIN", "MODERATOR", "DIRECTOR"))
+    actor = require_web_actor(rel_file, username, allowed_roles=("ADMIN", "MODERATOR", "DIRECTOR", "CUSTOMER"))
     if not isinstance(payload, dict):
         raise ValueError("Dữ liệu sửa bài không hợp lệ.")
     title, caption, expected = payload.get("title"), payload.get("caption"), payload.get("expected")
@@ -1727,6 +1727,8 @@ def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[s
             raise ValueError("Không tìm thấy bài viết.")
         meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
         status = normalize_status(str(meta.get("status") or ""))
+        if actor["role"] == "customer" and status != STATUS_CHO_KHACH:
+            raise PermissionError("Khách chỉ được sửa trực tiếp bài đang Chờ khách duyệt.")
         if (status not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH)
                 or any(meta.get(key) for key in ("publish_job_id", "post_id", "publishing_started_at", "publish_uncertain"))):
             raise PermissionError("Chỉ sửa trực tiếp bài Chờ duyệt hoặc Chờ khách duyệt. Thu hồi bài trước khi sửa trạng thái khác.")
@@ -1740,8 +1742,9 @@ def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[s
         body = caption + ("\n\n" + body[internal:].strip() if internal < len(body) else "")
         meta.update(title=title, content_edited_at=now_str(), content_edited_by=actor["username"])
         if status == STATUS_CHO_KHACH:
-            meta.update(admin_approved_at=now_str(), admin_approved_by=actor["username"],
-                        customer_approved_at="", customer_approved_by="")
+            if actor["role"] == "admin":
+                meta.update(admin_approved_at=now_str(), admin_approved_by=actor["username"])
+            meta.update(customer_approved_at="", customer_approved_by="")
             meta["approval_digest"] = approval_digest(meta, body)
         write_post(target, meta, body)
         audit(actor["username"], "update_content", rel_file)

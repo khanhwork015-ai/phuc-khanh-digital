@@ -8,7 +8,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const nativeRequire = createRequire(import.meta.url);
-function fixture() {
+function fixture(audience = "admin") {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE content_items(id TEXT, customer_id TEXT, javis_item_id TEXT, title TEXT);
     CREATE TABLE customers(id TEXT, business_name TEXT, javis_client_slug TEXT);
@@ -38,9 +38,9 @@ function fixture() {
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename })(localRequire, loaded, loaded.exports);
     return loaded.exports;
   }
-  const route = load("src/app/api/admin/content/[id]/route.ts") as { PATCH: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
+  const route = load(`src/app/api/${audience}/content/[id]/route.ts`) as { PATCH: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> };
   const payload = { title: "New title", caption: "New caption", expected: { title: "Original", caption: "Old caption", status: "Chờ khách duyệt" } };
-  const request = (id = "one", body: unknown = payload) => route.PATCH(new Request("http://localhost/api/admin/content/" + id, {
+  const request = (id = "one", body: unknown = payload) => route.PATCH(new Request(`http://localhost/api/${audience}/content/${id}`, {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), { params: Promise.resolve({ id }) });
   return { db, state, payload, request };
@@ -91,5 +91,25 @@ test("stale saves report a conflict and do not claim the preview was updated", a
     assert.equal(res.status, 409);
     assert.equal((await res.json()).message, "Bài đã thay đổi");
     assert.equal(f.state.syncs, 0);
+  } finally { f.db.close(); }
+});
+
+test("customer edits require a session and assigned Fanpage without opening the admin endpoint", async () => {
+  const f = fixture("portal");
+  try {
+    assert.equal((await f.request()).status, 403);
+    f.state.role = "CUSTOMER";
+    f.state.session = false;
+    assert.equal((await f.request()).status, 401);
+    f.state.session = true;
+    for (const id of ["two", "missing"]) assert.equal((await f.request(id)).status, 404);
+    assert.equal(f.state.calls.length, 0);
+    assert.equal((await f.request()).status, 200);
+    assert.equal(f.state.syncs, 1);
+    assert.deepEqual(f.state.calls[0], ["brand-a/bai-nhap/one.md", f.payload, "editor"]);
+    assert.equal((await f.request("one", { ...f.payload, caption: " " })).status, 400);
+    f.state.result = { ok: false, conflict: true, error: "Bài đã thay đổi" };
+    assert.equal((await f.request()).status, 409);
+    assert.equal(f.state.syncs, 1);
   } finally { f.db.close(); }
 });

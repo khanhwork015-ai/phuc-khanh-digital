@@ -102,6 +102,7 @@ export async function GET(req: Request) {
         caption: p.body,
         mediaUrls: p.images.map(mediaUrlFor),
         status: mapBridgeStatus(p.status) ?? "pending_review",
+        rawStatus: p.status,
         clientFeedback: p.edit_requested_by_role === "customer" ? p.feedback || null : null,
         scheduledAt: engineTimeToIso(p.publish_at || p.scheduled_at),
         publishedAt: engineTimeToIso(p.published_at),

@@ -19,6 +19,7 @@ export function PostReviewModal({
   title,
   code,
   statusLabel,
+  editStatus,
   pageName,
   logoUrl,
   timeLabel,
@@ -33,12 +34,14 @@ export function PostReviewModal({
   readOnlyNote,
   onAction,
   onSave,
+  onReload,
   onClose,
   inline = false,
 }: {
   title: string;
   code?: string;
   statusLabel: string;
+  editStatus?: string;
   pageName: string;
   logoUrl?: string | null;
   timeLabel: string;
@@ -53,6 +56,7 @@ export function PostReviewModal({
   readOnlyNote?: string;
   onAction: (action: ReviewAction, feedback?: string) => Promise<ActionResult>;
   onSave?: (edit: PostContentEdit) => Promise<ActionResult>;
+  onReload?: () => Promise<boolean>;
   onClose?: () => void;
   inline?: boolean;
 }) {
@@ -205,7 +209,14 @@ export function PostReviewModal({
         {notes}
         {!draft && scheduleControl}
         {error && dialog === "none" && (
-          <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">{error}</div>
+          <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+            {error}
+            {draft && onReload && <button type="button" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { if (await onReload()) { setDraft(null); setError(null); } }
+              finally { setBusy(false); }
+            }} className="mt-2 block min-h-10 rounded-lg border border-line px-3 font-semibold disabled:opacity-50">Bỏ bản sửa và tải lại bài</button>}
+          </div>
         )}
       </div>
 
@@ -220,7 +231,7 @@ export function PostReviewModal({
           </button>
         </> : <>
         {onSave && <button type="button" disabled={busy} onClick={() => {
-          setError(null); setDraft({ title, caption, expected: { title, caption, status: statusLabel } });
+          setError(null); setDraft({ title, caption, expected: { title, caption, status: editStatus ?? statusLabel } });
         }} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-50">
           <Pencil size={14} aria-hidden="true" />Sửa trực tiếp
         </button>}

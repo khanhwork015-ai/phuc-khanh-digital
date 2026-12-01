@@ -17,6 +17,7 @@ import { SelectDropdown } from "@/components/ui/SelectDropdown";
 
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import type { PostContentEdit } from "@/lib/approval-bridge";
 
 type PortalOverview = {
   customers: Array<{ id: string; code: string; businessName: string }>;
@@ -54,6 +55,7 @@ type PortalOverview = {
     caption: string;
     mediaUrls: string[];
     status: string;
+    rawStatus: string;
     clientFeedback: string | null;
     scheduledAt: string | null;
     publishedAt: string | null;
@@ -93,14 +95,16 @@ export function PortalClient({ username, embedded = false }: { username: string;
       const query = selectedCustomerId ? `?customerId=${encodeURIComponent(selectedCustomerId)}` : "";
       const res = await fetch(`/api/portal/overview${query}`, { cache: "no-store" });
       const json = (await res.json()) as PortalOverview & { ok?: boolean; message?: string };
-      if (version !== requestVersion.current) return;
+      if (version !== requestVersion.current) return false;
       if (!res.ok || !json.ok) {
         setError(json.message ?? "Không thể tải dữ liệu cổng khách hàng.");
-        return;
+        return false;
       }
       setData(json);
+      return true;
     } catch {
       if (version === requestVersion.current) setError("Lỗi kết nối máy chủ.");
+      return false;
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
@@ -156,6 +160,26 @@ export function PortalClient({ username, embedded = false }: { username: string;
     return { ok: true };
   }
 
+  async function saveContent(itemId: string, edit: PostContentEdit) {
+    const res = await fetch(`/api/portal/content/${itemId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(edit),
+    });
+    const json = await res.json().catch(() => ({})) as { ok?: boolean; message?: string };
+    if (!res.ok || !json.ok) {
+      if (res.status === 409) {
+        return { ok: false, message: "Bài đã thay đổi hoặc không còn cho phép sửa. Hãy sao chép phần bạn cần giữ trước khi bấm Bỏ bản sửa và tải lại bài." };
+      }
+      return { ok: false, message: json.message ?? "Không lưu được bài viết. Vui lòng thử lại." };
+    }
+    setData((current) => current ? { ...current, contentItems: current.contentItems.map((item) =>
+      item.id === itemId ? { ...item, title: edit.title.trim(), caption: edit.caption.replace(/\r\n?/g, "\n").trim() } : item) } : current);
+    setNotice("Đã lưu nội dung. Bạn có thể kiểm tra lại và duyệt bài khi sẵn sàng.");
+    await loadOverview(true);
+    return { ok: true };
+  }
+
   return (
     <div className={embedded ? "text-fg" : "min-h-dvh bg-canvas text-fg"}>
       {!embedded && <header className="sticky top-0 z-30 border-b border-line bg-canvas/80 backdrop-blur-xl">
@@ -184,12 +208,13 @@ export function PortalClient({ username, embedded = false }: { username: string;
             <div className="h-28 animate-pulse rounded-2xl border border-line bg-surface" />
             <div className="h-48 animate-pulse rounded-2xl border border-line bg-surface" />
           </div>
-        ) : error || !data ? (
+        ) : !data ? (
           <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-200">
             {error ?? "Không có dữ liệu."}
           </div>
         ) : (
           <div className="space-y-6">
+            {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
             {data.customers.length > 1 && (
               <div className="rounded-xl border border-line bg-surface p-4">
                 <label htmlFor="portal-fanpage" className="mb-2 block text-xs font-semibold text-fg-2">Fanpage đang duyệt</label>
@@ -320,6 +345,9 @@ export function PortalClient({ username, embedded = false }: { username: string;
                           approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
                           readOnlyNote="Bài đang được xử lý, không cần thao tác."
                           onAction={(action, feedback) => decide(item.id, action, feedback)}
+                          editStatus={item.rawStatus}
+                          onReload={() => loadOverview(true)}
+                          onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
                           notes={
                             item.clientFeedback ? (
                               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
@@ -358,6 +386,9 @@ export function PortalClient({ username, embedded = false }: { username: string;
                         approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
                         readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
                         onAction={(action, feedback) => decide(item.id, action, feedback)}
+                        editStatus={item.rawStatus}
+                        onReload={() => loadOverview(true)}
+                        onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
                         notes={
                           <>
                             {item.clientFeedback && (

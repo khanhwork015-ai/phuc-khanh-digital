@@ -95,7 +95,7 @@ class UpdatePostTests(unittest.TestCase):
             self.assertEqual(self.post.read_bytes(), before)
 
     def test_requires_active_management_session_and_fanpage_assignment(self):
-        for role, assigned, allowed in [("CUSTOMER", True, False), ("DIRECTOR", False, False),
+        for role, assigned, allowed in [("CUSTOMER", True, True), ("CUSTOMER", False, False), ("DIRECTOR", False, False),
                                        ("MODERATOR", False, False), ("DIRECTOR", True, True), ("MODERATOR", True, True)]:
             with closing(sqlite3.connect(self.db)) as db, db:
                 db.execute("UPDATE users SET role=?", (role,))
@@ -111,6 +111,35 @@ class UpdatePostTests(unittest.TestCase):
                     with self.assertRaises(PermissionError):
                         self.update()
                     self.assertEqual(self.post.read_bytes(), before)
+
+    def customer_session(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE users SET role='CUSTOMER'")
+            db.execute("INSERT INTO user_fanpage_access VALUES('u','c')")
+
+    def test_customer_save_preserves_internal_approver_and_requires_separate_approval(self):
+        self.customer_session()
+        self.assertTrue(self.update()["ok"])
+        meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
+        self.assertEqual(meta["admin_approved_by"], "old-admin")
+        self.assertEqual(meta["admin_approved_at"], "2026-12-01 10:00")
+        self.assertEqual(meta["content_edited_by"], "editor")
+        self.assertEqual(meta["status"], "Chờ khách duyệt")
+        self.assertEqual(engine.split_post_body(body)[0], "Nội dung mới\nDòng hai")
+        self.assertEqual(meta["approval_digest"], engine.approval_digest(meta, body))
+        self.assertFalse(meta.get("customer_approved_by"))
+        before = self.post.read_bytes()
+        self.assertTrue(self.update()["conflict"])
+        self.assertEqual(self.post.read_bytes(), before)
+
+    def test_customer_cannot_edit_internal_review_or_revision_in_progress(self):
+        self.customer_session()
+        for status in ["Chờ duyệt", "Sửa lại", "Nháp", "Đã duyệt", "Chờ đăng", "Đã đăng"]:
+            self.change_meta(status=status)
+            before = self.post.read_bytes()
+            with self.subTest(status=status), self.assertRaises(PermissionError):
+                self.update({**self.payload, "expected": {**self.payload["expected"], "status": status}})
+            self.assertEqual(self.post.read_bytes(), before)
 
     def test_missing_expired_session_and_invalid_path_do_not_write(self):
         before = self.post.read_bytes()
