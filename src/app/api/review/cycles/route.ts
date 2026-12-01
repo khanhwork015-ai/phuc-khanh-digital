@@ -5,13 +5,14 @@ import { requireContentManageApi, requireDashboardReadApi } from "@/lib/api-auth
 import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 import { getCycles, getCycleAvailablePosts, saveCycle, ensureRecurringCycle } from "@/lib/publishing-cycles";
 import { recordActivity } from "@/lib/activity-log";
-import { applyCycle, replaceCyclePost } from "@/lib/cycle-actions";
+import { applyCycle, replaceCyclePost, moveCyclePost } from "@/lib/cycle-actions";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save"), customerId: z.string().min(1), id: z.string().optional(), startsOn: date, endsOn: date, months: z.number().int().min(1).max(120).optional(), forever: z.boolean().optional(), targetCount: z.number().int().min(1).max(120), version: z.number().int().optional() }),
   z.object({ action: z.literal("apply"), customerId: z.string().min(1), id: z.string().min(1) }),
   z.object({ action: z.literal("replace"), customerId: z.string().min(1), id: z.string().min(1), slotId: z.string().min(1), contentItemId: z.string().min(1), version: z.number().int().min(1) }),
+  z.object({ action: z.literal("move"), customerId: z.string().min(1), id: z.string().min(1), contentItemId: z.string().min(1), scheduledAt: z.string().min(10).max(40), version: z.number().int().min(1) }),
 ]);
 export async function GET(req: Request) {
   const auth = await requireDashboardReadApi(); if (!auth.ok) return auth.response;
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, cycle, message: "Đã lưu kế hoạch và giữ chỗ cho toàn chu kỳ. Bấm Sắp đều trong chu kỳ để gắn bài." });
     }
     if (input.action === "replace") return NextResponse.json(await replaceCyclePost(db, input.customerId, input.id, input.slotId, input.contentItemId, input.version, auth.user));
+    if (input.action === "move") return NextResponse.json(await moveCyclePost(db, input.customerId, input.contentItemId, input.scheduledAt, auth.user, input.version, input.id));
     return NextResponse.json(await applyCycle(db, input.customerId, input.id, auth.user));
   } catch (error) { return NextResponse.json({ ok: false, message: error instanceof Error ? error.message : "Không xử lý được chu kỳ." }, { status: 409 }); }
 }

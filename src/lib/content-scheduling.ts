@@ -6,11 +6,12 @@ import { recordActivity } from "@/lib/activity-log";
 import { formatVietnamSchedule, parseVietnamSchedule } from "@/lib/auto-schedule";
 import { cycleDateError } from "@/lib/publishing-cycles";
 import { scheduleError } from "@/lib/publish-policy";
+import { moveCyclePost } from "@/lib/cycle-actions";
 
 type Row = { id: string; title: string; customerId: string; file: string; status: string; brandName: string; brandSlug: string | null };
 type Item = { id: string; scheduledAt: string };
 type Result = { ok: true; items: Item[]; message: string } | { ok: false; status: number; message: string };
-const eligible = ["pending_review", "pending_client", "approved"];
+const eligible = ["pending_review", "pending_client", "changes_requested", "approved"];
 
 /** The canonical engine owns file locking; SQLite-only mode owns one immediate transaction. */
 export async function scheduleContent(ids: string[], actor: SessionUser, manual?: string): Promise<Result> {
@@ -40,6 +41,9 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
     const rows = loadRows();
     if (manual && !Number.isFinite(parseVietnamSchedule(manual).getTime())) return { ok: false, status: 400, message: "Định dạng ngày giờ không hợp lệ." };
     const cycleError = cycleDateError(db, rows[0].customerId, rows[0].id, parseVietnamSchedule(manual).toISOString());
+    if (db.prepare("SELECT 1 FROM publishing_slots WHERE content_item_id=?").get(rows[0].id)) {
+      return await moveCyclePost(db, rows[0].customerId, rows[0].id, manual, actor);
+    }
     if (cycleError) return { ok: false, status: 409, message: cycleError };
     const engine = getApprovalServerPath();
     if (!engine && (process.env.JAVIS_APPROVAL_SERVER?.trim() || process.env.JAVIS_FANPAGES_DIR?.trim())) {

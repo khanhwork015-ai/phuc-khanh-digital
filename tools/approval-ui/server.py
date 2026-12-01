@@ -2422,6 +2422,7 @@ def main() -> int:
     parser.add_argument("--schedule-policy-version", type=int, choices=[2], default=2)
     parser.add_argument("--apply-cycle", default="")
     parser.add_argument("--swap-cycle-post", default="")
+    parser.add_argument("--move-cycle-post", default="")
     parser.add_argument("--set-schedules", action="store_true")
     parser.add_argument("--set-schedule", metavar="FILE")
     parser.add_argument("--scheduled-at", default="")
@@ -2509,6 +2510,15 @@ def main() -> int:
     if args.apply_cycle:
         from cycle_schedule import apply_cycle
         return emit(apply_cycle(_engine_context(), args.apply_cycle, args.actor_username))
+    if args.move_cycle_post:
+        try:
+            payload = json.loads(sys.stdin.read(10_001))
+            if not isinstance(payload, dict) or not isinstance(payload.get("scheduledAt"), str) or not 10 <= len(payload["scheduledAt"]) <= 40 or type(payload.get("version")) is not int:
+                raise ValueError("Thông tin đổi lịch không hợp lệ.")
+            from cycle_schedule import move_cycle_post
+            return emit(move_cycle_post(_engine_context(), args.move_cycle_post, payload["scheduledAt"], payload["version"], args.actor_username))
+        except (ValueError, json.JSONDecodeError) as exc:
+            return emit({"ok": False, "error": str(exc)})
     if args.swap_cycle_post:
         try:
             payload = json.loads(sys.stdin.read(10_001))

@@ -6,6 +6,8 @@ Cho phép người duyệt đổi vị trí hai bài bằng cách chọn giờ c
 
 ## Hành vi
 
+- Cập nhật theo yêu cầu ngày 01/12/2026: có nút **Đổi lịch** ngay ở từng bài trong kế hoạch; chọn slot khác để chuyển/hoán đổi hoặc nhập ngày giờ thủ công. **Đổi bài** vẫn hiển thị khi hết bài dự bị, kèm trạng thái vô hiệu hóa và giải thích.
+
 - Nếu giờ được lưu trùng chính xác với slot khác trong cùng chu kỳ, hoán đổi hai bài và giữ nguyên giờ của từng slot.
 - Nếu slot đích đang trống, chuyển bài sang slot đó và để trống slot cũ.
 - Nếu giờ không trùng slot có sẵn, giữ cách lưu lịch thủ công hiện tại và các giới hạn chu kỳ/khoảng cách 4 giờ.

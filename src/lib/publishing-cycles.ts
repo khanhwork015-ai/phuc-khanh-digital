@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { monthlyCycleEnd } from "./cycle-dates.ts";
 import { buildCycleSlots } from "./cycle-planner.ts";
+import { scheduleError } from "./publish-policy.ts";
 
 export function migratePublishingCycles(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS publishing_cycles (
@@ -96,6 +97,64 @@ export function cycleDateError(db: DatabaseSync, customerId: string, postId: str
   if (day < own.cycle.startsOn || day > own.cycle.endsOn) return "Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.";
   if (cycles.flatMap((cycle) => cycle.slots).some((slot) => slot.id !== own.slot.id && Math.abs(Date.parse(slot.scheduledAt) - Date.parse(time)) < 4 * 3600000)) return "Lịch cách một chỗ đã giữ trong kế hoạch dưới 4 giờ.";
   return null;
+}
+
+/** Resolve exact reservations before applying the ordinary four-hour conflict rule. */
+export function planCyclePostMove(db: DatabaseSync, customerId: string, postId: string, time: string, version?: number) {
+  const cycles = getCycles(db, customerId);
+  const cycle = cycles.find((entry) => entry.slots.some((slot) => slot.contentItemId === postId));
+  if (!cycle) throw new Error("Không tìm thấy bài trong kế hoạch của Brand này. Tải lại kế hoạch.");
+  if (version !== undefined && cycle.version !== version) throw new Error("Kế hoạch vừa thay đổi. Tải lại trước khi đổi lịch.");
+  const source = cycle.slots.find((slot) => slot.contentItemId === postId)!;
+  const target = cycle.slots.find((slot) => Date.parse(slot.scheduledAt) === Date.parse(time));
+  const scheduledAt = target?.scheduledAt ?? time;
+  const error = scheduleError(scheduledAt);
+  if (error) throw new Error(error);
+  const day = new Date(Date.parse(scheduledAt) + 7 * 3600000).toISOString().slice(0, 10);
+  if (day < cycle.startsOn || day > cycle.endsOn) throw new Error("Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.");
+  const ids = [postId, ...(target?.contentItemId && target.id !== source.id ? [target.contentItemId] : [])];
+  for (const id of ids) {
+    const post = db.prepare("SELECT status,published_at AS publishedAt FROM content_items WHERE id=? AND customer_id=?").get(id, customerId) as { status: string; publishedAt: string | null } | undefined;
+    if (!post || post.publishedAt || !["pending_review","pending_client","changes_requested","approved"].includes(post.status))
+      throw new Error("Chỉ đổi lịch bài chưa đăng và chưa có job chờ đăng. Tải lại kế hoạch.");
+  }
+  const items = [{ id: postId, scheduledAt }, ...(ids.length === 2 ? [{ id: ids[1], scheduledAt: source.scheduledAt }] : [])];
+  const reserved = cycles.flatMap((entry) => entry.slots).filter((slot) => slot.id !== source.id && slot.id !== target?.id).map((slot) => slot.scheduledAt);
+  const posts = db.prepare(`SELECT id,status,CASE WHEN status='published' THEN published_at ELSE scheduled_at END AS time
+    FROM content_items WHERE customer_id=? AND status IN ('pending_review','pending_client','changes_requested','approved','scheduled','published')`).all(customerId) as Array<{ id: string; status: string; time: string | null }>;
+  for (const post of posts) {
+    if (ids.includes(post.id)) continue;
+    if (!post.time && !["scheduled","published"].includes(post.status)) continue;
+    if (!post.time || !Number.isFinite(Date.parse(post.time))) throw new Error("Có bài có lịch không hợp lệ. Cần đối soát trước khi đổi lịch.");
+    reserved.push(post.time);
+  }
+  for (const item of items) {
+    const conflict = scheduleError(item.scheduledAt, reserved);
+    if (conflict) throw new Error(conflict);
+    reserved.push(item.scheduledAt);
+  }
+  return { cycleId: cycle.id, version: cycle.version, source, target, items, unchanged: target?.id === source.id };
+}
+
+/** A single transaction keeps both sides of a move/swap and the cycle version together. */
+export function moveCyclePostSqlite(db: DatabaseSync, customerId: string, postId: string, time: string, version?: number) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const move = planCyclePostMove(db, customerId, postId, time, version);
+    if (!move.unchanged) {
+      const now = new Date().toISOString();
+      if (move.target) {
+        db.prepare("UPDATE publishing_slots SET content_item_id=NULL WHERE id IN (?,?)").run(move.source.id, move.target.id);
+        db.prepare("UPDATE publishing_slots SET content_item_id=? WHERE id=?").run(postId, move.target.id);
+        db.prepare("UPDATE publishing_slots SET content_item_id=? WHERE id=?").run(move.target.contentItemId, move.source.id);
+      } else db.prepare("UPDATE publishing_slots SET scheduled_at=? WHERE id=?").run(time, move.source.id);
+      for (const item of move.items) db.prepare("UPDATE content_items SET scheduled_at=?,updated_at=? WHERE id=? AND customer_id=?").run(item.scheduledAt, now, item.id, customerId);
+      const result = db.prepare("UPDATE publishing_cycles SET version=version+1,updated_at=? WHERE id=? AND version=?").run(now, move.cycleId, move.version);
+      if (result.changes !== 1) throw new Error("Kế hoạch vừa thay đổi. Tải lại trước khi đổi lịch.");
+    }
+    db.exec("COMMIT");
+    return move;
+  } catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
 /** Materialize just the current month of a perpetual plan; never create publish jobs. */

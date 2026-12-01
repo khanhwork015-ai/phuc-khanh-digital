@@ -10,7 +10,19 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-01-cycle-slot-move-design.md`
 
+## Delivered scope and verification — 2026-12-01
+
+- [x] Add visible “Đổi lịch” controls and keep “Đổi bài” discoverable with an explanation when no reserve posts exist.
+- [x] Support occupied-slot swaps, empty-slot moves and arbitrary in-cycle schedule changes through both the cycle panel and the existing manual save.
+- [x] Preserve review state/evidence; enforce Brand/session access, cycle versions, protected publish states and four-hour spacing; roll back source files and SQLite on failure.
+- [x] Verify 78 Node tests, 66 Python tests, lint, typecheck, an isolated production build and desktop/mobile browser flows against a temporary database. Verify Vietnamese schedule interpretation with the browser set to a US timezone.
+- [ ] Slot removal is outside this correction and remains a follow-up. The original tasks below also describe that deferred operation; they are not all marked complete.
+
 ## Global Constraints
+
+- Current implementation scope (01/12/2026): visible per-post schedule controls and working exact-slot/manual schedule changes; slot removal remains a separate follow-up.
+- Reuse `publishing-cycles.ts` for tested SQLite planning/mutations, route both manual saves and the cycle-panel move action through `cycle-actions.ts`, and mirror the operation under the Python publishing lock.
+- Verify occupied/empty/manual moves, preserved statuses/approvals, stale versions, Brand/session access, live-job rejection, and rollback; then run Node/Python suites, lint, typecheck, build and desktop/mobile UI checks.
 
 - Keep content and approval status unchanged when moving or removing a post.
 - Never move a published post or alter a post with an active/queued publish job.

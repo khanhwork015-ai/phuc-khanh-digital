@@ -1,9 +1,36 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionUser } from "@/lib/auth";
-import { applyBridgeCycle, getApprovalServerPath, swapBridgeCyclePost } from "@/lib/approval-bridge";
-import { getCycles, getCycleAvailablePosts } from "@/lib/publishing-cycles";
+import { applyBridgeCycle, getApprovalServerPath, swapBridgeCyclePost, moveBridgeCyclePost } from "@/lib/approval-bridge";
+import { getCycles, getCycleAvailablePosts, planCyclePostMove, moveCyclePostSqlite } from "@/lib/publishing-cycles";
+import { canEditCustomer } from "@/lib/fanpage-access";
+import { formatVietnamSchedule, parseVietnamSchedule } from "@/lib/auto-schedule";
 import { recordActivity } from "@/lib/activity-log";
 import { scheduleError } from "@/lib/publish-policy";
+
+export async function moveCyclePost(db: DatabaseSync, customerId: string, contentItemId: string, time: string, actor: SessionUser, version?: number, cycleId?: string) {
+  if (!canEditCustomer(actor, customerId)) throw new Error("Không tìm thấy Brand được cấp quyền chỉnh sửa.");
+  const date = parseVietnamSchedule(time);
+  if (!Number.isFinite(date.getTime())) throw new Error("Định dạng ngày giờ không hợp lệ.");
+  const scheduledAt = date.toISOString();
+  let move = planCyclePostMove(db, customerId, contentItemId, scheduledAt, version);
+  if (cycleId && move.cycleId !== cycleId) throw new Error("Bài không thuộc kế hoạch này. Tải lại trước khi đổi lịch.");
+  const engine = getApprovalServerPath();
+  if (!engine && (process.env.JAVIS_APPROVAL_SERVER?.trim() || process.env.JAVIS_FANPAGES_DIR?.trim())) throw new Error("Không tìm thấy runtime Javis đã cấu hình. Không lưu lịch vào bản sao.");
+  if (engine) {
+    const result = await moveBridgeCyclePost({ contentItemId, scheduledAt, version: move.version, actor: actor.username });
+    if (!result.ok || !result.mirrorUpdated) throw new Error(result.error || "Chưa xác nhận được lịch mới. Tải lại kế hoạch trước khi thử lại.");
+  } else move = moveCyclePostSqlite(db, customerId, contentItemId, scheduledAt, move.version);
+  if (!move.unchanged) {
+    const brand = db.prepare("SELECT business_name AS name,javis_client_slug AS slug FROM customers WHERE id=?").get(customerId) as { name: string; slug: string | null };
+    for (const item of move.items) {
+      const post = db.prepare("SELECT title,javis_item_id AS file FROM content_items WHERE id=? AND customer_id=?").get(item.id, customerId) as { title: string; file: string };
+      recordActivity(db, { actorName: actor.username, actorRole: actor.role, action: "schedule", brandName: brand.name, brandSlug: brand.slug ?? "", postTitle: post.title, postFile: post.file,
+        detail: `${move.items.length === 2 ? "Hoán đổi lịch trong chu kỳ" : "Đổi lịch trong chu kỳ"}: ${formatVietnamSchedule(new Date(item.scheduledAt))}` });
+    }
+  }
+  return { ok: true as const, items: move.items, cycle: getCycles(db, customerId).find((cycle) => cycle.id === move.cycleId)!, availablePosts: getCycleAvailablePosts(db, customerId),
+    message: move.unchanged ? "Lịch đã đúng với chỗ hiện tại." : move.items.length === 2 ? "Đã hoán đổi lịch của hai bài trong kế hoạch. Giữ nguyên trạng thái duyệt." : `Đã đổi lịch sang ${formatVietnamSchedule(date)} (giờ Việt Nam).` };
+}
 
 export async function applyCycle(db: DatabaseSync, customerId: string, cycleId: string, actor: SessionUser) {
   const cycle = getCycles(db, customerId).find((item) => item.id === cycleId);

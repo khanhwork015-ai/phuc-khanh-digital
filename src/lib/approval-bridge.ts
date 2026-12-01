@@ -306,6 +306,14 @@ export async function swapBridgeCyclePost(input: { cycleId: string; slotId: stri
   finally { invalidateBridgeCache(); }
 }
 
+export async function moveBridgeCyclePost(input: { contentItemId: string; scheduledAt: string; version: number; actor: string }) {
+  try {
+    return await runEngine(["--move-cycle-post", input.contentItemId, "--actor-username", input.actor], 60_000, undefined, true,
+      JSON.stringify({ scheduledAt: input.scheduledAt, version: input.version })) as BridgeDecisionResult;
+  } catch (error) { return scheduleEngineError(error); }
+  finally { invalidateBridgeCache(); }
+}
+
 export type ContentGenerationJob = { ok: boolean; id?: string; error?: string };
 export async function queueBridgeContent(input: { requestId: string; customerId: string; brandSlug: string; brandName: string; count: number; note: string }) {
   const binding = getApprovalEngineBinding();

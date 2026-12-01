@@ -85,3 +85,95 @@ class CycleEngineTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s0'").fetchone()[0],'p6')
             self.assertIsNone(db.execute("SELECT scheduled_at FROM content_items WHERE id='p1'").fetchone()[0])
             self.assertIsNotNone(db.execute("SELECT scheduled_at FROM content_items WHERE id='p6'").fetchone()[0])
+
+    def move(self, time, version=1, expect_ok=True, env=None):
+        result=subprocess.run([sys.executable,str(self.bundled),'--move-cycle-post','p1','--actor-username','admin'],
+            input=json.dumps({'scheduledAt':time,'version':version}),capture_output=True,text=True,encoding='utf-8',env=env or self.env,timeout=15,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.assertEqual(result.returncode,0 if expect_ok else 1,result.stdout+result.stderr)
+        return json.loads(result.stdout)
+
+    def slot_time(self, slot):
+        with closing(sqlite3.connect(self.db_path)) as db:
+            return db.execute('SELECT scheduled_at FROM publishing_slots WHERE id=?',(slot,)).fetchone()[0]
+
+    def test_move_swaps_occupied_slots_and_preserves_approval_metadata(self):
+        self.apply()
+        with closing(sqlite3.connect(self.db_path)) as db,db:
+            db.execute("UPDATE content_items SET status='changes_requested' WHERE id='p1'")
+            db.execute("UPDATE content_items SET status='pending_client' WHERE id='p2'")
+        self.post.write_text('---\nstatus: "Sửa lại"\nadmin_approved_by: "reviewer"\ncustomer_approved_by: "client"\napproval_digest: "unchanged"\n---\nCaption\n',encoding='utf-8')
+        second=self.post.with_name('post-2.md')
+        second.write_text('---\nstatus: "Chờ khách duyệt"\nadmin_approved_by: "reviewer"\n---\nCaption two\n',encoding='utf-8')
+        first_time=self.slot_time('s0');second_time=self.slot_time('s1')
+        data=self.move(second_time);self.assertTrue(data['mirrorUpdated'])
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s0'").fetchone()[0],'p2')
+            self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s1'").fetchone()[0],'p1')
+            self.assertEqual(db.execute("SELECT status,scheduled_at FROM content_items WHERE id='p1'").fetchone(),('changes_requested',second_time))
+            self.assertEqual(db.execute("SELECT status,scheduled_at FROM content_items WHERE id='p2'").fetchone(),('pending_client',first_time))
+        self.assertIn('approval_digest: "unchanged"',self.post.read_text(encoding='utf-8'))
+        self.assertIn('Caption two',second.read_text(encoding='utf-8'))
+
+    def test_move_to_empty_slot_and_manual_time(self):
+        self.apply();time=self.slot_time('s8')
+        self.move(time)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertIsNone(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s0'").fetchone()[0])
+            self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s8'").fetchone()[0],'p1')
+        manual=(datetime.fromisoformat(time)+timedelta(hours=6)).isoformat()
+        self.move(manual,version=2)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT scheduled_at FROM publishing_slots WHERE id='s8'").fetchone()[0],manual)
+
+    def test_move_same_slot_is_idempotent_and_stale_version_is_rejected(self):
+        self.apply();time=self.slot_time('s0');self.move(time)
+        self.move(self.slot_time('s1'),version=0,expect_ok=False)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT version FROM publishing_cycles").fetchone()[0],1)
+
+    def test_move_rejects_missing_session_and_other_brand_moderator(self):
+        self.apply();time=self.slot_time('s1')
+        self.assertFalse(self.move(time,env={**self.env,'PK_WEB_SESSION_TOKEN':''},expect_ok=False)['ok'])
+        with closing(sqlite3.connect(self.db_path)) as db,db:db.execute("UPDATE users SET role='MODERATOR'")
+        self.assertFalse(self.move(time,expect_ok=False)['ok'])
+
+    def test_move_rejects_live_jobs_on_either_post_without_writing(self):
+        self.apply();time=self.slot_time('s1')
+        for path in (self.post,self.post.with_name('post-2.md')):
+            original=path.read_bytes()
+            path.write_text('---\nstatus: "Chờ duyệt"\npublish_job_id: "active-job"\n---\nCaption\n',encoding='utf-8')
+            before=self.post.read_bytes()
+            self.assertFalse(self.move(time,expect_ok=False)['ok'])
+            self.assertEqual(before,self.post.read_bytes())
+            path.write_bytes(original)
+
+    def test_move_allows_assigned_internal_roles_but_rejects_customer(self):
+        self.apply();time=self.slot_time('s0')
+        with closing(sqlite3.connect(self.db_path)) as db,db:
+            db.execute("INSERT INTO user_fanpage_access VALUES ('u','c')")
+        for role in ('DIRECTOR','MODERATOR','CUSTOMER'):
+            with closing(sqlite3.connect(self.db_path)) as db,db:db.execute('UPDATE users SET role=?',(role,))
+            self.move(time,expect_ok=role!='CUSTOMER')
+
+    def test_move_rejects_protected_statuses_and_invalid_times(self):
+        self.apply();time=self.slot_time('s1')
+        for post_id in ('p1','p2'):
+            for status in ('scheduled','published'):
+                with closing(sqlite3.connect(self.db_path)) as db,db:db.execute('UPDATE content_items SET status=? WHERE id=?',(status,post_id))
+                self.assertFalse(self.move(time,expect_ok=False)['ok'])
+            with closing(sqlite3.connect(self.db_path)) as db,db:db.execute("UPDATE content_items SET status='pending_review' WHERE id=?",(post_id,))
+        for invalid in ('invalid-time','2000-01-01T12:00:00+07:00',(datetime.fromisoformat(time)+timedelta(hours=1)).isoformat(),(datetime.fromisoformat(time)+timedelta(days=50)).isoformat()):
+            self.assertFalse(self.move(invalid,expect_ok=False)['ok'])
+
+    def test_move_file_failure_rolls_back_both_sources_and_sqlite(self):
+        self.apply();before=self.post.read_bytes();second=self.post.with_name('post-2.md');other=second.read_bytes()
+        script="import importlib.util,sys,json;sys.path.insert(0,str(__import__('pathlib').Path(sys.argv[1]).parent));s=importlib.util.spec_from_file_location('e',sys.argv[1]);e=importlib.util.module_from_spec(s);s.loader.exec_module(e);original=e.write_post;count=[0]\ndef fail(*args):\n count[0]+=1\n if count[0]==2:raise OSError('second write failed')\n return original(*args)\ne.write_post=fail\nfrom cycle_schedule import move_cycle_post;print(json.dumps(move_cycle_post(e,'p1',sys.argv[2],1,'admin')))"
+        result=subprocess.run([sys.executable,'-c',script,str(self.bundled),self.slot_time('s1')],capture_output=True,text=True,encoding='utf-8',env=self.env,timeout=15,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(json.loads(result.stdout)['ok'])
+        self.assertEqual(before,self.post.read_bytes());self.assertEqual(other,second.read_bytes())
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT content_item_id FROM publishing_slots WHERE id='s0'").fetchone()[0],'p1')
+            self.assertEqual(db.execute("SELECT version FROM publishing_cycles").fetchone()[0],1)

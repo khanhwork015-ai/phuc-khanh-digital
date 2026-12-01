@@ -378,3 +378,37 @@ test("Chu kỳ theo Brand giữ 10 chỗ khi chỉ có 5 bài, gắn thêm ổn 
     assert.equal((await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id})).status,403);
   } finally {db.close();}
 });
+
+test("Lưu lịch thủ công và nút đổi lịch cùng hoán đổi/chuyển slot, kiểm tra Brand, vai trò và version", async () => {
+  const { db, call, state } = fixture();
+  try {
+    const saved = await (await call("review/cycles", "POST", { action:"save", customerId:pageA, startsOn:"2099-01-01", endsOn:"2099-01-31", targetCount:3 })).json();
+    const cycle = saved.cycle;
+    db.prepare("INSERT INTO content_items(id,customer_id,javis_item_id,title,status) VALUES ('second',?,'page-a/bai-nhap/second.md','Second','pending_client')").run(pageA);
+    for (const [index,id] of [[0,"page-a"],[1,"second"]] as const) {
+      db.prepare("UPDATE publishing_slots SET content_item_id=? WHERE id=?").run(id,cycle.slots[index].id);
+      db.prepare("UPDATE content_items SET scheduled_at=? WHERE id=?").run(cycle.slots[index].scheduledAt,id);
+    }
+    const response = await call("admin/content/[id]/schedule", "POST", { scheduledAt:cycle.slots[1].scheduledAt }, "page-a");
+    const swap = await response.json();
+    assert.equal(response.status,200,JSON.stringify(swap));
+    assert.equal(swap.items.length,2);
+    assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id=?").get(cycle.slots[0].id)!.content_item_id,"second");
+    assert.equal(db.prepare("SELECT status FROM content_items WHERE id='second'").get()!.status,"pending_client");
+    const body = { action:"move", customerId:pageA, id:cycle.id, contentItemId:"page-a", scheduledAt:cycle.slots[2].scheduledAt, version:2 };
+    state.actorId="missing"; assert.equal((await call("review/cycles","POST",body)).status,401);
+    state.actorId="client"; assert.equal((await call("review/cycles","POST",body)).status,403);
+    state.actorId="mod";
+    assert.equal((await call("review/cycles","POST",{ ...body,customerId:pageB })).status,404);
+    assert.equal((await call("review/cycles","POST",{ ...body,contentItemId:"page-b" })).status,409);
+    assert.equal((await call("review/cycles","POST",{ ...body,id:"wrong-cycle" })).status,409);
+    assert.equal((await call("review/cycles","POST",{ ...body,version:1 })).status,409);
+    assert.equal((await call("review/cycles","POST",{ ...body,scheduledAt:"invalid-time" })).status,409);
+    const moved = await call("review/cycles","POST",body);
+    assert.equal(moved.status,200);
+    const result=await moved.json();
+    assert.equal(result.cycle.version,3);
+    assert.equal(result.cycle.slots.find((slot:{id:string})=>slot.id===cycle.slots[1].id).contentItemId,null);
+    assert.equal(result.cycle.slots.find((slot:{id:string})=>slot.id===cycle.slots[2].id).contentItemId,"page-a");
+  } finally { db.close(); }
+});

@@ -96,6 +96,7 @@ export function ContentQueueClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
+  const [cycleRevision, setCycleRevision] = useState(0);
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -144,7 +145,13 @@ export function ContentQueueClient({
     void loadContent();
   }, [loadContent]);
 
-  const refreshContent = useCallback(() => loadContent(true), [loadContent]);
+  const refreshContent = useCallback(async (changedIds?: string[]) => {
+    if (changedIds) {
+      const ids = new Set(changedIds);
+      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))));
+    }
+    await loadContent(true);
+  }, [loadContent]);
 
   const scopedItems = useMemo(
     () => items.filter((item) => mode === "all" || (isDemo ? item.fanpageConnected === false : item.fanpageConnected !== false)),
@@ -259,14 +266,16 @@ export function ContentQueueClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; items?: Array<{ id: string }> };
       if (!res.ok || !data.ok) {
         setNotice(data.message ?? "Không thể cập nhật lịch đăng.");
         return;
       }
       setNotice(data.message ?? "Đã cập nhật lịch đăng.");
-      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== item.id)));
+      const changedIds = new Set(data.items?.map((entry) => entry.id) ?? [item.id]);
+      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !changedIds.has(id))));
       await loadContent(true);
+      setCycleRevision((value) => value + 1);
     } catch {
       setNotice("Chưa xác nhận được lịch mới. Tải lại danh sách trước khi thử lại.");
     } finally {
@@ -306,6 +315,7 @@ export function ContentQueueClient({
 
       {canEdit && !isDemo && activeBrand?.editable && <CyclePlanPanel
         key={brandFilter}
+        revision={cycleRevision}
         customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
         brandName={activeBrand?.name}
         onJumpToPost={jumpToReview}
@@ -544,7 +554,7 @@ export function ContentQueueClient({
                   : "Admin duyệt bài này. Nếu fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn lịch đăng ngay."
               }
               scheduleControl={
-                item.fanpageConnected !== false && canEdit && item.editable && ["pending_review", "pending_client", "approved"].includes(item.status) ? (
+                item.fanpageConnected !== false && canEdit && item.editable && ["pending_review", "pending_client", "changes_requested", "approved"].includes(item.status) ? (
                   <div className="rounded-xl border border-line bg-canvas/80 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
@@ -561,8 +571,7 @@ export function ContentQueueClient({
                             ? (() => {
                                 const d = new Date(item.scheduledAt);
                                 if (Number.isNaN(d.getTime())) return "";
-                                const pad = (n: number) => String(n).padStart(2, "0");
-                                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                                return new Date(d.getTime() + 7 * 3600000).toISOString().slice(0, 16);
                               })()
                             : "")
                         }
