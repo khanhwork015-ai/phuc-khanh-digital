@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canManageAccounts,
+  canManageBrandAssets,
   canManageContent,
   canManageCustomers,
   canManageLeads,
@@ -15,8 +16,11 @@ test("Ma trận phân quyền 4 vai trò hoạt động chính xác", () => {
   assert.equal(isDashboardRole("CUSTOMER"), false);
 
   assert.equal(canManageContent("ADMIN"), true);
-  assert.equal(canManageContent("DIRECTOR"), false);
+  assert.equal(canManageContent("DIRECTOR"), true);
   assert.equal(canManageContent("MODERATOR"), true);
+  assert.equal(canManageBrandAssets("DIRECTOR"), true);
+  assert.equal(canManageBrandAssets("MODERATOR"), true);
+  assert.equal(canManageBrandAssets("CUSTOMER"), false);
 
   assert.equal(canManageLeads("ADMIN"), true);
   assert.equal(canManageLeads("DIRECTOR"), false);

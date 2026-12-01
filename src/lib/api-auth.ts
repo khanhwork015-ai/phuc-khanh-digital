@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { UserRole } from "@/db/types";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
-import { canManageContent, canManageCustomers, isDashboardRole } from "@/lib/permissions";
+import { canManageBrandAssets, canManageContent, canManageCustomers, isDashboardRole } from "@/lib/permissions";
 
 export async function requireSessionApi(): Promise<
   { ok: true; user: SessionUser } | { ok: false; response: NextResponse }
@@ -37,6 +37,10 @@ export function requireDashboardReadApi() {
 
 export function requireCustomerManageApi() {
   return requireRoleApi(canManageCustomers);
+}
+
+export function requireBrandManageApi() {
+  return requireRoleApi(canManageBrandAssets);
 }
 
 export function requireAdminApi() {

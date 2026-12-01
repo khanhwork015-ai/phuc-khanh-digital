@@ -66,7 +66,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const nextActive = typeof parsed.data.isActive === "boolean" ? (parsed.data.isActive ? 1 : 0) : current.is_active;
   const nextRole = parsed.data.role ?? current.role;
   const oldCustomerIds = getUserCustomerIds(db, id);
-  const nextCustomerIds = ["CUSTOMER", "MODERATOR"].includes(nextRole)
+  const nextCustomerIds = ["CUSTOMER", "MODERATOR", "DIRECTOR"].includes(nextRole)
     ? [...new Set(parsed.data.customerIds ?? oldCustomerIds)] : [];
   const permissionError = accountChangeError(db, auth.user.id, id, nextRole, nextActive === 1);
   if (permissionError) return NextResponse.json({ ok: false, message: permissionError }, { status: 400 });

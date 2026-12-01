@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireContentManageApi } from "@/lib/api-auth";
-import { canAccessCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
+import { canEditCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
 import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { cycleDateError } from "@/lib/publishing-cycles";
@@ -70,7 +70,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         requireCustomerApproval: number;
       }
     | undefined;
-  if (!existing || !canAccessCustomer(auth.user, existing.customerId)) {
+  if (!existing || !canEditCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
   }
 

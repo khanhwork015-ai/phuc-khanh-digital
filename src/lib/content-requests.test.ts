@@ -41,7 +41,7 @@ test("Yêu cầu giữ người gửi từ phiên, lưu outbox cùng lúc và ch
   } finally { db.close(); }
 });
 
-test("Khách chỉ xem yêu cầu của mình; Mod chỉ xem Brand được gán; Director không được sửa", () => {
+test("Khách chỉ xem yêu cầu của mình; nội bộ xem toàn bộ và chỉ sửa Brand được gán", () => {
   const { db, actor, input } = requestFixture();
   try {
     const a = createContentRequest(db, actor("client"), input).request;
@@ -51,7 +51,8 @@ test("Khách chỉ xem yêu cầu của mình; Mod chỉ xem Brand được gán
     assert.equal(getContentRequest(db, actor("mod"), b.id), null);
     assert.equal(listContentRequests(db, actor("mod")).total, 1);
     assert.equal(listContentRequests(db, actor("director")).total, 2);
-    assert.throws(() => updateContentRequest(db, actor("director"), a.id, { version: 1, status: "received" }), /quyền/i);
+    const directorUpdate = updateContentRequest(db, actor("director"), a.id, { version: 1, status: "received" });
+    assert.equal(directorUpdate.status, "received");
     assert.throws(() => createContentRequest(db, actor("client"), { ...input, customerId: "unknown", submissionKey: crypto.randomUUID() }), /Brand|quyền/i);
     replaceUserCustomers(db, "client", ["brand-a"]);
     assert.equal(getContentRequest(db, { ...actor("client"), customerIds: ["brand-a"] }, b.id), null);

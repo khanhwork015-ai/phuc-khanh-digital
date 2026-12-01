@@ -31,6 +31,7 @@ type ContentRow = {
   scheduleError: string;
   editRequestedByRole: string;
   postId: string;
+  editable: boolean;
   actions: ReviewAction[];
 };
 
@@ -73,7 +74,7 @@ export function ContentQueueClient({
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
   const [items, setItems] = useState<ContentRow[]>([]);
-  const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string }>>([]);
+  const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string; editable?: boolean }>>([]);
   useEffect(() => {
     if (mode !== "all") return;
     const controller = new AbortController();
@@ -151,13 +152,14 @@ export function ContentQueueClient({
   );
 
   const brands = useMemo(() => {
-    const map = new Map<string, { key: string; name: string; logoUrl: string | null; total: number; pending: number }>();
+    const map = new Map<string, { key: string; name: string; logoUrl: string | null; total: number; pending: number; editable: boolean }>();
     for (const item of scopedItems) {
       const key = item.customerSlug || item.customerName;
       const existing = map.get(key);
       if (existing) {
         existing.total += 1;
         if (item.status === "pending_review") existing.pending += 1;
+        existing.editable ||= item.editable;
       } else {
         map.set(key, {
           key,
@@ -165,12 +167,13 @@ export function ContentQueueClient({
           logoUrl: brandAvatar(item.customerName, item.logoUrl),
           total: 1,
           pending: item.status === "pending_review" ? 1 : 0,
+          editable: item.editable,
         });
       }
     }
     for (const brand of reviewBrands) {
       const key = brand.slug || brand.businessName;
-      if (!map.has(key)) map.set(key, { key, name: brand.businessName, logoUrl: brandAvatar(brand.businessName), total: 0, pending: 0 });
+      if (!map.has(key)) map.set(key, { key, name: brand.businessName, logoUrl: brandAvatar(brand.businessName), total: 0, pending: 0, editable: Boolean(brand.editable) });
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }, [scopedItems, reviewBrands]);
@@ -301,7 +304,7 @@ export function ContentQueueClient({
         </div>
       </div>
 
-      {canEdit && !isDemo && <CyclePlanPanel
+      {canEdit && !isDemo && activeBrand?.editable && <CyclePlanPanel
         key={brandFilter}
         customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
         brandName={activeBrand?.name}
@@ -528,10 +531,10 @@ export function ContentQueueClient({
               timeLabel={formatPostTime(item.scheduledAt)}
               caption={item.caption}
               mediaUrls={item.mediaUrls}
-              actions={canEdit ? item.actions : []}
+              actions={canEdit && item.editable ? item.actions : []}
               approveLabel="Gửi khách duyệt"
               approveDisabledReason={
-                item.fanpageConnected !== false && canEdit && item.actions.includes("approve") && scheduleError(item.scheduledAt)
+                item.fanpageConnected !== false && canEdit && item.editable && item.actions.includes("approve") && scheduleError(item.scheduledAt)
                   ? scheduleError(item.scheduledAt) ?? undefined
                   : undefined
               }
@@ -541,7 +544,7 @@ export function ContentQueueClient({
                   : "Admin duyệt bài này. Nếu fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn lịch đăng ngay."
               }
               scheduleControl={
-                item.fanpageConnected !== false && canEdit && ["pending_review", "pending_client", "approved"].includes(item.status) ? (
+                item.fanpageConnected !== false && canEdit && item.editable && ["pending_review", "pending_client", "approved"].includes(item.status) ? (
                   <div className="rounded-xl border border-line bg-canvas/80 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
@@ -583,7 +586,7 @@ export function ContentQueueClient({
                   </div>
                 ) : undefined
               }
-              readOnlyNote={canEdit ? undefined : "Chế độ chỉ xem (không có quyền thao tác duyệt bài)."}
+              readOnlyNote={canEdit && item.editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
               onAction={(action, feedback) => decide(item, action, feedback)}
               notes={
                 <>

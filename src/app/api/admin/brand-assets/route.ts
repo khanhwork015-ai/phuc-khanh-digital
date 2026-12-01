@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { brandAssetTypes } from "@/db/types";
-import { requireCustomerManageApi, requireDashboardReadApi } from "@/lib/api-auth";
+import { requireBrandManageApi, requireDashboardReadApi } from "@/lib/api-auth";
 import { extractHexColors, syncFromJavisLocalDir } from "@/lib/javis-fs";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 
 const pricingLineSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -72,7 +72,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireCustomerManageApi();
+  const auth = await requireBrandManageApi();
   if (!auth.ok) return auth.response;
 
   let body: unknown;
@@ -94,6 +94,9 @@ export async function POST(req: Request) {
   const customer = db.prepare("SELECT id FROM customers WHERE id = ? LIMIT 1").get(parsed.data.customerId);
   if (!customer) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy khách hàng." }, { status: 404 });
+  }
+  if (!canEditCustomer(auth.user, parsed.data.customerId)) {
+    return NextResponse.json({ ok: false, message: "Bạn chưa được cấp quyền chỉnh sửa Brand này." }, { status: 403 });
   }
 
   const id = crypto.randomUUID();

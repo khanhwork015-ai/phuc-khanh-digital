@@ -1,6 +1,6 @@
 import { getSqliteDb } from "@/db/sqlite";
 import type { SessionUser } from "@/lib/auth";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canEditCustomer } from "@/lib/fanpage-access";
 import { getApprovalServerPath, setBridgeSchedule } from "@/lib/approval-bridge";
 import { recordActivity } from "@/lib/activity-log";
 import { formatVietnamSchedule, parseVietnamSchedule } from "@/lib/auto-schedule";
@@ -21,7 +21,7 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
     return unique.map((id) => {
       const row = db.prepare(`SELECT ci.id, ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.status,
         c.business_name AS brandName, c.javis_client_slug AS brandSlug FROM content_items ci JOIN customers c ON c.id = ci.customer_id WHERE ci.id = ?`).get(id) as Row | undefined;
-      if (!row || !canAccessCustomer(actor, row.customerId)) throw Object.assign(new Error("Không tìm thấy bài viết được cấp quyền."), { status: 404 });
+      if (!row || !canEditCustomer(actor, row.customerId)) throw Object.assign(new Error("Không tìm thấy bài viết được cấp quyền."), { status: 404 });
       if (!eligible.includes(row.status)) throw Object.assign(new Error("Chỉ sắp lịch cho bài chờ duyệt hoặc đã duyệt nhưng chưa hẹn đăng. Tải lại danh sách."), { status: 409 });
       return row;
     });

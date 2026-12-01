@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { brandAssetTypes } from "@/db/types";
-import { requireCustomerManageApi } from "@/lib/api-auth";
+import { requireBrandManageApi } from "@/lib/api-auth";
+import { canEditCustomer } from "@/lib/fanpage-access";
 import { extractHexColors } from "@/lib/javis-fs";
 
 const pricingLineSchema = z.object({
@@ -26,7 +27,7 @@ const updateBrandAssetSchema = z.object({
 });
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireCustomerManageApi();
+  const auth = await requireBrandManageApi();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
@@ -47,13 +48,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const db = getSqliteDb();
   const current = db
-    .prepare("SELECT id, title, asset_type AS assetType, file_url AS fileUrl, metadata FROM brand_assets WHERE id = ?")
+    .prepare("SELECT id, customer_id AS customerId, title, asset_type AS assetType, file_url AS fileUrl, metadata FROM brand_assets WHERE id = ?")
     .get(id) as
-    | { id: string; title: string; assetType: string; fileUrl: string | null; metadata: string | null }
+    | { id: string; customerId: string; title: string; assetType: string; fileUrl: string | null; metadata: string | null }
     | undefined;
 
   if (!current) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy tài liệu nhận diện." }, { status: 404 });
+  }
+  if (!canEditCustomer(auth.user, current.customerId)) {
+    return NextResponse.json({ ok: false, message: "Bạn chưa được cấp quyền chỉnh sửa Brand này." }, { status: 403 });
   }
 
   let prevMeta: Record<string, unknown> = {};
@@ -109,11 +113,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireCustomerManageApi();
+  const auth = await requireBrandManageApi();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
   const db = getSqliteDb();
+  const current = db.prepare("SELECT customer_id AS customerId FROM brand_assets WHERE id = ?").get(id) as { customerId: string } | undefined;
+  if (!current) {
+    return NextResponse.json({ ok: false, message: "Không tìm thấy tài liệu nhận diện." }, { status: 404 });
+  }
+  if (!canEditCustomer(auth.user, current.customerId)) {
+    return NextResponse.json({ ok: false, message: "Bạn chưa được cấp quyền chỉnh sửa Brand này." }, { status: 403 });
+  }
   const res = db.prepare("DELETE FROM brand_assets WHERE id = ?").run(id);
   if (res.changes === 0) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy tài liệu nhận diện." }, { status: 404 });

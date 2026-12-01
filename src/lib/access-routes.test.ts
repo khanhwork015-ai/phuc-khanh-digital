@@ -55,7 +55,7 @@ function fixture() {
       },
       hashPassword: () => "test-hash", verifyPassword: () => true,
     },
-    "@/lib/javis-fs": { syncFromJavisLocalDir: async () => ({ enabled: true, contentSynced: 3 }), getJavisFanpagesDir: () => state.mediaRoot },
+    "@/lib/javis-fs": { syncFromJavisLocalDir: async () => ({ enabled: true, contentSynced: 3 }), getJavisFanpagesDir: () => state.mediaRoot, extractHexColors: () => [] },
     "@/lib/activity-engine": { engineAuditOffset: () => 0,
       recordContentActivity: async (targetDb: DatabaseSync, input: Parameters<typeof recordActivity>[1]) => recordActivity(targetDb, input),
       importActivitySources: async () => null },
@@ -95,7 +95,7 @@ function fixture() {
   return { db, state, call, load };
 }
 
-test("Brand Kit trong cổng duyệt chỉ trả Brand được gán cho khách và Mod", async () => {
+test("Brand Kit trong cổng duyệt chỉ giới hạn Brand cho khách, nội bộ xem toàn bộ", async () => {
   const { db, state, call } = fixture();
   try {
     state.actorId = "client";
@@ -103,8 +103,8 @@ test("Brand Kit trong cổng duyệt chỉ trả Brand được gán cho khách 
     assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 200);
     assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 404);
     state.actorId = "mod";
-    assert.equal((await (await call("review/brand-kit", "GET")).json()).customers.length, 1);
-    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 404);
+    assert.equal((await (await call("review/brand-kit", "GET")).json()).customers.length, 3);
+    assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageB}`)).status, 200);
     state.actorId = "admin";
     assert.equal((await call("review/brand-kit", "GET", undefined, undefined, `?customerId=${pageC}`)).status, 200);
   } finally { db.close(); }
@@ -224,12 +224,12 @@ test("Tạo tài khoản khách nhiều page, dữ liệu sai không tạo tài 
   } finally { db.close(); }
 });
 
-test("Mod chỉ thấy và duyệt page được gán, không thể huỷ/thu hồi hay đặt lịch page khác", async () => {
+test("Mod xem toàn bộ nhưng chỉ thao tác page được gán, không thể huỷ/thu hồi", async () => {
   const { db, state, call } = fixture();
   try {
     state.actorId = "mod";
     const list = await (await call("admin/content", "GET")).json();
-    assert.deepEqual(list.items.map((item: { id: string }) => item.id), ["page-a"]);
+    assert.deepEqual(list.items.map((item: { id: string }) => item.id), ["page-a", "page-b", "page-c"]);
     assert.equal(list.items[0].actions.includes("delete"), false);
     assert.equal((await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a")).status, 200);
     for (const action of ["approve", "request_edit"]) {
@@ -242,7 +242,7 @@ test("Mod chỉ thấy và duyệt page được gán, không thể huỷ/thu h�
     assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+24*3600000).toISOString() }, "page-a")).status, 200);
     assert.equal(state.decisions.length, 1);
     replaceUserCustomers(db, "mod", []);
-    assert.equal((await (await call("admin/content", "GET")).json()).items.length, 0);
+    assert.equal((await (await call("admin/content", "GET")).json()).items.length, 3);
     assert.equal((await call("admin/content/[id]/decision", "POST", { action: "approve" }, "page-a")).status, 404);
   } finally { db.close(); }
 });
@@ -288,7 +288,7 @@ test("Ảnh và tài liệu cũng bị giới hạn theo page, chặn đường 
     writeFileSync(path.join(temp, "secret.png"), "outside");
     state.actorId = "mod";
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-a/image.png")).status, 200);
-    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 404);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 200);
     state.actorId = "client";
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 200);
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-c/image.png")).status, 404);
@@ -298,6 +298,29 @@ test("Ảnh và tài liệu cũng bị giới hạn theo page, chặn đường 
     assert.equal(path.dirname(path.resolve(temp)), fixtureRoot);
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("Mod chỉ sửa được Brand Kit khi Admin gán quyền Brand", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.actorId = "mod";
+    const created = await call("admin/brand-assets", "POST", {
+      customerId: pageA,
+      title: "Hồ sơ page A",
+      assetType: "guideline",
+      content: "Tông thân thiện",
+    });
+    assert.equal(created.status, 201);
+    const assetId = (await created.json()).id as string;
+    assert.equal((await call("admin/brand-assets/[id]", "PATCH", { title: "Hồ sơ page A mới" }, assetId)).status, 200);
+    assert.equal((await call("admin/brand-assets", "POST", {
+      customerId: pageB,
+      title: "Hồ sơ page B",
+      assetType: "guideline",
+    })).status, 403);
+    replaceUserCustomers(db, "mod", []);
+    assert.equal((await call("admin/brand-assets/[id]", "PATCH", { title: "Không được sửa" }, assetId)).status, 403);
+  } finally { db.close(); }
 });
 
 test("Backend từ chối duyệt quá hạn và lịch dưới 4 giờ từ bài đã đăng", async () => {

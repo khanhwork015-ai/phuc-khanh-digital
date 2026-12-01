@@ -11,6 +11,7 @@ export type ContentRequest = {
   requesterUsername: string; content: string; requestedFor: string; references: string;
   status: ContentRequestStatus; version: number; createdAt: string; updatedAt: string;
   messages: ContentRequestMessage[];
+  editable?: boolean;
   internalNote?: string; assignedTo?: string | null; assigneeUsername?: string | null;
   notification?: { status: string; attempts: number; lastError: string; sentAt: string | null };
 };

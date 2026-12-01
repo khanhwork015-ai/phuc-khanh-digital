@@ -13,7 +13,7 @@ export function AccountPermissionsFields({ role, onRoleChange, customerIds, onCu
   onCustomersChange: (ids: string[]) => void;
   customers: FanpageOption[];
 }) {
-  const scoped = role === "CUSTOMER" || role === "MODERATOR";
+  const scoped = role === "CUSTOMER" || role === "MODERATOR" || role === "DIRECTOR";
   return (
     <div className="space-y-3">
       <div>
@@ -23,8 +23,8 @@ export function AccountPermissionsFields({ role, onRoleChange, customerIds, onCu
       </div>
       {scoped ? (
         <fieldset className="rounded-xl border border-line p-3">
-          <legend className="px-1 text-xs font-semibold text-fg">Fanpage được gán ({customerIds.length}){role === "CUSTOMER" ? " *" : ""}</legend>
-          <p className="mb-2 text-xs text-fg-3">{role === "CUSTOMER" ? "Chọn một hoặc nhiều Fanpage khách được xem và duyệt." : "Mod chỉ xem và duyệt bài của các Fanpage được chọn. Bỏ chọn hết để thu hồi quyền duyệt."}</p>
+          <legend className="px-1 text-xs font-semibold text-fg">{role === "CUSTOMER" ? "Fanpage được xem" : "Brand được cấp quyền thao tác"} ({customerIds.length}){role === "CUSTOMER" ? " *" : ""}</legend>
+          <p className="mb-2 text-xs text-fg-3">{role === "CUSTOMER" ? "Chọn một hoặc nhiều Fanpage khách được xem và duyệt." : "Tài khoản vẫn xem được toàn bộ Brand; chỉ được thao tác trên các Brand được chọn. Bỏ chọn hết để chỉ xem."}</p>
           <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain">
             {customers.length === 0 && <p className="py-2 text-xs text-fg-3">Chưa có Fanpage. Hãy thêm khách hàng trước.</p>}
             {customers.map((page) => (
@@ -37,7 +37,7 @@ export function AccountPermissionsFields({ role, onRoleChange, customerIds, onCu
             ))}
           </div>
         </fieldset>
-      ) : <p className="text-xs text-fg-3">{role === "ADMIN" ? "Admin có toàn quyền trên tất cả Fanpage và có thể cấp quyền tài khoản." : "Ban lãnh đạo được xem toàn bộ, không có quyền duyệt hoặc quản lý tài khoản."}</p>}
+      ) : <p className="text-xs text-fg-3">Admin có toàn quyền trên tất cả Fanpage và có thể cấp quyền tài khoản.</p>}
     </div>
   );
 }

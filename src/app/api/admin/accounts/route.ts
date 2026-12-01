@@ -72,7 +72,7 @@ export async function POST(req: Request) {
   }
 
   const db = getSqliteDb();
-  const customerIds = ["CUSTOMER", "MODERATOR"].includes(parsed.data.role)
+  const customerIds = ["CUSTOMER", "MODERATOR", "DIRECTOR"].includes(parsed.data.role)
     ? [...new Set(parsed.data.customerIds ?? (parsed.data.customerId ? [parsed.data.customerId] : []))] : [];
   const linkedCustomerId = parsed.data.role === "CUSTOMER" ? customerIds[0] ?? null : null;
   if (!assignedCustomersExist(db, customerIds)) {

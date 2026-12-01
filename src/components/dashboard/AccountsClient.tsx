@@ -116,12 +116,12 @@ export function AccountsClient({
       return;
     }
 
-    const targetDesc = customers.filter((c) => customerIds.includes(c.id)).map((c) => c.businessName).join(", ") || "Chưa được gán Fanpage";
+    const targetDesc = customers.filter((c) => customerIds.includes(c.id)).map((c) => c.businessName).join(", ") || "Chưa được gán Brand thao tác";
 
     setConfirmState({
       open: true,
       title: `Cấp tài khoản "${username.trim()}"`,
-      description: `Vai trò: ${roleLabels[role]}. ${role === "CUSTOMER" || role === "MODERATOR" ? `Fanpage: ${targetDesc}.` : role === "ADMIN" ? "Tài khoản này có toàn quyền, bao gồm cấp quyền cho người khác." : "Được xem toàn bộ dữ liệu."}`,
+      description: `Vai trò: ${roleLabels[role]}. ${role === "CUSTOMER" ? `Fanpage được xem: ${targetDesc}.` : role === "MODERATOR" || role === "DIRECTOR" ? `Brand được thao tác: ${targetDesc}.` : "Tài khoản này có toàn quyền, bao gồm cấp quyền cho người khác."}`,
       confirmLabel: "Cấp tài khoản",
       variant: role === "ADMIN" ? "danger" : "default",
       errorMessage: null,
@@ -133,7 +133,7 @@ export function AccountsClient({
             username: username.trim(),
             password,
             role,
-            customerIds: role === "CUSTOMER" || role === "MODERATOR" ? customerIds : [],
+            customerIds: role === "CUSTOMER" || role === "MODERATOR" || role === "DIRECTOR" ? customerIds : [],
           }),
         });
         const data = (await res.json()) as { ok?: boolean; message?: string };
@@ -160,12 +160,12 @@ export function AccountsClient({
       return;
     }
     const target = permissionsTarget;
-    const nextIds = permissionRole === "CUSTOMER" || permissionRole === "MODERATOR" ? permissionCustomerIds : [];
+    const nextIds = permissionRole === "CUSTOMER" || permissionRole === "MODERATOR" || permissionRole === "DIRECTOR" ? permissionCustomerIds : [];
     const names = customers.filter((c) => nextIds.includes(c.id)).map((c) => c.businessName).join(", ");
     setConfirmState({
       open: true,
       title: `Phân quyền cho "${target.username}"`,
-      description: `${roleLabels[target.role]} → ${roleLabels[permissionRole]}. ${permissionRole === "ADMIN" ? "Tài khoản sẽ có toàn quyền, bao gồm cấp quyền cho người khác." : nextIds.length ? `Fanpage: ${names}.` : permissionRole === "MODERATOR" ? "Chưa được gán Fanpage, chưa có quyền duyệt bài." : "Được xem toàn bộ dữ liệu."} Người dùng cần đăng nhập lại sau thay đổi.`,
+      description: `${roleLabels[target.role]} → ${roleLabels[permissionRole]}. ${permissionRole === "ADMIN" ? "Tài khoản sẽ có toàn quyền, bao gồm cấp quyền cho người khác." : permissionRole === "CUSTOMER" ? `Fanpage được xem: ${names || "Chưa gán"}.` : nextIds.length ? `Brand được thao tác: ${names}.` : "Chỉ được xem toàn bộ dữ liệu."} Người dùng cần đăng nhập lại sau thay đổi.`,
       confirmLabel: "Lưu phân quyền",
       variant: permissionRole === "ADMIN" ? "danger" : "default",
       errorMessage: null,

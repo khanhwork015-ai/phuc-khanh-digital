@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireSessionApi } from "@/lib/api-auth";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 
 export async function GET(req: Request) {
   const auth = await requireSessionApi();
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const db = getSqliteDb();
   if (!query.has("customerId") && !query.has("customerSlug")) {
     const customers = (db.prepare("SELECT id, code, business_name AS businessName, javis_client_slug AS slug FROM customers ORDER BY business_name").all() as
-      Array<{ id: string; code: string; businessName: string; slug: string | null }>).filter((row) => canAccessCustomer(auth.user, row.id));
+      Array<{ id: string; code: string; businessName: string; slug: string | null }>).filter((row) => canAccessCustomer(auth.user, row.id)).map((row) => ({ ...row, editable: canEditCustomer(auth.user, row.id) }));
     return NextResponse.json({ ok: true, customers }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const customer = db.prepare(`SELECT id, code, business_name AS businessName FROM customers
@@ -23,5 +23,5 @@ export async function GET(req: Request) {
     try { metadata = row.metadata ? JSON.parse(String(row.metadata)) : null; } catch { /* Older assets can have no structured metadata. */ }
     return { ...row, metadata };
   });
-  return NextResponse.json({ ok: true, customer, assets }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ ok: true, customer, editable: canEditCustomer(auth.user, customer.id), assets }, { headers: { "Cache-Control": "private, no-store" } });
 }

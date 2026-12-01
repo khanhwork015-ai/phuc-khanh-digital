@@ -19,7 +19,7 @@ function fixture() {
     INSERT INTO users VALUES('admin','admin','ADMIN',1,NULL),('client','client','CUSTOMER',1,NULL),
       ('other','other','CUSTOMER',1,NULL),('mod','mod','MODERATOR',1,NULL),('director','director','DIRECTOR',1,NULL);`);
   migrateFanpageAccess(db); migrateContentRequests(db);
-  replaceUserCustomers(db,"client",["a","b"]); replaceUserCustomers(db,"other",["a"]); replaceUserCustomers(db,"mod",["a"]);
+  replaceUserCustomers(db,"client",["a","b"]); replaceUserCustomers(db,"other",["a"]); replaceUserCustomers(db,"mod",["a"]); replaceUserCustomers(db,"director",["b"]);
   const state = { actor: "client", jobs: [] as Array<() => Promise<unknown>> };
   const cache = new Map<string,{exports: Record<string, unknown>}>();
   const overrides: Record<string,unknown> = {
@@ -75,7 +75,7 @@ test("API khách chống giả người gửi/Brand, gửi lặp không trùng v
   } finally {db.close();}
 });
 
-test("API quản trị chặn khách/Director ghi và giới hạn Brand của Mod", async () => {
+test("API quản trị chặn khách, còn nội bộ chỉ ghi Brand được gán", async () => {
   const {db,state,call}=fixture();
   try {
     const created=await (await call("portal/content-requests","POST",{customerId:"b",submissionKey:crypto.randomUUID(),content:"Mong muốn nội dung cho Brand B"})).json();
@@ -85,7 +85,7 @@ test("API quản trị chặn khách/Director ghi và giới hạn Brand của M
     assert.equal((await call("admin/content-requests/[id]","PATCH",{version:1,status:"received"},created.request.id)).status,404);
     state.actor="director";
     assert.equal((await (await call("admin/content-requests")).json()).total,1);
-    assert.equal((await call("admin/content-requests/[id]","PATCH",{version:1,status:"received"},created.request.id)).status,403);
+    assert.equal((await call("admin/content-requests/[id]","PATCH",{version:1,status:"received"},created.request.id)).status,200);
     assert.equal((await call("admin/content-requests","GET",undefined,"","?status=bad")).status,400);
     assert.equal((await call("admin/content-requests","GET",undefined,"","?page=-1")).status,400);
   } finally {db.close();}

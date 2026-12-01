@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import type { UserRole } from "../db/types.ts";
+import { canEditCustomer } from "./fanpage-access.ts";
 import { contentRequestStatuses, type ContentRequest, type ContentRequestCounts, type ContentRequestList, type ContentRequestSummary } from "./content-request-types.ts";
 
 export class ContentRequestError extends Error {
@@ -79,7 +80,7 @@ function present(row: RequestRow, actor: RequestActor): ContentRequest {
     requesterUsername: row.requesterUsername, content: row.content, requestedFor: row.requestedFor, references: row.references,
     status: row.status, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt,
     code: "YC-" + String(row.number).padStart(4, "0"), messages: [],
-    ...(actor.role === "CUSTOMER" ? {} : { internalNote: row.internalNote, assignedTo: row.assignedTo, assigneeUsername: row.assigneeUsername }) };
+    ...(actor.role === "CUSTOMER" ? {} : { editable: canEditCustomer(actor, row.customerId ?? ""), internalNote: row.internalNote, assignedTo: row.assignedTo, assigneeUsername: row.assigneeUsername }) };
 }
 export function getContentRequest(db: DatabaseSync, actor: RequestActor, id: string): ContentRequest | null {
   const access = scope(actor);
@@ -114,7 +115,7 @@ export function listContentRequests(db: DatabaseSync, actor: RequestActor, optio
   }
   const where = " WHERE " + clauses.join(" AND ");
   const total = (db.prepare("SELECT count(*) AS n FROM content_requests r" + where).get(...args) as { n: number }).n;
-  const rows = options.countOnly ? [] : db.prepare(selectRequest + where + " ORDER BY r.sequence DESC LIMIT 20 OFFSET ?").all(...args, page * 20) as RequestRow[];
+  const rows = options.countOnly ? [] : db.prepare(selectRequest + where + " ORDER BY r.sequence DESC LIMIT 20 OFFSET ?").all(...args, page * 20) as unknown as RequestRow[];
   return { requests: rows.map((row) => present(row, actor)), total, page, pageSize: 20, counts: counts(db, actor) };
 }
 export function createContentRequest(db: DatabaseSync, actor: RequestActor, raw: unknown) {
@@ -148,7 +149,7 @@ export function createContentRequest(db: DatabaseSync, actor: RequestActor, raw:
 }
 export function contentRequestAssignees(db: DatabaseSync, actor: RequestActor) {
   if (actor.role === "CUSTOMER") throw new ContentRequestError("Không có quyền xem nhân sự.", 403);
-  return (db.prepare(`SELECT u.id, u.username, u.role FROM users u WHERE u.is_active = 1 AND u.role IN ('ADMIN','MODERATOR')
+  return (db.prepare(`SELECT u.id, u.username, u.role FROM users u WHERE u.is_active = 1 AND u.role IN ('ADMIN','MODERATOR','DIRECTOR')
     AND (u.role = 'ADMIN' OR EXISTS (SELECT 1 FROM user_fanpage_access a WHERE a.user_id = u.id
       AND ( ? IN ('ADMIN','DIRECTOR') OR EXISTS (SELECT 1 FROM user_fanpage_access own WHERE own.user_id = ? AND own.customer_id = a.customer_id))))
     ORDER BY u.username`).all(actor.role, actor.id) as Array<{ id: string; username: string; role: string }>).map((user) => ({ ...user,
@@ -157,16 +158,17 @@ export function contentRequestAssignees(db: DatabaseSync, actor: RequestActor) {
     }));
 }
 export function updateContentRequest(db: DatabaseSync, actor: RequestActor, id: string, raw: unknown) {
-  if (actor.role !== "ADMIN" && actor.role !== "MODERATOR") throw new ContentRequestError("Bạn không có quyền xử lý yêu cầu.", 403);
+  if (actor.role !== "ADMIN" && actor.role !== "MODERATOR" && actor.role !== "DIRECTOR") throw new ContentRequestError("Bạn không có quyền xử lý yêu cầu.", 403);
   const input = updateSchema.parse(raw);
   db.exec("BEGIN IMMEDIATE");
   try {
     const current = getContentRequest(db, actor, id);
     if (!current) throw new ContentRequestError("Không tìm thấy yêu cầu.", 404);
+    if (!canEditCustomer(actor, current.customerId)) throw new ContentRequestError("Bạn chưa được cấp quyền xử lý Brand này.", 403);
     if (current.version !== input.version) throw new ContentRequestError("Yêu cầu vừa thay đổi. Vui lòng tải lại trước khi lưu.", 409);
     const status = input.status ?? current.status, assignedTo = input.assignedTo === undefined ? current.assignedTo : input.assignedTo;
     if (assignedTo && !db.prepare(`SELECT 1 FROM users u WHERE u.id = ? AND u.is_active = 1 AND (u.role = 'ADMIN' OR
-      (u.role = 'MODERATOR' AND EXISTS(SELECT 1 FROM user_fanpage_access a WHERE a.user_id = u.id AND a.customer_id = ?)))`).get(assignedTo, current.customerId))
+      (u.role IN ('MODERATOR','DIRECTOR') AND EXISTS(SELECT 1 FROM user_fanpage_access a WHERE a.user_id = u.id AND a.customer_id = ?)))`).get(assignedTo, current.customerId))
       throw new ContentRequestError("Người phụ trách phải có quyền xử lý Brand này.");
     if (status !== current.status && (status === "needs_info" || status === "completed") && (!input.reply || input.reply.length < 3))
       throw new ContentRequestError("Hãy nhập phản hồi cho khách khi cần bổ sung hoặc hoàn tất.");

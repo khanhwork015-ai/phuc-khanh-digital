@@ -30,7 +30,12 @@ export function replaceUserCustomers(db: DatabaseSync, userId: string, customerI
 }
 
 export function canAccessCustomer(user: { role: UserRole; customerIds: string[] }, customerId: string): boolean {
-  return user.role === "ADMIN" || user.role === "DIRECTOR" || user.customerIds.includes(customerId);
+  return user.role !== "CUSTOMER" || user.customerIds.includes(customerId);
+}
+
+export function canEditCustomer(user: { role: UserRole; customerIds: string[] }, customerId: string): boolean {
+  return user.role === "ADMIN" ||
+    ((user.role === "DIRECTOR" || user.role === "MODERATOR") && user.customerIds.includes(customerId));
 }
 
 export function hasActiveCustomerAccount(db: DatabaseSync, customerId: string): boolean {

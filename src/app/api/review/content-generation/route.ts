@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireContentManageApi } from "@/lib/api-auth";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 import { readEngineHistory, queueBridgeContent } from "@/lib/approval-bridge";
 import { refreshGenerationRequests } from "@/lib/content-generation";
 import type { SessionUser } from "@/lib/auth";
@@ -19,6 +19,13 @@ function customerFor(user: SessionUser, customerId: string) {
   const customer = db.prepare("SELECT id, business_name AS brandName, javis_client_slug AS brandSlug FROM customers WHERE id = ? LIMIT 1")
     .get(customerId) as { id: string; brandName: string; brandSlug: string | null } | undefined;
   return customer ?? null;
+}
+
+function editableCustomerFor(user: SessionUser, customerId: string) {
+  if (!canEditCustomer(user, customerId)) return null;
+  const db = getSqliteDb();
+  return db.prepare("SELECT id, business_name AS brandName, javis_client_slug AS brandSlug FROM customers WHERE id = ? LIMIT 1")
+    .get(customerId) as { id: string; brandName: string; brandSlug: string | null } | undefined ?? null;
 }
 
 export async function GET(req: Request) {
@@ -46,7 +53,7 @@ export async function POST(req: Request) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, message: "Số lượng hoặc ghi chú tạo bài không hợp lệ." }, { status: 400 });
   const input = parsed.data;
-  const brand = customerFor(auth.user, input.customerId);
+  const brand = editableCustomerFor(auth.user, input.customerId);
   if (!brand) return NextResponse.json({ ok: false, message: "Không tìm thấy Brand được cấp quyền." }, { status: 404 });
   if (!brand.brandSlug) return NextResponse.json({ ok: false, message: "Brand chưa có mã Javis để tạo bài." }, { status: 409 });
 

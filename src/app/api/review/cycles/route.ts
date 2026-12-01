@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireContentManageApi, requireDashboardReadApi } from "@/lib/api-auth";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 import { getCycles, getCycleAvailablePosts, saveCycle, ensureRecurringCycle } from "@/lib/publishing-cycles";
 import { recordActivity } from "@/lib/activity-log";
 import { applyCycle, replaceCyclePost } from "@/lib/cycle-actions";
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, message: "Thông tin chu kỳ không hợp lệ." }, { status: 400 });
   const input = parsed.data, db = getSqliteDb();
-  if (!canAccessCustomer(auth.user, input.customerId) || !db.prepare("SELECT id FROM customers WHERE id = ?").get(input.customerId)) return NextResponse.json({ ok: false, message: "Không tìm thấy Brand được cấp quyền." }, { status: 404 });
+  if (!canEditCustomer(auth.user, input.customerId) || !db.prepare("SELECT id FROM customers WHERE id = ?").get(input.customerId)) return NextResponse.json({ ok: false, message: "Không tìm thấy Brand được cấp quyền chỉnh sửa." }, { status: 404 });
   try {
     if (input.action === "save") {
       const cycle = saveCycle(db, input);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { canAccessCustomer, getUserCustomerIds, hasActiveCustomerAccount, migrateFanpageAccess, replaceUserCustomers } from "./fanpage-access.ts";
+import { canAccessCustomer, canEditCustomer, getUserCustomerIds, hasActiveCustomerAccount, migrateFanpageAccess, replaceUserCustomers } from "./fanpage-access.ts";
 
 function fixture() {
   const db = new DatabaseSync(":memory:");
@@ -40,12 +40,18 @@ test("Tài khoản khách nhiều page được tính vào vòng duyệt của t
   } finally { db.close(); }
 });
 
-test("Mod và khách chỉ truy cập page được gán, danh sách rỗng không có quyền toàn bộ", () => {
-  for (const role of ["CUSTOMER", "MODERATOR"] as const) {
-    assert.equal(canAccessCustomer({ role, customerIds: ["page-a", "page-b"] }, "page-b"), true);
-    assert.equal(canAccessCustomer({ role, customerIds: ["page-a"] }, "page-c"), false);
-    assert.equal(canAccessCustomer({ role, customerIds: [] }, "page-a"), false);
+test("Khách bị giới hạn theo page, còn nội bộ đọc toàn bộ nhưng chỉ sửa Brand được gán", () => {
+  assert.equal(canAccessCustomer({ role: "CUSTOMER", customerIds: ["page-a", "page-b"] }, "page-b"), true);
+  assert.equal(canAccessCustomer({ role: "CUSTOMER", customerIds: ["page-a"] }, "page-c"), false);
+  assert.equal(canAccessCustomer({ role: "CUSTOMER", customerIds: [] }, "page-a"), false);
+  for (const role of ["MODERATOR", "DIRECTOR"] as const) {
+    assert.equal(canAccessCustomer({ role, customerIds: [] }, "page-c"), true);
+    assert.equal(canEditCustomer({ role, customerIds: ["page-a"] }, "page-a"), true);
+    assert.equal(canEditCustomer({ role, customerIds: ["page-a"] }, "page-b"), false);
+    assert.equal(canEditCustomer({ role, customerIds: [] }, "page-a"), false);
   }
   assert.equal(canAccessCustomer({ role: "ADMIN", customerIds: [] }, "page-c"), true);
   assert.equal(canAccessCustomer({ role: "DIRECTOR", customerIds: [] }, "page-c"), true);
+  assert.equal(canEditCustomer({ role: "ADMIN", customerIds: [] }, "page-c"), true);
+  assert.equal(canEditCustomer({ role: "CUSTOMER", customerIds: ["page-a"] }, "page-a"), false);
 });

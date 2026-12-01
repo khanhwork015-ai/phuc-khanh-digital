@@ -3,7 +3,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import { requireDashboardReadApi } from "@/lib/api-auth";
 import { adminActions, listBrandLinks, listBridgePosts, mediaUrlFor } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 
 export async function GET() {
   const auth = await requireDashboardReadApi();
@@ -72,7 +72,8 @@ export async function GET() {
         scheduleError: post?.schedule_error ?? "",
         editRequestedByRole: post?.edit_requested_by_role ?? "",
         postId: post?.post_id ?? "",
-        actions: (isAdmin || isModerator) && post
+        editable: canEditCustomer(auth.user, r.customerId),
+        actions: canEditCustomer(auth.user, r.customerId) && post
           ? adminActions(post).filter((action) => isAdmin || (action !== "delete" && action !== "recall")) : [],
       };
     })

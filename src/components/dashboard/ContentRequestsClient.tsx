@@ -137,7 +137,7 @@ export function ContentRequestsClient({ canEdit }: { canEdit: boolean }) {
           {notice && <p role="status" className="mb-4 text-sm text-emerald-300">{notice}</p>}
           <ContentRequestDetail request={detail} />
           {detail.notification && <p className="mt-5 border-t border-line pt-4 text-xs leading-relaxed text-fg-3">Thông báo Discord: {detail.notification.status === "sent" ? "Đã gửi vào kênh yêu cầu mới từ khách." : detail.notification.status === "sending" ? "Đang gửi…" : detail.notification.lastError || "Đang chờ gửi vào kênh yêu cầu mới từ khách."}</p>}
-          {canEdit ? <RequestEditor key={detail.id + ":" + detail.version} request={detail} assignees={assignees} onSaved={onSaved} onDirty={setDirty} /> : detail.internalNote && <section className="mt-5 border-t border-line pt-5"><h3 className="text-sm font-semibold">Ghi chú nội bộ</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm text-fg-2">{detail.internalNote}</p></section>}
+          {canEdit && detail.editable !== false ? <RequestEditor key={detail.id + ":" + detail.version} request={detail} assignees={assignees} onSaved={onSaved} onDirty={setDirty} /> : detail.internalNote && <section className="mt-5 border-t border-line pt-5"><h3 className="text-sm font-semibold">Ghi chú nội bộ</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm text-fg-2">{detail.internalNote}</p></section>}
         </>}
       </section>}
     </div>
