@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowsHeavyMotion, canUse3D, canUseLite3D, getLenisOptions, needsWebGLProbe, type MotionEnv } from "./motion-env.ts";
+import { allowsHeavyMotion, canUse3D, canUseLite3D, getLenisOptions, needsWebGLProbe, usesNativeScroll, type MotionEnv } from "./motion-env.ts";
+
+test("cổng duyệt và các vùng ứng dụng dùng scroll gốc, landing vẫn cuộn mượt", () => {
+  for (const path of ["/review", "/review/", "/review/post", "/dashboard", "/portal/brand", "/login"]) {
+    assert.equal(usesNativeScroll(path), true, path);
+  }
+  for (const path of ["/", "/review-example", "/pricing"]) assert.equal(usesNativeScroll(path), false, path);
+});
 
 const desktop: MotionEnv = { reducedMotion: false, finePointer: true, width: 1440, webgl: true };
 const phone: MotionEnv = { reducedMotion: false, finePointer: false, width: 375, webgl: true };

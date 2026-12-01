@@ -23,3 +23,9 @@ test("Sắp lịch tất cả chỉ phục vụ POST trên cổng duyệt", () =
   assert.equal(allowedSurfaceApi("approval", "/api/admin/content/schedule-all", "GET"), false);
   assert.equal(allowedSurfaceApi("dashboard", "/api/admin/content/schedule-all", "POST"), false);
 });
+
+test("sửa trực tiếp bài chỉ phục vụ PATCH trên cổng duyệt", () => {
+  assert.equal(allowedSurfaceApi("approval", "/api/admin/content/a", "PATCH"), true);
+  assert.equal(allowedSurfaceApi("dashboard", "/api/admin/content/a", "PATCH"), false);
+  for (const method of ["GET", "POST", "DELETE"]) assert.equal(allowedSurfaceApi("approval", "/api/admin/content/a", method), false);
+});

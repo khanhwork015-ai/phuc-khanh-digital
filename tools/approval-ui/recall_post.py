@@ -96,8 +96,8 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")
         meta, body = engine.parse_frontmatter(target.read_text(encoding="utf-8"))
         status = engine.normalize_status(str(meta.get("status") or ""))
-        if status not in (engine.STATUS_DA_DUYET, engine.STATUS_CHO_DANG, engine.STATUS_DA_DANG):
-            raise PermissionError("Chỉ được thu hồi bài Đã duyệt, Chờ đăng hoặc Đã đăng. Tải lại để xem trạng thái mới.")
+        if status not in (engine.STATUS_CHO_KHACH, engine.STATUS_DA_DUYET, engine.STATUS_CHO_DANG, engine.STATUS_DA_DANG):
+            raise PermissionError("Chỉ được thu hồi bài Chờ khách duyệt, Đã duyệt, Chờ đăng hoặc Đã đăng. Tải lại để xem trạng thái mới.")
         if status != engine.STATUS_DA_DANG and (meta.get("post_id") or meta.get("publishing_started_at") or meta.get("publish_uncertain")):
             raise PermissionError("Bài đang trong tiến trình đăng. Hãy kiểm tra trạng thái bài rồi thử lại.")
         post_id = str(meta.get("post_id") or "").strip()
@@ -141,6 +141,7 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
     except Exception:
         pass
     message = {
+        engine.STATUS_CHO_KHACH: "Đã thu hồi bài từ khách và đưa về Chờ duyệt.",
         engine.STATUS_DA_DANG: "Đã gỡ bài khỏi Fanpage và đưa về Chờ duyệt để Admin xét duyệt lại.",
         engine.STATUS_CHO_DANG: "Đã huỷ lịch đăng và đưa bài về Chờ duyệt.",
         engine.STATUS_DA_DUYET: "Đã thu hồi phê duyệt và đưa bài về Chờ duyệt.",

@@ -597,6 +597,17 @@ export function ContentQueueClient({
               }
               readOnlyNote={canEdit && item.editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
               onAction={(action, feedback) => decide(item, action, feedback)}
+              onSave={canEdit && item.editable && ["pending_review", "pending_client"].includes(item.status) ? async (edit) => {
+                const res = await fetch(`/api/admin/content/${item.id}`, {
+                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
+                });
+                const data = await res.json().catch(() => ({})) as { ok?: boolean; message?: string };
+                if (!res.ok || !data.ok) return { ok: false, message: data.message ?? "Không cập nhật được bài viết." };
+                setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, title: edit.title.trim(), caption: edit.caption.trim() } : row));
+                setNotice(data.message ?? "Đã cập nhật bài viết.");
+                await loadContent(true);
+                return { ok: true };
+              } : undefined}
               notes={
                 <>
                   {item.feedback && (

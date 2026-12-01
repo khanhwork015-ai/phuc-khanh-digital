@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, Loader2, MessageSquareWarning, RotateCcw, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { cn } from "@/lib/utils";
+import type { PostContentEdit } from "@/lib/approval-bridge";
 
 export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "delete" | "recall";
 
@@ -31,6 +32,7 @@ export function PostReviewModal({
   approveDisabledReason,
   readOnlyNote,
   onAction,
+  onSave,
   onClose,
   inline = false,
 }: {
@@ -50,6 +52,7 @@ export function PostReviewModal({
   approveDisabledReason?: string;
   readOnlyNote?: string;
   onAction: (action: ReviewAction, feedback?: string) => Promise<ActionResult>;
+  onSave?: (edit: PostContentEdit) => Promise<ActionResult>;
   onClose?: () => void;
   inline?: boolean;
 }) {
@@ -59,6 +62,21 @@ export function PostReviewModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [draft, setDraft] = useState<PostContentEdit | null>(null);
+  const editorId = useId();
+
+  async function saveContent() {
+    if (!draft || !onSave || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await onSave(draft);
+      if (result.ok) setDraft(null);
+      else setError(result.message ?? "Không lưu được bài viết.");
+    } catch {
+      setError("Chưa xác nhận được cập nhật. Tải lại bài để kiểm tra trước khi thử lại.");
+    } finally { setBusy(false); }
+  }
 
   useEffect(() => {
     if (inline) {
@@ -160,23 +178,53 @@ export function PostReviewModal({
           !inline && "overflow-y-auto overscroll-contain",
         )}
       >
-        <FacebookPostPreview
+        {draft ? (
+          <form id={editorId} onSubmit={(event) => { event.preventDefault(); void saveContent(); }} className="space-y-4">
+            <div>
+              <label htmlFor={`${editorId}-title`} className="mb-2 block text-sm font-semibold text-fg">Tiêu đề bài viết</label>
+              <input id={`${editorId}-title`} autoFocus required maxLength={300} disabled={busy} value={draft.title}
+                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                className="w-full rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm text-fg focus:border-accent focus:outline-none disabled:opacity-50" />
+            </div>
+            <div>
+              <label htmlFor={`${editorId}-caption`} className="mb-2 block text-sm font-semibold text-fg">Nội dung bài viết</label>
+              <textarea id={`${editorId}-caption`} data-lenis-prevent required rows={12} maxLength={50000} disabled={busy} value={draft.caption}
+                onChange={(event) => setDraft({ ...draft, caption: event.target.value })}
+                className="max-h-[55dvh] min-h-40 w-full resize-y rounded-xl border border-line bg-canvas p-3 text-sm leading-relaxed text-fg focus:border-accent focus:outline-none disabled:opacity-50" />
+            </div>
+            <p className="text-xs text-fg-2">Lưu để cập nhật ngay nội dung và bản xem trước. Hình ảnh và trạng thái duyệt được giữ nguyên.</p>
+          </form>
+        ) : <FacebookPostPreview
           pageName={pageName}
           logoUrl={logoUrl}
           timeLabel={timeLabel}
           caption={caption}
           mediaUrls={mediaUrls}
           onOpenImage={setLightbox}
-        />
+        />}
         {notes}
-        {scheduleControl}
+        {!draft && scheduleControl}
         {error && dialog === "none" && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">{error}</div>
+          <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">{error}</div>
         )}
       </div>
 
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-elevated/50 px-4 py-3 sm:px-5">
-        {actions.length === 0 ? (
+        {draft ? <>
+          <button type="button" disabled={busy} onClick={() => { setDraft(null); setError(null); }}
+            className="inline-flex min-h-10 items-center rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:text-fg disabled:opacity-50">Huỷ sửa</button>
+          <button type="submit" form={editorId} disabled={busy || !draft.title.trim() || !draft.caption.trim()}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-canvas hover:bg-accent-hover disabled:opacity-50">
+            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+            {busy ? "Đang lưu..." : "Lưu thay đổi"}
+          </button>
+        </> : <>
+        {onSave && <button type="button" disabled={busy} onClick={() => {
+          setError(null); setDraft({ title, caption, expected: { title, caption, status: statusLabel } });
+        }} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-50">
+          <Pencil size={14} aria-hidden="true" />Sửa trực tiếp
+        </button>}
+        {actions.length === 0 && !onSave ? (
           <p className="mr-auto text-xs text-fg-3">{readOnlyNote ?? "Bài này không có thao tác nào ở trạng thái hiện tại."}</p>
         ) : (
           <>
@@ -238,6 +286,7 @@ export function PostReviewModal({
             )}
           </>
         )}
+        </>}
       </div>
       {canApprove && approveDisabledReason && (
         <div className="border-t border-line bg-amber-500/5 px-4 py-2 text-right text-[11px] text-amber-300 sm:px-5">
@@ -271,10 +320,11 @@ export function PostReviewModal({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "recall" ? "Xác nhận thu hồi bài trên Fanpage" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
+            aria-label={dialog === "recall" ? "Xác nhận thu hồi bài" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
+            data-lenis-prevent
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              "w-full max-w-md rounded-2xl border bg-surface p-5 shadow-2xl",
+              "max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border bg-surface p-5 shadow-2xl",
               dialog !== "approve" ? "border-rose-500/40" : "border-line-accent",
             )}
           >
@@ -297,7 +347,9 @@ export function PostReviewModal({
 
             {dialog === "recall" && (
               <p className="mt-4 text-sm leading-relaxed text-fg-2">
-                Bài sẽ quay về Chờ duyệt. Lịch đăng sẽ bị huỷ; nếu bài đã đăng, bài đó sẽ bị gỡ khỏi Fanpage.
+                {statusLabel === "Chờ khách duyệt"
+                  ? "Bài sẽ được rút khỏi danh sách khách duyệt và quay về Chờ duyệt để kiểm tra lại. Lịch đăng dự kiến sẽ được xoá."
+                  : "Bài sẽ quay về Chờ duyệt. Lịch đăng sẽ bị huỷ; nếu bài đã đăng, bài đó sẽ bị gỡ khỏi Fanpage."}
               </p>
             )}
             {dialog === "edit" || dialog === "recall" ? (

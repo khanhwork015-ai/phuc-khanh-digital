@@ -49,7 +49,22 @@ export type BridgeDecisionResult = {
   message?: string;
   error?: string;
   forbidden?: boolean;
+  conflict?: boolean;
 };
+
+export type PostContentEdit = {
+  title: string;
+  caption: string;
+  expected: { title: string; caption: string; status: string };
+};
+
+export async function updateBridgePost(file: string, edit: PostContentEdit, actor: string): Promise<BridgeDecisionResult> {
+  try {
+    return await runEngine(["--update-post", file, "--actor-username", actor], 60_000, undefined, true, JSON.stringify(edit)) as BridgeDecisionResult;
+  } catch {
+    return { ok: false, error: "Chưa xác nhận được cập nhật từ Javis. Tải lại bài để kiểm tra trước khi thử lại." };
+  } finally { invalidateBridgeCache(); }
+}
 
 const viToStatus: Record<string, ContentStatus> = {
   "Chờ duyệt": "pending_review",
@@ -203,7 +218,7 @@ export function customerCanSee(post: BridgePost): boolean {
 export function adminActions(post: Pick<BridgePost, "status">): BridgeAction[] {
   const acts: BridgeAction[] = [];
   if (post.status === "Chờ duyệt") acts.push("delete", "approve");
-  if (["Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status)) acts.push("recall");
+  if (["Chờ khách duyệt", "Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status)) acts.push("recall");
   if (post.status === "Đã duyệt") acts.push("retry_schedule");
   if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
   return acts;

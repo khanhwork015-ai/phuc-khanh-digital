@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 
-CONTENT_ACTIONS = {"admin_approve", "customer_approve", "request_edit", "schedule", "delete_post", "recall_post"}
+CONTENT_ACTIONS = {"admin_approve", "customer_approve", "request_edit", "schedule", "delete_post", "recall_post", "update_content"}
 
 
 def read_audit(audit_file: Path, after: int = 0) -> list[dict]:

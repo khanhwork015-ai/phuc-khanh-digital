@@ -11,6 +11,10 @@ export const LENIS_DESKTOP_LERP = 0.055;
 export const LENIS_TOUCH_LERP = 0.075;
 export const HEAVY_MOTION_MIN_WIDTH = 1024;
 
+export function usesNativeScroll(pathname: string): boolean {
+  return /^\/(dashboard|portal|review|login)(\/|$)/.test(pathname);
+}
+
 export type MotionEnv = {
   reducedMotion: boolean;
   finePointer: boolean;

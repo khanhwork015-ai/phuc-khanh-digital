@@ -1684,7 +1684,7 @@ def require_web_admin(username):
             raise PermissionError("Phiên Admin hết hạn hoặc không có quyền quản lý kết nối Fanpage.")
 
 
-def require_web_actor(rel_file, username, role=None):
+def require_web_actor(rel_file, username, role=None, allowed_roles=("ADMIN", "MODERATOR", "CUSTOMER")):
     """CLI flags are not proof of an Admin login. Recheck the web's actual session."""
     token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
     db_path = os.environ.get("PK_WEB_DB_PATH", "")
@@ -1696,7 +1696,7 @@ def require_web_actor(rel_file, username, role=None):
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.is_active = 1",
                          (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
-        if not row or row['username'] != username or row['role'] not in ('ADMIN','MODERATOR','CUSTOMER'):
+        if not row or row['username'] != username or row['role'] not in allowed_roles:
             raise PermissionError("Phiên đăng nhập hết hạn hoặc không có quyền duyệt.")
         effective_role = 'customer' if row['role'] == 'CUSTOMER' else 'admin'
         if role and effective_role != role: raise PermissionError("Không được tự khai vai trò Admin qua CLI.")
@@ -1705,6 +1705,48 @@ def require_web_actor(rel_file, username, role=None):
         if row['role'] != 'ADMIN' and not db.execute("SELECT 1 FROM user_fanpage_access WHERE user_id = ? AND customer_id = ?", (row['id'],customer['id'])).fetchone():
             raise PermissionError("Tài khoản không được gán Fanpage này.")
         return {"username":row['username'], "display_name":row['username'], "role":effective_role, "fanpages":[target.parent.parent.name]}
+
+
+def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[str, Any]:
+    actor = require_web_actor(rel_file, username, "admin", allowed_roles=("ADMIN", "MODERATOR", "DIRECTOR"))
+    if not isinstance(payload, dict):
+        raise ValueError("Dữ liệu sửa bài không hợp lệ.")
+    title, caption, expected = payload.get("title"), payload.get("caption"), payload.get("expected")
+    if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 300 or "\n" in title or "\r" in title
+            or not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 50000
+            or not isinstance(expected, dict)
+            or not all(isinstance(expected.get(key), str) for key in ("title", "caption", "status"))):
+        raise ValueError("Tiêu đề (1–300 ký tự) và nội dung (1–50000 ký tự) không được để trống.")
+    title = title.strip()
+    caption = caption.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if split_post_body(caption)[0] != caption:
+        raise ValueError("Nội dung không được chứa tiêu đề mục nội bộ như Góp ý hoặc Ghi chú.")
+    with publishing_lock():
+        target = resolve_post_file(rel_file)
+        if target is None:
+            raise ValueError("Không tìm thấy bài viết.")
+        meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
+        status = normalize_status(str(meta.get("status") or ""))
+        if (status not in (STATUS_CHO_DUYET, STATUS_CHO_KHACH)
+                or any(meta.get(key) for key in ("publish_job_id", "post_id", "publishing_started_at", "publish_uncertain"))):
+            raise PermissionError("Chỉ sửa trực tiếp bài Chờ duyệt hoặc Chờ khách duyệt. Thu hồi bài trước khi sửa trạng thái khác.")
+        old_caption, _ = split_post_body(body)
+        current = {"title": str(meta.get("title") or target.stem).strip(), "caption": old_caption, "status": status}
+        if current != expected:
+            return {"ok": False, "conflict": True, "error": "Bài đã thay đổi. Tải lại danh sách rồi mở sửa lại để tránh ghi đè."}
+        # Keep every internal section, not only the feedback shown in the preview.
+        internal = next((m.start() for m in re.finditer(r"(?m)^##\s+(.+?)\s*$", body)
+                         if any(m.group(1).strip().lower().startswith(p) for p in INTERNAL_SECTION_PREFIXES)), len(body))
+        body = caption + ("\n\n" + body[internal:].strip() if internal < len(body) else "")
+        meta.update(title=title, content_edited_at=now_str(), content_edited_by=actor["username"])
+        if status == STATUS_CHO_KHACH:
+            meta.update(admin_approved_at=now_str(), admin_approved_by=actor["username"],
+                        customer_approved_at="", customer_approved_by="")
+            meta["approval_digest"] = approval_digest(meta, body)
+        write_post(target, meta, body)
+        audit(actor["username"], "update_content", rel_file)
+    sync_pending_queue_file()
+    return {"ok": True, "message": "Đã cập nhật bài viết."}
 
 
 def audit_publishing():
@@ -2455,6 +2497,7 @@ def main() -> int:
     parser.add_argument("--note", default="")
     parser.add_argument("--list-posts", action="store_true", help="In JSON mọi bài (cho web Next.js).")
     parser.add_argument("--decide", metavar="FILE", help="Thực hiện thao tác duyệt (cho web Next.js).")
+    parser.add_argument("--update-post", metavar="FILE")
     parser.add_argument("--action", default="", choices=["", "approve", "request_edit", "retry_schedule"])
     parser.add_argument("--actor-role", default="admin", choices=["admin", "customer"])
     parser.add_argument("--actor-username", default="web")
@@ -2498,6 +2541,14 @@ def main() -> int:
             if p["fanpage_logo"] and p["fanpage_logo"].startswith("/media/"):
                 p["fanpage_logo"] = urllib.parse.unquote(p["fanpage_logo"][len("/media/"):])
         return emit({"ok": True, "posts": posts})
+    if args.update_post:
+        try:
+            raw = sys.stdin.read(400_001)
+            if len(raw) > 400_000:
+                raise ValueError("Nội dung sửa bài quá lớn.")
+            return emit(update_post(args.update_post, json.loads(raw), args.actor_username))
+        except (ValueError, PermissionError) as exc:
+            return emit({"ok": False, "error": str(exc), "forbidden": isinstance(exc, PermissionError)})
     if args.decide:
         global NEEDS_CUSTOMER_OVERRIDE
         if args.needs_customer:

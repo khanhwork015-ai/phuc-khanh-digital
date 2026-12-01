@@ -4,7 +4,7 @@ import Lenis from "lenis";
 import { LazyMotion, MotionConfig } from "motion/react";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
-import { getLenisOptions, readMotionEnv, SMOOTH_SCROLL_TOUCH } from "@/lib/motion-env";
+import { getLenisOptions, readMotionEnv, SMOOTH_SCROLL_TOUCH, usesNativeScroll } from "@/lib/motion-env";
 
 const NAV_OFFSET = -72;
 const loadMotionFeatures = () => import("./motion-features").then((mod) => mod.default);
@@ -22,7 +22,7 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
   const pathname = usePathname() ?? "/";
   // Smooth scrolling is a landing-page effect; inside the app (dashboard, portal, login)
   // it swallows wheel events of popups and scrollable panels.
-  const appArea = /^\/(dashboard|portal|login)(\/|$)/.test(pathname);
+  const appArea = usesNativeScroll(pathname);
 
   useEffect(() => {
     if (appArea) return;

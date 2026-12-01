@@ -129,6 +129,22 @@ class RecallPostTests(unittest.TestCase):
         self.remove.assert_not_called()
         self.revision.assert_not_called()
 
+    def test_pending_customer_returns_to_internal_review_without_revision_job(self):
+        self.post.write_text('---\nstatus: "Chờ khách duyệt"\nadmin_approved_at: "old"\n'
+                             'admin_approved_by: "admin"\napproval_digest: "old-digest"\n'
+                             'scheduled_at: "2026-12-02 14:00"\nimages: ["photo.jpg"]\n---\nCaption\n', encoding="utf-8")
+        result = self.recall()
+        self.assertTrue(result["ok"])
+        meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
+        self.assertEqual(meta["status"], "Chờ duyệt")
+        self.assertEqual(meta["admin_approved_by"], "")
+        self.assertEqual(meta["approval_digest"], "")
+        self.assertEqual(meta["scheduled_at"], "")
+        self.assertEqual(engine.split_post_body(body)[0], "Caption")
+        self.cancel.assert_not_called()
+        self.remove.assert_not_called()
+        self.revision.assert_not_called()
+
     def test_persisted_receipt_recovers_without_second_facebook_delete(self):
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         meta.update(recall_removed_post_id="123_456", recall_reason="Lý do đã xác nhận")
