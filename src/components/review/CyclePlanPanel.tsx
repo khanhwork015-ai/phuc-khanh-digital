@@ -169,7 +169,16 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
       </div>
       {generationError && <p role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{generationError}</p>}
       {message && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 p-3 text-sm text-fg"><p role="status" aria-live="polite">{message}</p><button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
-      {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => { const canReplace = slot.status !== "published" && Date.parse(slot.scheduledAt) > Date.now() + 2 * 60_000 && availablePosts.length > 0; return <li key={slot.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-xs [content-visibility:auto]"><div className="min-w-0 flex-1"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p>{canReplace && <div className="mt-2"><button type="button" onClick={() => { setReplaceSlot(slot); setReplacePostId(availablePosts[0]?.id ?? ""); }} className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] font-semibold text-accent hover:bg-accent/15">Đổi bài</button></div>}</div>{slot.contentItemId && onJumpToPost && <button type="button" onClick={() => onJumpToPost(slot.contentItemId!)} className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-semibold text-fg-2 hover:text-fg">Đi đến</button>}</li>; })}</ol></details>}
+      {current && <details className="rounded-xl border border-line bg-canvas p-3"><summary className="cursor-pointer text-sm font-semibold text-fg">Xem {current.slots.length} chỗ trong kế hoạch</summary><ol className="mt-3 grid gap-2 sm:grid-cols-2">{current.slots.map((slot) => {
+        const canReplace = slot.status !== "published" && Date.parse(slot.scheduledAt) > Date.now() + 2 * 60_000 && availablePosts.length > 0;
+        return <li key={slot.id} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3 text-xs [content-visibility:auto]">
+          <div className="min-w-0 flex-1"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chưa có nội dung · đã giữ chỗ"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : Date.parse(slot.scheduledAt) < Date.now() ? "Chỗ trống đã qua hạn" : "Chờ viết bài"}</p></div>
+          {(canReplace || (slot.contentItemId && onJumpToPost)) && <div className="flex shrink-0 flex-col items-stretch gap-2">
+            {slot.contentItemId && onJumpToPost && <button type="button" onClick={() => onJumpToPost(slot.contentItemId!)} className="inline-flex min-h-10 min-w-20 items-center justify-center rounded-lg border border-line px-2.5 text-[11px] font-semibold text-fg-2 hover:text-fg">Đi đến</button>}
+            {canReplace && <button type="button" onClick={() => { setReplaceSlot(slot); setReplacePostId(availablePosts[0]?.id ?? ""); }} className="inline-flex min-h-10 min-w-20 items-center justify-center rounded-lg border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-semibold text-accent hover:bg-accent/15">Đổi bài</button>}
+          </div>}
+        </li>;
+      })}</ol></details>}
     </>}
     </m.div>}
     </AnimatePresence>
@@ -192,17 +201,18 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
         </div>
       </form>
     </dialog>
-    <dialog ref={replaceDialogRef} aria-label="Đổi bài trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!replaceBusy) setReplaceSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !replaceBusy) setReplaceSlot(null); }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
-      <form onSubmit={replaceContent} className="flex max-h-[calc(100dvh-2rem)] flex-col">
-        <div className="flex shrink-0 items-start justify-between gap-3 p-5 pb-0 sm:p-6 sm:pb-0">
+    <dialog ref={replaceDialogRef} aria-label="Đổi bài trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!replaceBusy) setReplaceSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !replaceBusy) setReplaceSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+      <form onSubmit={replaceContent} className="space-y-4 p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0"><h3 className="text-lg font-bold">Đổi bài trong kế hoạch</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Chọn một bài dự bị chưa đăng để thay cho chỗ {replaceSlot ? replaceSlot.position + 1 : ""}. Bài hiện tại sẽ trở thành bài dự bị.</p></div>
           <button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} aria-label="Đóng cửa sổ đổi bài" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button>
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6">
-          <label htmlFor="cycle-replacement-post" className="mb-2 block text-sm font-medium text-fg">Bài thay thế</label>
-          {replaceSlot && <SelectDropdown id="cycle-replacement-post" ariaLabel="Chọn bài thay thế" value={replacePostId} disabled={replaceBusy} onChange={setReplacePostId} className="[&>button]:min-h-11" menuClassName="static mt-2 max-h-[min(15rem,30dvh)] min-w-0" options={availablePosts.map((post) => ({ value: post.id, label: post.title, sublabel: stateLabel[post.status] ?? post.status }))} />}
-        </div>
-        <div className="flex shrink-0 justify-end gap-2 border-t border-line p-5 sm:px-6"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-40">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
+        <label htmlFor="cycle-replacement-post" className="block text-sm font-medium text-fg">Bài thay thế
+          <select id="cycle-replacement-post" value={replacePostId} disabled={replaceBusy} onChange={(event) => setReplacePostId(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
+            {availablePosts.map((post) => <option key={post.id} value={post.id}>{post.title} · {stateLabel[post.status] ?? post.status}</option>)}
+          </select>
+        </label>
+        <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-40">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
       </form>
     </dialog>
   </section>;
