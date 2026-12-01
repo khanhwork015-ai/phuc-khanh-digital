@@ -207,11 +207,12 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged 
           <div className="min-w-0"><h3 className="text-lg font-bold">Đổi bài trong kế hoạch</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Chọn một bài dự bị chưa đăng để thay cho chỗ {replaceSlot ? replaceSlot.position + 1 : ""}. Bài hiện tại sẽ trở thành bài dự bị.</p></div>
           <button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} aria-label="Đóng cửa sổ đổi bài" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button>
         </div>
-        <label htmlFor="cycle-replacement-post" className="block text-sm font-medium text-fg">Bài thay thế
-          <select id="cycle-replacement-post" value={replacePostId} disabled={replaceBusy} onChange={(event) => setReplacePostId(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
-            {availablePosts.map((post) => <option key={post.id} value={post.id}>{post.title} · {stateLabel[post.status] ?? post.status}</option>)}
-          </select>
-        </label>
+        <div>
+          <label htmlFor="cycle-replacement-post" className="block text-sm font-medium text-fg">Bài thay thế</label>
+          <SelectDropdown id="cycle-replacement-post" ariaLabel="Bài thay thế" value={replacePostId} disabled={replaceBusy} onChange={setReplacePostId}
+            className="mt-2 [&>button]:min-h-11" menuClassName="static mt-2 max-h-[min(8rem,20dvh)] min-w-0"
+            options={availablePosts.map((post) => ({ value: post.id, label: post.title, sublabel: stateLabel[post.status] ?? post.status }))} />
+        </div>
         <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={replaceBusy} onClick={() => setReplaceSlot(null)} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-40">Hủy</button><button type="submit" disabled={replaceBusy || !replacePostId} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{replaceBusy ? "Đang đổi…" : "Xác nhận đổi"}</button></div>
       </form>
     </dialog>
