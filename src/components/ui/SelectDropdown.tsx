@@ -17,6 +17,7 @@ export type SelectOption = {
 };
 
 type SelectDropdownProps = {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   options: SelectOption[];
@@ -29,6 +30,7 @@ type SelectDropdownProps = {
 };
 
 export function SelectDropdown({
+  id,
   value,
   onChange,
   options,
@@ -63,6 +65,7 @@ export function SelectDropdown({
   return (
     <div ref={rootRef} className={cn("relative", className)}>
       <button
+        id={id}
         type="button"
         aria-label={ariaLabel}
         aria-expanded={open}

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ContentRequestDetail, ContentRequestStatus, RequestPagination, requestButtonClass, requestInputClass, requestTime } from "@/components/content/ContentRequestDetail";
 import { contentRequestStatuses, contentRequestStatusLabels, type ContentRequest, type ContentRequestAssignee, type ContentRequestList } from "@/lib/content-request-types";
 import { cn } from "@/lib/utils";
+import { SelectDropdown } from "@/components/ui/SelectDropdown";
 
 function RequestEditor({ request, assignees, onSaved, onDirty }: { request: ContentRequest; assignees: ContentRequestAssignee[]; onSaved: (request: ContentRequest) => void; onDirty: (dirty: boolean) => void }) {
   const [status, setStatus] = useState(request.status), [assignedTo, setAssignedTo] = useState(request.assignedTo || "");
@@ -31,12 +32,15 @@ function RequestEditor({ request, assignees, onSaved, onDirty }: { request: Cont
   return <form onSubmit={save} className="mt-6 space-y-4 border-t border-line pt-5" aria-label="Xử lý yêu cầu">
     <h3 className="font-semibold">Xử lý yêu cầu</h3>
     <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="request-status" className="mb-2 block text-sm font-medium">Trạng thái</label>
-      <select id="request-status" name="status" value={status} onChange={(event) => setStatus(event.target.value as ContentRequest["status"])} disabled={busy} className={requestInputClass}>
-        {contentRequestStatuses.map((value) => <option key={value} value={value}>{contentRequestStatusLabels[value]}</option>)}</select></div>
-      <div><label htmlFor="request-assignee" className="mb-2 block text-sm font-medium">Người phụ trách</label><select id="request-assignee" name="assignedTo" value={assignedTo} onChange={(event) => setAssignedTo(event.target.value)} disabled={busy} className={requestInputClass}>
-        <option value="">Chưa phân công</option>{assignedTo && !assignees.some((user) => user.id === assignedTo) && <option value={assignedTo}>Người phụ trách cũ (cần phân công lại)</option>}
-        {assignees.filter((user) => user.role === "ADMIN" || user.customerIds.includes(request.customerId)).map((user) => <option key={user.id} value={user.id}>{user.username}</option>)}
-      </select></div></div>
+      <SelectDropdown id="request-status" ariaLabel="Trạng thái" value={status} onChange={(value) => setStatus(value as ContentRequest["status"])} disabled={busy}
+        options={contentRequestStatuses.map((value) => ({ value, label: contentRequestStatusLabels[value] }))} className="w-full [&>button]:h-11" /></div>
+      <div><label htmlFor="request-assignee" className="mb-2 block text-sm font-medium">Người phụ trách</label>
+        <SelectDropdown id="request-assignee" ariaLabel="Người phụ trách" value={assignedTo} onChange={setAssignedTo} disabled={busy}
+          options={[{ value: "", label: "Chưa phân công" },
+            ...(assignedTo && !assignees.some((user) => user.id === assignedTo) ? [{ value: assignedTo, label: "Người phụ trách cũ (cần phân công lại)" }] : []),
+            ...assignees.filter((user) => user.role === "ADMIN" || user.customerIds.includes(request.customerId)).map((user) => ({ value: user.id, label: user.username }))]}
+          className="w-full [&>button]:h-11" />
+      </div></div>
     <div><label htmlFor="request-public-reply" className="mb-2 block text-sm font-medium">Phản hồi cho khách</label>
       <textarea id="request-public-reply" name="reply" autoComplete="off" rows={3} maxLength={2000} required={status !== request.status && (status === "needs_info" || status === "completed")} minLength={3}
         value={reply} onChange={(event) => setReply(event.target.value)} disabled={busy} placeholder="Thông tin cần bổ sung, kế hoạch thực hiện hoặc kết quả xử lý…" className={requestInputClass} />
@@ -114,9 +118,11 @@ export function ContentRequestsClient({ canEdit }: { canEdit: boolean }) {
     <div className="flex flex-col gap-3 sm:flex-row"><form onSubmit={search} className="flex min-w-0 flex-1 gap-2" role="search"><label htmlFor="requests-search" className="sr-only">Tìm theo mã, Brand, tài khoản hoặc nội dung</label>
       <input key={q} id="requests-search" name="q" type="search" autoComplete="off" defaultValue={q} maxLength={200} placeholder="Tìm mã yêu cầu, Brand, tài khoản…" className={requestInputClass} />
       <button type="submit" className={requestButtonClass} aria-label="Tìm yêu cầu"><Search aria-hidden="true" size={18} /></button></form>
-      <div className="sm:w-56"><label htmlFor="requests-filter" className="sr-only">Lọc trạng thái</label><select id="requests-filter" name="status" value={filter} onChange={(event) => router.replace(href({ status: event.target.value, page: "" }), { scroll: false })} className={requestInputClass}>
-        <option value="">Tất cả trạng thái</option>{contentRequestStatuses.map((status) => <option key={status} value={status}>{contentRequestStatusLabels[status]}</option>)}
-      </select></div></div>
+      <div className="sm:w-56"><label htmlFor="requests-filter" className="sr-only">Lọc trạng thái</label>
+        <SelectDropdown id="requests-filter" ariaLabel="Lọc trạng thái" value={filter} onChange={(value) => router.replace(href({ status: value, page: "" }), { scroll: false })}
+          options={[{ value: "", label: "Tất cả trạng thái" }, ...contentRequestStatuses.map((value) => ({ value, label: contentRequestStatusLabels[value] }))]}
+          className="w-full [&>button]:h-11" />
+      </div></div>
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     <div className={"grid items-start gap-6 " + (selectedId ? "xl:grid-cols-[minmax(260px,0.85fr)_minmax(0,1.4fr)]" : "")}>
       <section aria-label="Danh sách yêu cầu" aria-busy={loading} className="min-w-0">

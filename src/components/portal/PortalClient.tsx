@@ -13,6 +13,7 @@ import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { CustomerContentRequests } from "@/components/review/CustomerContentRequests";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { SelectDropdown } from "@/components/ui/SelectDropdown";
 
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -192,14 +193,14 @@ export function PortalClient({ username, embedded = false }: { username: string;
             {data.customers.length > 1 && (
               <div className="rounded-xl border border-line bg-surface p-4">
                 <label htmlFor="portal-fanpage" className="mb-2 block text-xs font-semibold text-fg-2">Fanpage đang duyệt</label>
-                <select
+                <SelectDropdown
                   id="portal-fanpage"
+                  ariaLabel="Fanpage đang duyệt"
                   value={data.selectedCustomerId}
-                  onChange={(event) => { setNotice(null); setSelectedCustomerId(event.target.value); }}
-                  className="h-11 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
-                >
-                  {data.customers.map((page) => <option key={page.id} value={page.id}>{page.code} · {page.businessName}</option>)}
-                </select>
+                  onChange={(value) => { setNotice(null); setSelectedCustomerId(value); }}
+                  options={data.customers.map((page) => ({ value: page.id, label: `${page.code} · ${page.businessName}` }))}
+                  className="w-full [&>button]:h-11"
+                />
               </div>
             )}
             <m.section
