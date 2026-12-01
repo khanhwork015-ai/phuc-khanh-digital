@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
 import { verifyJavisSyncKey } from "@/lib/api-auth";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { contentRequestSummary } from "@/lib/content-requests";
+import { contentRequestReportText } from "@/lib/content-request-notifications";
 
 export async function GET(req: Request) {
   if (!verifyJavisSyncKey(req)) {
@@ -20,7 +22,9 @@ export async function GET(req: Request) {
     )
     .all();
 
-  return NextResponse.json({ ok: true, unsyncedLeads, clientDecisions });
+  const requestSummary = contentRequestSummary(db);
+  return NextResponse.json({ ok: true, unsyncedLeads, clientDecisions,
+    contentRequestSummary: requestSummary, contentRequestReportText: contentRequestReportText(requestSummary) });
 }
 
 export async function POST(req: Request) {

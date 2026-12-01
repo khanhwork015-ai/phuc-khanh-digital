@@ -10,6 +10,7 @@ import { PostReviewModal, type ReviewAction } from "@/components/content/PostRev
 import { scheduleError } from "@/lib/publish-policy";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
+import { CustomerContentRequests } from "@/components/review/CustomerContentRequests";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
@@ -242,7 +243,10 @@ export function PortalClient({ username, embedded = false }: { username: string;
               </div>
             )}
 
-            <BrandKitButton customerId={data.selectedCustomerId} />
+            <div className="flex flex-wrap items-center gap-2">
+              <BrandKitButton customerId={data.selectedCustomerId} />
+              <CustomerContentRequests key={data.selectedCustomerId} customerId={data.selectedCustomerId} brandName={data.customer.businessName} />
+            </div>
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-1.5">
                   {[
