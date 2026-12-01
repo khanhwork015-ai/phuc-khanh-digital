@@ -6,6 +6,7 @@ import { migrateFanpageAccess } from "@/lib/fanpage-access";
 import { migratePublishingCycles } from "@/lib/publishing-cycles";
 import { migrateActivityLog } from "@/lib/activity-log";
 import { migrateContentGeneration } from "@/lib/content-generation";
+import { migrateContentRequests } from "@/lib/content-requests";
 
 const globalForSqlite = globalThis as unknown as {
   pkSqlite?: DatabaseSync;
@@ -120,6 +121,7 @@ function initSchema(db: DatabaseSync) {
   migrateActivityLog(db);
   migratePublishingCycles(db);
   migrateContentGeneration(db);
+  migrateContentRequests(db);
 
   const adminUsername = process.env.SEED_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
@@ -145,6 +147,10 @@ export function getSqliteDb(): DatabaseSync {
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_cycles'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_generation_requests'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_slots'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_requests'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_request_messages'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_request_notifications'").get() ||
+         !(db.prepare("PRAGMA table_info(content_request_notifications)").all() as Array<{ name: string }>).some((column) => column.name === "failed_webhook_hash") ||
          !(db.prepare("PRAGMA table_info(publishing_cycles)").all() as Array<{ name: string }>).some((column) => column.name === "repeat_origin"))) {
       const backupDir = path.join(path.dirname(dbPath), "backups");
       mkdirSync(backupDir, { recursive: true });

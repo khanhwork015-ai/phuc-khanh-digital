@@ -10,6 +10,7 @@ import {
   Link2,
   LogOut,
   Menu,
+  MessageSquarePlus,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true, moderatorHidden: true },
   { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false },
+  { href: "/dashboard/content-requests", label: "Yêu cầu nội dung", icon: MessageSquarePlus, exact: false },
   { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false, moderatorHidden: true },
   { href: "/dashboard/customers", label: "Khách hàng", icon: Users, exact: false },
   { href: "/dashboard/accounts", label: "Tài khoản", icon: KeyRound, exact: false, adminOnly: true },
@@ -49,6 +51,25 @@ export function DashboardShell({
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [newRequestCount, setNewRequestCount] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refreshRequestCount() {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const res = await fetch("/api/admin/content-requests?countOnly=1", { cache: "no-store", signal: controller.signal });
+        const json = await res.json();
+        if (res.ok && json.ok && !controller.signal.aborted) setNewRequestCount(json.counts.new);
+      } catch { /* The requests screen provides retry and error details. */ }
+    }
+    void refreshRequestCount();
+    const interval = window.setInterval(() => void refreshRequestCount(), 60000);
+    const refresh = () => { void refreshRequestCount(); };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("content-requests-updated", refresh);
+    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener("focus", refresh); window.removeEventListener("content-requests-updated", refresh); };
+  }, []);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -121,6 +142,7 @@ export function DashboardShell({
                 )}
                 <Icon size={17} strokeWidth={1.7} className="relative z-10 shrink-0" />
                 <span className="relative z-10">{item.label}</span>
+                {item.href === "/dashboard/content-requests" && newRequestCount > 0 && <span aria-label={newRequestCount + " yêu cầu chưa tiếp nhận"} className={"relative z-10 ml-auto rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums " + (active ? "bg-canvas/15" : "bg-accent-muted text-accent")}>{newRequestCount > 99 ? "99+" : newRequestCount}</span>}
               </Link>
             );
           })}
