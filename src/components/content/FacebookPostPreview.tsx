@@ -42,7 +42,7 @@ export function FacebookPostPreview({
   const extra = mediaUrls.length - shown.length;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[#3a3b3c] bg-[#242526] text-[#e4e6eb] shadow-lg">
+    <div className="overflow-hidden rounded-xl border border-line bg-surface text-fg shadow-lg">
       <div className="flex items-center gap-3 px-4 pt-3.5 pb-2.5">
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -54,7 +54,7 @@ export function FacebookPostPreview({
         )}
         <div className="min-w-0">
           <p className="truncate text-[15px] font-semibold leading-tight">{pageName}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#b0b3b8]">
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-fg-2">
             <span>{timeLabel}</span>
             <span>·</span>
             <Globe size={12} />
@@ -64,7 +64,7 @@ export function FacebookPostPreview({
 
       <div className="px-4 pb-3 text-[15px] leading-[1.45] whitespace-pre-line break-words">
         {!text ? (
-          <span className="text-[#b0b3b8]">(Chưa có nội dung bài viết)</span>
+          <span className="text-fg-2">(Chưa có nội dung bài viết)</span>
         ) : expanded || !truncated ? (
           <>
             {text}
@@ -74,7 +74,7 @@ export function FacebookPostPreview({
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  className="font-semibold text-[#e4e6eb] hover:underline"
+                  className="font-semibold text-fg hover:underline"
                 >
                   Ẩn bớt
                 </button>
@@ -88,7 +88,7 @@ export function FacebookPostPreview({
             <button
               type="button"
               onClick={() => setExpanded(true)}
-              className="font-semibold text-[#e4e6eb] hover:underline"
+              className="font-semibold text-fg hover:underline"
             >
               Xem thêm
             </button>
@@ -97,14 +97,14 @@ export function FacebookPostPreview({
       </div>
 
       {shown.length > 0 && (
-        <div className={cn("grid gap-0.5 bg-black", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+        <div className={cn("grid gap-0.5 bg-canvas", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
           {shown.map((url, i) => (
             <button
               key={url}
               type="button"
               onClick={() => onOpenImage?.(url)}
               className={cn(
-                "relative block w-full overflow-hidden bg-black focus:outline-none",
+                "relative block w-full overflow-hidden bg-canvas focus:outline-none",
                 shown.length === 3 && i === 0 && "col-span-2",
               )}
             >
@@ -127,7 +127,7 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      <div className="mx-3 flex items-center justify-around border-t border-[#3a3b3c] py-2 text-[13px] font-semibold text-[#b0b3b8]">
+      <div className="mx-3 flex items-center justify-around border-t border-line py-2 text-[13px] font-semibold text-fg-2">
         <span className="inline-flex items-center gap-1.5 px-3 py-1">
           <ThumbsUp size={15} /> Thích
         </span>
