@@ -30,7 +30,7 @@ export function BrandKitButton({ customerId, customerSlug }: { customerId?: stri
   return <>
     <button type="button" disabled={!customerId && !customerSlug} onClick={() => setOpen(true)}
       title={!customerId && !customerSlug ? "Chọn một Brand để xem Brand Kit" : undefined}
-      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line px-3 text-xs font-semibold text-accent hover:bg-elevated disabled:opacity-45"><Palette aria-hidden="true" size={14} />Xem Brand Kit</button>
+      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line px-3.5 text-xs font-semibold text-accent hover:bg-elevated disabled:opacity-45"><Palette aria-hidden="true" size={14} />Brand Kit</button>
     {open && <dialog ref={dialog} aria-label="Brand Kit" onCancel={() => setOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setOpen(false); }}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-4 text-fg shadow-2xl backdrop:bg-black/75 sm:p-6">
       <div onClick={(event) => event.stopPropagation()}>

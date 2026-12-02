@@ -302,12 +302,12 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
-        <div className="fixed right-3 bottom-5 z-30 flex flex-col items-end gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur-md sm:right-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
+        <div className="fixed right-3 bottom-5 z-30 flex flex-col items-stretch gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur-md sm:right-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
         <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
         <button
           type="button"
           onClick={() => void loadContent()}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong"
         >
           <RefreshCw size={14} />
           <span>{mode === "all" ? "Làm mới" : "Quét lại từ Javis"}</span>
