@@ -64,10 +64,12 @@ const demoTabs = [
 
 export function ContentQueueClient({
   canEdit = false,
+  isAdmin = false,
   mode = "connected",
   initialFilter,
 }: {
   canEdit?: boolean;
+  isAdmin?: boolean;
   mode?: "connected" | "demo" | "all";
   initialFilter?: string;
 }) {
@@ -300,12 +302,12 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="fixed right-3 bottom-5 z-30 flex flex-col items-end gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur-md sm:right-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
         <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
         <button
           type="button"
           onClick={() => void loadContent()}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-xs font-medium text-fg hover:border-line-strong"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong"
         >
           <RefreshCw size={14} />
           <span>{mode === "all" ? "Làm mới" : "Quét lại từ Javis"}</span>
@@ -592,6 +594,22 @@ export function ContentQueueClient({
                         Lưu lịch
                       </button>
                     </div>
+                  </div>
+                ) : item.fanpageConnected !== false && isAdmin && item.editable && item.status === "scheduled" ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+                    <span className="text-xs text-amber-200">
+                      Bài đang Chờ đăng. Admin có thể cho đăng liền (bỏ qua giãn cách 4 giờ).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`Xác nhận đăng ngay bài "${item.title}" lên Fanpage (bỏ qua giãn cách 4 giờ)?`)) return;
+                        void decide(item, "publish_now");
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+                    >
+                      Đăng ngay
+                    </button>
                   </div>
                 ) : undefined
               }

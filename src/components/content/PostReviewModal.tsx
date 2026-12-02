@@ -6,7 +6,7 @@ import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { cn } from "@/lib/utils";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
-export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "delete" | "recall";
+export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "publish_now" | "delete" | "recall";
 
 export type ActionResult = { ok: boolean; message?: string };
 

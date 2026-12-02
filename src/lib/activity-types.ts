@@ -1,5 +1,5 @@
 export const activityActions = {
-  approve: "duyệt", request_edit: "yêu cầu sửa", schedule: "đặt lịch", retry_schedule: "hẹn đăng lại",
+  approve: "duyệt", request_edit: "yêu cầu sửa", schedule: "đặt lịch", retry_schedule: "hẹn đăng lại", publish_now: "đăng ngay",
   delete: "huỷ", recall: "thu hồi", update_content: "sửa trực tiếp", content_created: "tạo", content_detected: "đồng bộ",
   account_created: "tạo tài khoản", permissions_changed: "đổi phân quyền", account_updated: "cập nhật tài khoản", account_deleted: "xoá tài khoản",
 } as const;

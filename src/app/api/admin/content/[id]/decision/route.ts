@@ -11,7 +11,7 @@ import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine"
 
 const adminDecisionSchema = z
   .object({
-    action: z.enum(["approve", "request_edit", "retry_schedule", "delete", "recall"]),
+    action: z.enum(["approve", "request_edit", "retry_schedule", "publish_now", "delete", "recall"]),
     feedback: z.string().trim().max(1500, "Lý do tối đa 1500 ký tự.").optional(),
   })
   .refine((d) => !["request_edit", "recall"].includes(d.action) || (d.feedback && d.feedback.length >= 3), {
@@ -37,7 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       { status: 400 },
     );
   }
-  if (auth.user.role !== "ADMIN" && ["delete", "recall"].includes(parsed.data.action)) {
+  if (auth.user.role !== "ADMIN" && ["delete", "recall", "publish_now"].includes(parsed.data.action)) {
     return NextResponse.json({ ok: false, message: "Chỉ Admin mới được huỷ hoặc thu hồi bài." }, { status: 403 });
   }
 

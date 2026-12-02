@@ -12,7 +12,7 @@ export default async function ReviewPage() {
   if (!user) redirect("/login?next=/review");
   return <PinGateOverlay initialHasPin={user.hasPin} username={user.username} portalLabel="Cổng duyệt bài">
     <ReviewShell username={user.username} role={user.role}>
-      {user.role === "CUSTOMER" ? <PortalClient username={user.username} embedded /> : <ContentQueueClient canEdit={canManageContent(user.role)} mode="all" />}
+      {user.role === "CUSTOMER" ? <PortalClient username={user.username} embedded /> : <ContentQueueClient canEdit={canManageContent(user.role)} isAdmin={user.role === "ADMIN"} mode="all" />}
     </ReviewShell>
   </PinGateOverlay>;
 }

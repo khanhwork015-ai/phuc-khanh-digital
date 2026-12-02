@@ -40,7 +40,7 @@ export type BridgePost = {
   body: string;
 };
 
-export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "delete" | "recall";
+export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "publish_now" | "delete" | "recall";
 
 export type BridgeDecisionResult = {
   ok: boolean;
