@@ -6,6 +6,16 @@ Máy chủ duyệt bài chạy trên máy vận hành, không chạy cùng websi
 - `index.html`: giao diện một trang.
 - Thư mục `data/` (tài khoản, PIN, phiên đăng nhập, danh sách Fanpage) KHÔNG đưa lên git.
 
+## Cài thư viện tạo ảnh xem trước
+
+Tại thư mục gốc repository, cài Pillow vào đúng môi trường Python chạy cổng duyệt:
+
+```powershell
+python -m pip install -r tools/approval-ui/requirements.txt
+```
+
+Cài vào đúng môi trường Python chạy cổng duyệt, sau đó khởi động lại máy chủ. Cổng duyệt tạo WebP thu nhỏ theo yêu cầu; ảnh nguồn đăng Facebook vẫn giữ nguyên.
+
 ## Huỷ và thu hồi bài trên web Next.js
 
 - `delete_post.py`: chỉ Admin được xoá bài có trạng thái `Chờ duyệt`; các trạng thái khác bị từ chối ở backend.

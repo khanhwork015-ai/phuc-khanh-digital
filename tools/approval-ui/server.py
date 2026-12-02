@@ -5,8 +5,9 @@ Có tài khoản Admin / Khách, mã PIN 4 số bắt buộc trước mọi thao
 vòng đời: Chờ duyệt -> (Admin duyệt) -> Chờ khách duyệt -> (Khách duyệt) -> Đã duyệt
 -> Chờ đăng (đã hẹn giờ trong Javis) -> Đã đăng. Nhánh phụ: Sửa lại.
 
-Chỉ dùng thư viện chuẩn của Python. Mật khẩu và PIN lưu dạng băm PBKDF2-SHA256
-trong data/accounts.json (ngoài thư mục fanpages).
+Ảnh xem trước dùng Pillow; các nội dung khác dùng thư viện chuẩn của Python.
+Mật khẩu và PIN lưu dạng băm PBKDF2-SHA256 trong data/accounts.json
+(ngoài thư mục fanpages).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from contextlib import contextmanager, closing
 import base64
 import hashlib
 import hmac
+import io
 import json
 import mimetypes
 import os
@@ -30,6 +32,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -371,6 +374,67 @@ def resolve_image_paths(raw_images: Any, page_dir: Path, post_dir: Path) -> list
 def media_url(path: Path) -> str:
     rel = path.resolve().relative_to(FANPAGES_DIR.resolve()).as_posix()
     return f"/media/{urllib.parse.quote(rel)}"
+
+
+def image_version(path: Path) -> str:
+    stat = path.stat()
+    return f"{stat.st_mtime_ns:x}-{stat.st_size:x}"
+
+
+def preview_cache_path(path: Path, version: str) -> Path:
+    relative = path.relative_to(FANPAGES_DIR.resolve()).as_posix()
+    key = hashlib.sha256(relative.encode("utf-8")).hexdigest()
+    return DATA_DIR / "media-previews" / key / f"{version}.webp"
+
+
+def media_etag(path: Path, version: str, representation: str) -> str:
+    relative = path.relative_to(FANPAGES_DIR.resolve()).as_posix()
+    key = hashlib.sha256(f"{relative}\0{version}\0{representation}".encode("utf-8")).hexdigest()
+    return f'"{key}"'
+
+
+class PreviewImageError(ValueError):
+    pass
+
+
+def preview_image(path: Path, version: str) -> bytes:
+    cache_path = preview_cache_path(path, version)
+    if cache_path.is_file():
+        return cache_path.read_bytes()
+
+    from PIL import Image, ImageOps
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(path) as source:
+                if source.width * source.height > 80_000_000:
+                    raise ValueError("Ảnh quá lớn để tạo bản xem trước.")
+                image = ImageOps.exif_transpose(source)
+                image.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                if image.mode not in ("RGB", "RGBA"):
+                    image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+
+                output = io.BytesIO()
+                image.save(output, format="WEBP", quality=82, method=5)
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, ValueError) as exc:
+        raise PreviewImageError("Ảnh không hợp lệ hoặc quá lớn để tạo bản xem trước.") from exc
+
+    raw = output.getvalue()
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = cache_path.with_name(f".{cache_path.stem}-{secrets.token_hex(8)}.tmp")
+    try:
+        temporary.write_bytes(raw)
+        os.replace(temporary, cache_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    for stale in cache_path.parent.glob("*.webp"):
+        if stale != cache_path:
+            try:
+                stale.unlink(missing_ok=True)
+            except OSError:
+                continue
+    return raw
 
 
 def list_fanpages() -> list[dict[str, Any]]:
@@ -2033,7 +2097,8 @@ class ApprovalHandler(BaseHTTPRequestHandler):
 
     # ---- GET
     def do_GET(self) -> None:
-        path = urllib.parse.urlparse(self.path).path
+        request = urllib.parse.urlparse(self.path)
+        path = request.path
         if path in ("/", "/index.html"):
             raw = INDEX_HTML.read_bytes()
             self.send_response(HTTPStatus.OK)
@@ -2153,12 +2218,51 @@ class ApprovalHandler(BaseHTTPRequestHandler):
             if not ok:
                 self.send_json(HTTPStatus.NOT_FOUND, {"error": "Không tìm thấy tệp."})
                 return
-            ctype, _ = mimetypes.guess_type(str(target))
-            raw = target.read_bytes()
+            ext = target.suffix.lower()
+            wants_preview = urllib.parse.parse_qs(request.query).get("preview") == ["1"]
+            as_preview = wants_preview and ext in (".jpg", ".jpeg", ".png", ".webp")
+            version = image_version(target)
+            representation = "webp" if as_preview else "original"
+            etag = media_etag(target, version, representation)
+            requested_etags = (value.strip() for value in (self.headers.get("If-None-Match") or "").split(","))
+            if any(value == "*" or value.removeprefix("W/") == etag for value in requested_etags):
+                self.send_response(HTTPStatus.NOT_MODIFIED)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "private, no-cache, must-revalidate")
+                self.send_header("Vary", "Cookie")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                return
+            if as_preview:
+                try:
+                    raw = preview_image(target, version)
+                except PreviewImageError:
+                    self.send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "Không thể tạo ảnh xem trước."})
+                    return
+                except ModuleNotFoundError as exc:
+                    if exc.name != "PIL":
+                        raise
+                    self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                        "error": "Máy chủ chưa cài Pillow cho ảnh xem trước."
+                    })
+                    return
+                except OSError:
+                    self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Tạm thời không thể lưu ảnh xem trước."})
+                    return
+                ctype = "image/webp"
+            else:
+                ctype = {
+                    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                    ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
+                    ".mp4": "video/mp4",
+                }.get(ext) or mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                raw = target.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", ctype or "application/octet-stream")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Cache-Control", "private, max-age=600")
+            self.send_header("Cache-Control", "private, no-cache, must-revalidate")
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Cookie")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(raw)

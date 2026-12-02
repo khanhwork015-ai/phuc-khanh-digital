@@ -1065,7 +1065,9 @@ function renderGrid() {
     }
     if (!acts.length) foot = `<span class="done">${p.status === "Đã đăng" ? I.fb + "Bài đã lên Facebook" : p.status === "Sửa lại" ? I.edit + "Đội nội dung đang chỉnh sửa" : isModRole() ? I.ok + "Chế độ chỉ xem (Moderator)" : I.ok + "Không cần thao tác ở bước này"}</span>`;
     const logo = p.fanpage_logo ? `<img src="${esc(p.fanpage_logo)}" alt="">` : esc((p.fanpage_name || "?").charAt(0));
-    const img = p.images[0] ? `<div class="fb-img" data-zoom="${esc(p.images[0])}"><img src="${esc(p.images[0])}" alt="Ảnh bài viết" loading="lazy"></div>` : "";
+    const originalImage = p.images[0] || "";
+    const previewImage = originalImage ? `${originalImage}${originalImage.includes("?") ? "&" : "?"}preview=1` : "";
+    const img = previewImage ? `<div class="fb-img" data-zoom="${esc(originalImage)}"><img src="${esc(previewImage)}" alt="Ảnh bài viết" loading="lazy" decoding="async"></div>` : "";
     return `<article class="card" style="animation-delay:${Math.min(i, 8) * 40}ms">
       <div class="card-head"><span class="code" title="${esc(p.title)}">${esc(p.code)}</span><span class="badge" style="--c:${c}">${esc(statusLabel(p.status))}</span></div>
       ${progress(p)}
