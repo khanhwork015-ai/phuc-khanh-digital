@@ -723,10 +723,12 @@ def build_publish_text(rel_file: str, page_info: dict[str, Any], title: str, tok
         f"Các bước:\n"
         f"1. Chạy: python {srv} --prepare-publish \"{rel_file}\" --token {token}\n"
         f"   Lệnh này tự kiểm trạng thái 'Chờ đăng', chạy clean_before_post.py (làm sạch chữ, xoá metadata ảnh) "
-        f"và in JSON gồm page_id, photo (đường dẫn ảnh đã làm sạch trong vault) và message (caption sạch).\n"
+        f"và in JSON gồm page_id, tool, photo, photos (danh sách đường dẫn ảnh đã làm sạch trong vault) và message (caption sạch).\n"
         f"   Nếu JSON có ok=false thì DỪNG, không đăng, báo lại đúng lý do (thường là bài đã bị yêu cầu sửa).\n"
-        f"2. Có photo: gọi fb_page_photo(photo=<photo>, message=<message>, page_id=<page_id>). "
-        f"Không có ảnh: gọi fb_page_post(message=<message>, page_id=<page_id>).\n"
+        f"2. Đăng đúng theo `tool` trong JSON:\n"
+        f"   - `fb_page_album` (từ 2 ảnh trở lên): gọi fb_page_album(photos=<photos>, message=<message>, page_id=<page_id>).\n"
+        f"   - `fb_page_photo` (1 ảnh): gọi fb_page_photo(photo=<photo>, message=<message>, page_id=<page_id>).\n"
+        f"   - `fb_page_post` (không ảnh): gọi fb_page_post(message=<message>, page_id=<page_id>).\n"
         f"3. Đăng thành công: chạy python {srv} --mark-published \"{rel_file}\" --post-id <post_id trả về> --token {token}.\n"
         f"   Đăng lỗi: chạy python {srv} --mark-failed \"{rel_file}\" --reason \"<lỗi ngắn>\" --token {token}.\n"
         f"4. Báo ngắn bằng tiếng Việt: mã bài, Post ID, giờ đăng. Không dùng ký tự gạch dài."
@@ -1767,19 +1769,21 @@ def _prepare_publish_locked(rel_file: str, token: str) -> dict[str, Any]:
     finally:
         tmp_md.unlink(missing_ok=True)
     message = out_txt.read_text(encoding="utf-8").strip()
-    photo = ""
+    photos: list[str] = []
     images = resolve_image_paths(meta.get("images"), page_dir, target.parent)
-    if images:
-        src = images[0]
-        out_img = page_dir / "da-lam-sach" / "anh" / f"{target.stem}{src.suffix.lower()}"
+    for idx, src in enumerate(images[:10]):
+        suffix = "" if idx == 0 else f"-{idx + 1}"
+        out_img = page_dir / "da-lam-sach" / "anh" / f"{target.stem}{suffix}{src.suffix.lower()}"
         out_img.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, str(CLEAN_SCRIPT), "--image", str(src), "--out", str(out_img)],
                        check=True, capture_output=True, timeout=120)
-        photo = out_img.resolve().relative_to(BRAIN_ROOT.resolve()).as_posix()
+        photos.append(out_img.resolve().relative_to(BRAIN_ROOT.resolve()).as_posix())
+    photo = photos[0] if photos else ""
+    tool = "fb_page_album" if len(photos) >= 2 else ("fb_page_photo" if photo else "fb_page_post")
     if "\u2014" in message:
         message = message.replace("\u2014", "-")
-    return {"ok": True, "page_id": page_info["page_id"], "photo": photo, "message": message,
-            "tool": "fb_page_photo" if photo else "fb_page_post"}
+    return {"ok": True, "page_id": page_info["page_id"], "photo": photo, "photos": photos, "message": message,
+            "tool": tool}
 
 
 def require_web_admin(username):
