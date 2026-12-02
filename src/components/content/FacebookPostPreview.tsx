@@ -2,6 +2,7 @@
 
 import { Globe, MessageCircle, Share2, ThumbsUp } from "lucide-react";
 import { useState } from "react";
+import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 const PREVIEW_CHARS = 140;
@@ -46,7 +47,13 @@ export function FacebookPostPreview({
       <div className="flex items-center gap-3 px-4 pt-3.5 pb-2.5">
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={logoUrl} alt={pageName} className="size-10 shrink-0 rounded-full bg-white object-cover" />
+          <img
+            src={toMediaVariant(logoUrl, "thumb")}
+            alt={pageName}
+            loading="lazy"
+            decoding="async"
+            className="size-10 shrink-0 rounded-full bg-white object-cover"
+          />
         ) : (
           <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent font-bold text-canvas">
             {pageName.charAt(0).toUpperCase()}
@@ -97,32 +104,17 @@ export function FacebookPostPreview({
       </div>
 
       {shown.length > 0 && (
-        <div className={cn("grid gap-0.5 bg-canvas", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+        <div className={cn("grid gap-0.5 bg-elevated", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
           {shown.map((url, i) => (
-            <button
+            <LazyFeedImage
               key={url}
-              type="button"
+              previewUrl={toMediaVariant(url, "preview")}
+              alt={`Ảnh ${i + 1}`}
+              single={shown.length === 1}
+              spanTwo={shown.length === 3 && i === 0}
+              extra={extra > 0 && i === shown.length - 1 ? extra : 0}
               onClick={() => onOpenImage?.(url)}
-              className={cn(
-                "relative block w-full overflow-hidden bg-canvas focus:outline-none",
-                shown.length === 3 && i === 0 && "col-span-2",
-              )}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={url}
-                alt={`Ảnh ${i + 1}`}
-                className={cn(
-                  "w-full",
-                  shown.length === 1 ? "max-h-[520px] object-contain" : "h-56 object-cover",
-                )}
-              />
-              {extra > 0 && i === shown.length - 1 && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-3xl font-bold text-white">
-                  +{extra}
-                </span>
-              )}
-            </button>
+            />
           ))}
         </div>
       )}
@@ -139,6 +131,60 @@ export function FacebookPostPreview({
         </span>
       </div>
     </div>
+  );
+}
+
+function LazyFeedImage({
+  previewUrl,
+  alt,
+  single,
+  spanTwo,
+  extra,
+  onClick,
+}: {
+  previewUrl: string;
+  alt: string;
+  single: boolean;
+  spanTwo: boolean;
+  extra: number;
+  onClick: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "relative block w-full overflow-hidden bg-elevated focus:outline-none",
+        single ? "min-h-[220px]" : "h-56",
+        spanTwo && "col-span-2",
+      )}
+    >
+      {!loaded && <span aria-hidden="true" className="absolute inset-0 animate-pulse bg-elevated" />}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth > 0 && !loaded) setLoaded(true);
+        }}
+        src={previewUrl}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        className={cn(
+          "w-full transition-opacity duration-200",
+          single ? "max-h-[520px] object-contain" : "h-56 object-cover",
+          loaded ? "opacity-100" : "opacity-0",
+        )}
+      />
+      {extra > 0 && (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-3xl font-bold text-white">
+          +{extra}
+        </span>
+      )}
+    </button>
   );
 }
 

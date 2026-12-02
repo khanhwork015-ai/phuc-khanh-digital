@@ -3,6 +3,7 @@
 import { CheckCircle2, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
+import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
@@ -454,17 +455,53 @@ export function PostReviewModal({
       )}
 
       {lightbox && (
-        <div
-          className="fixed inset-0 z-[70] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
-          onClick={(e) => {
-            e.stopPropagation();
-            setLightbox(null);
-          }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={lightbox} alt="Xem ảnh phóng to" className="max-h-[92vh] max-w-[95vw] rounded-xl object-contain" />
-        </div>
+        <LightboxImage url={lightbox} onClose={() => setLightbox(null)} />
       )}
     </>
+  );
+}
+
+function LightboxImage({ url, onClose }: { url: string; onClose: () => void }) {
+  const [fullLoaded, setFullLoaded] = useState(false);
+  const previewUrl = toMediaVariant(url, "preview");
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div className="relative flex max-h-[92vh] max-w-[95vw] items-center justify-center">
+        {!fullLoaded && previewUrl !== url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={previewUrl}
+            alt="Đang tải ảnh gốc"
+            className="max-h-[92vh] max-w-[95vw] rounded-xl object-contain opacity-80 blur-[1px]"
+          />
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0 && !fullLoaded) setFullLoaded(true);
+          }}
+          src={url}
+          alt="Xem ảnh phóng to"
+          decoding="async"
+          onLoad={() => setFullLoaded(true)}
+          className={cn(
+            "max-h-[92vh] max-w-[95vw] rounded-xl object-contain transition-opacity duration-200",
+            !fullLoaded && previewUrl !== url ? "absolute inset-0 m-auto opacity-0" : "opacity-100",
+          )}
+        />
+        {!fullLoaded && (
+          <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
+            Đang tải ảnh gốc…
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

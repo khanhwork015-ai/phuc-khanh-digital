@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ContentStatus } from "@/db/types";
@@ -232,7 +232,15 @@ export function customerActions(post: Pick<BridgePost, "status">): BridgeAction[
 }
 
 export function mediaUrlFor(rel: string): string {
-  return `/api/local-media?path=${encodeURIComponent(rel)}`;
+  const base = `/api/local-media?path=${encodeURIComponent(rel)}`;
+  try {
+    const dir = process.env.JAVIS_FANPAGES_DIR?.trim();
+    if (!dir) return base;
+    const stat = statSync(path.resolve(dir, rel));
+    return `${base}&v=${Math.trunc(stat.mtimeMs)}`;
+  } catch {
+    return base;
+  }
 }
 
 /** "2026-11-25 20:30" (server local time) to ISO. */

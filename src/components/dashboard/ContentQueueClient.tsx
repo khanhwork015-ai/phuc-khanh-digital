@@ -8,6 +8,7 @@ import { PostReviewModal, type ReviewAction } from "@/components/content/PostRev
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { scheduleError } from "@/lib/publish-policy";
+import { toMediaVariant } from "@/lib/media-url";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { CyclePlanPanel } from "@/components/review/CyclePlanPanel";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
@@ -34,6 +35,8 @@ type ContentRow = {
   editable: boolean;
   actions: ReviewAction[];
 };
+
+const BATCH_SIZE = 6;
 
 const statusLabel: Record<string, string> = {
   pending_review: "Chờ duyệt (Nội bộ)",
@@ -209,14 +212,41 @@ export function ContentQueueClient({
         : brandAndSearchFiltered.filter((i) => i.status === filter),
     [brandAndSearchFiltered, filter],
   );
+  const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const visibleItems = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+
+  useEffect(() => {
+    setVisibleCount(BATCH_SIZE);
+  }, [filter, brandFilter, search]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || visibleCount >= filtered.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(filtered.length, prev + BATCH_SIZE));
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visibleCount, filtered.length]);
 
   const jumpToReview = useCallback((id: string) => {
     setJumpTargetId(id);
-    if (!filtered.some((item) => item.id === id)) {
+    const idx = filtered.findIndex((item) => item.id === id);
+    if (idx >= 0) {
+      setVisibleCount((prev) => Math.max(prev, idx + BATCH_SIZE));
+    } else {
       setFilter("all");
       setSearch("");
+      const allIdx = brandAndSearchFiltered.findIndex((item) => item.id === id);
+      if (allIdx >= 0) setVisibleCount((prev) => Math.max(prev, allIdx + BATCH_SIZE));
     }
-  }, [filtered]);
+  }, [filtered, brandAndSearchFiltered]);
 
   useEffect(() => {
     if (!jumpTargetId) return;
@@ -365,7 +395,7 @@ export function ContentQueueClient({
                   {activeBrand ? (
                     activeBrand.logoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={activeBrand.logoUrl} alt="" className="size-4 shrink-0 rounded-full bg-white object-cover" />
+                      <img src={toMediaVariant(activeBrand.logoUrl, "thumb")} alt="" loading="lazy" decoding="async" className="size-4 shrink-0 rounded-full bg-white object-cover" />
                     ) : (
                       <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-elevated text-[10px] font-bold text-accent">
                         {activeBrand.name.charAt(0).toUpperCase()}
@@ -443,7 +473,7 @@ export function ContentQueueClient({
                         <span className="flex min-w-0 items-center gap-2">
                           {b.logoUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={b.logoUrl} alt="" className="size-4 shrink-0 rounded-full bg-white object-cover" />
+                            <img src={toMediaVariant(b.logoUrl, "thumb")} alt="" loading="lazy" decoding="async" className="size-4 shrink-0 rounded-full bg-white object-cover" />
                           ) : (
                             <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-elevated text-[10px] font-bold text-accent">
                               {b.name.charAt(0).toUpperCase()}
@@ -530,8 +560,9 @@ export function ContentQueueClient({
           )}
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          {filtered.map((item) => (
+          {visibleItems.map((item) => (
             <div key={item.id} id={`review-post-${item.id}`} className="scroll-mt-6">
               <PostReviewModal
               inline
@@ -653,6 +684,18 @@ export function ContentQueueClient({
             </div>
           ))}
         </div>
+        {visibleCount < filtered.length && (
+          <div ref={loadMoreRef} className="flex justify-center py-4">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => Math.min(filtered.length, prev + BATCH_SIZE))}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-5 text-xs font-semibold text-fg hover:border-line-strong"
+            >
+              Xem thêm ({filtered.length - visibleItems.length} bài còn lại)
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );
