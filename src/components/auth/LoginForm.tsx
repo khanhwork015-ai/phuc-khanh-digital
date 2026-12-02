@@ -108,9 +108,11 @@ export function LoginForm({ nextPath, surface = "combined", initialUsername = ""
                 name="username"
                 type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 required
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => setUsername(e.target.value.toLowerCase())}
                 placeholder="Nhập tên đăng nhập"
                 className="h-11 w-full rounded-xl border border-line bg-canvas pl-10 pr-3.5 text-sm text-fg placeholder:text-fg-3 transition-colors focus:border-accent focus:outline-none"
               />

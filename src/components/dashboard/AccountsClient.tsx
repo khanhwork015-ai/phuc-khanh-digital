@@ -473,10 +473,10 @@ export function AccountsClient({
               <div>
                 <label htmlFor="create-account-username" className="mb-1 block text-xs font-medium text-fg-2">Tên đăng nhập *</label>
                 <input
-                  id="create-account-username" name="username" autoComplete="username" spellCheck={false}
+                  id="create-account-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
                   required
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
                   placeholder="VD: shin.aios hoặc mod.linh"
                   className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
                 />

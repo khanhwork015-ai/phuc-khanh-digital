@@ -5,6 +5,7 @@ export const loginSchema = z.object({
   username: z
     .string()
     .trim()
+    .toLowerCase()
     .min(3, "Vui lòng nhập tên đăng nhập (tối thiểu 3 ký tự).")
     .max(50, "Tên đăng nhập không vượt quá 50 ký tự."),
   password: z
@@ -18,9 +19,10 @@ export const createAccountSchema = z
     username: z
       .string()
       .trim()
+      .toLowerCase()
       .min(3, "Tên đăng nhập tối thiểu 3 ký tự.")
       .max(50, "Tên đăng nhập tối đa 50 ký tự.")
-      .regex(/^[a-zA-Z0-9._-]+$/, "Tên đăng nhập chỉ chứa chữ, số, dấu chấm, gạch dưới hoặc gạch ngang."),
+      .regex(/^[a-z0-9._-]+$/, "Tên đăng nhập chỉ chứa chữ, số, dấu chấm, gạch dưới hoặc gạch ngang."),
     password: z
       .string()
       .min(8, "Mật khẩu tối thiểu 8 ký tự.")

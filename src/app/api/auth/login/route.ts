@@ -37,21 +37,27 @@ export async function POST(req: Request) {
   const { username, password } = parsed.data;
   const db = getSqliteDb();
 
-  const user = db
+  const matchedUsers = db
     .prepare(
       `SELECT id, username, password_hash, role, is_active, customer_id
-       FROM users WHERE username = ? LIMIT 1`,
+       FROM users WHERE lower(username) = ? LIMIT 2`,
     )
-    .get(username) as
-    | {
-        id: string;
-        username: string;
-        password_hash: string;
-        role: UserRole;
-        is_active: number;
-        customer_id: string | null;
-      }
-    | undefined;
+    .all(username) as Array<{
+    id: string;
+    username: string;
+    password_hash: string;
+    role: UserRole;
+    is_active: number;
+    customer_id: string | null;
+  }>;
+
+  if (matchedUsers.length > 1) {
+    return NextResponse.json(
+      { ok: false, message: "Tên đăng nhập đang bị trùng lặp hoa/thường. Vui lòng liên hệ Admin xử lý." },
+      { status: 409 },
+    );
+  }
+  const user = matchedUsers[0];
 
   if (!user || !verifyPassword(password, user.password_hash)) {
     return NextResponse.json(

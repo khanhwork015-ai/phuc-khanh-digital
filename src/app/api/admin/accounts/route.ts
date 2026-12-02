@@ -72,6 +72,9 @@ export async function POST(req: Request) {
   }
 
   const db = getSqliteDb();
+  if (db.prepare("SELECT id FROM users WHERE lower(username) = ? LIMIT 1").get(parsed.data.username)) {
+    return NextResponse.json({ ok: false, message: "Tên đăng nhập đã tồn tại." }, { status: 409 });
+  }
   const customerIds = ["CUSTOMER", "MODERATOR", "DIRECTOR"].includes(parsed.data.role)
     ? [...new Set(parsed.data.customerIds ?? (parsed.data.customerId ? [parsed.data.customerId] : []))] : [];
   const linkedCustomerId = parsed.data.role === "CUSTOMER" ? customerIds[0] ?? null : null;
