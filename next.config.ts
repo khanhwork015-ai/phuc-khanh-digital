@@ -11,6 +11,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  images: { unoptimized: true },
   serverExternalPackages: ["node:sqlite"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
