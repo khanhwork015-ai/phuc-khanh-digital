@@ -16,7 +16,6 @@ export function usesNativeScroll(pathname: string): boolean {
 }
 
 export type MotionEnv = {
-  reducedMotion: boolean;
   finePointer: boolean;
   width: number;
   webgl: boolean;
@@ -35,8 +34,8 @@ function hasWebGL(): boolean {
 }
 
 /** Các điều kiện rẻ cho 3D đã đạt chưa (dùng để quyết định có cần dò WebGL hay không). */
-export function needsWebGLProbe(env: Pick<MotionEnv, "reducedMotion" | "finePointer" | "width">): boolean {
-  return env.finePointer && env.width >= HEAVY_MOTION_MIN_WIDTH && !env.reducedMotion;
+export function needsWebGLProbe(env: Pick<MotionEnv, "finePointer" | "width">): boolean {
+  return env.finePointer && env.width >= HEAVY_MOTION_MIN_WIDTH;
 }
 
 /**
@@ -46,7 +45,6 @@ export function needsWebGLProbe(env: Pick<MotionEnv, "reducedMotion" | "finePoin
  */
 export function readMotionEnv(options: { probeWebGL?: boolean } = {}): MotionEnv {
   const base = {
-    reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     finePointer: window.matchMedia("(hover: hover) and (pointer: fine)").matches,
     width: window.innerWidth,
   };
@@ -54,23 +52,22 @@ export function readMotionEnv(options: { probeWebGL?: boolean } = {}): MotionEnv
 }
 
 export function allowsHeavyMotion(env: MotionEnv): boolean {
-  return !env.reducedMotion && env.width >= HEAVY_MOTION_MIN_WIDTH;
+  return env.width >= HEAVY_MOTION_MIN_WIDTH;
 }
 
 export function canUse3D(env: MotionEnv): boolean {
-  return env.finePointer && env.width >= HEAVY_MOTION_MIN_WIDTH && env.webgl && !env.reducedMotion;
+  return env.finePointer && env.width >= HEAVY_MOTION_MIN_WIDTH && env.webgl;
 }
 
 /**
- * Chế độ 3D rút gọn cho mobile/tablet: chỉ cần WebGL và không bật giảm chuyển động.
+ * Chế độ 3D rút gọn cho mobile/tablet: chỉ cần WebGL.
  * Dùng ít hạt hơn, DPR thấp hơn và không lắng nghe con trỏ chuột.
  */
-export function canUseLite3D(env: Pick<MotionEnv, "reducedMotion" | "webgl">): boolean {
-  return env.webgl && !env.reducedMotion;
+export function canUseLite3D(env: Pick<MotionEnv, "webgl">): boolean {
+  return env.webgl;
 }
 
 export function getLenisOptions(env: MotionEnv, touchEnabled: boolean): LenisOptions | null {
-  if (env.reducedMotion) return null;
   if (!env.finePointer && !touchEnabled) return null;
 
   const base: LenisOptions = {

@@ -1,7 +1,7 @@
 "use client";
 
 import Lenis from "lenis";
-import { LazyMotion, MotionConfig } from "motion/react";
+import { LazyMotion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { getLenisOptions, readMotionEnv, SMOOTH_SCROLL_TOUCH, usesNativeScroll } from "@/lib/motion-env";
@@ -54,7 +54,7 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
       lenisRef.current.scrollTo(target);
       return;
     }
-    const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    const behavior: ScrollBehavior = "smooth";
     const el =
       typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
     if (typeof el === "number") {
@@ -66,9 +66,7 @@ export function SmoothScrollProvider({ children }: { children: React.ReactNode }
 
   return (
     <SmoothScrollContext.Provider value={scrollTo}>
-      <LazyMotion features={loadMotionFeatures} strict>
-        <MotionConfig reducedMotion="user">{children}</MotionConfig>
-      </LazyMotion>
+      <LazyMotion features={loadMotionFeatures} strict>{children}</LazyMotion>
     </SmoothScrollContext.Provider>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { m, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { m, useMotionValue, useSpring } from "motion/react";
 import { useEffect, useState } from "react";
 
 /**
@@ -8,7 +8,6 @@ import { useEffect, useState } from "react";
  * Tự phóng to vòng ngoài khi rê qua link/button để tạo phản hồi tinh tế.
  */
 export function MagneticCursor() {
-  const still = useReducedMotion() === true;
   const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -20,11 +19,11 @@ export function MagneticCursor() {
 
   useEffect(() => {
     const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
-    const update = () => setEnabled(mq.matches && !still);
+    const update = () => setEnabled(mq.matches);
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, [still]);
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;

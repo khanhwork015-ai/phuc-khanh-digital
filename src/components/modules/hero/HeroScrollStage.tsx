@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown } from "lucide-react";
-import { m, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
+import { m, useScroll, useSpring, useTransform } from "motion/react";
 import { useRef, type ReactNode } from "react";
 import { useHeavyMotion } from "@/components/motion/useHeavyMotion";
 
@@ -15,7 +15,6 @@ type HeroScrollStageProps = { text: ReactNode; bell: ReactNode };
  */
 export function HeroScrollStage({ text, bell }: HeroScrollStageProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const still = useReducedMotion() === true;
   const heavy = useHeavyMotion();
 
   const { scrollYProgress } = useScroll({
@@ -24,15 +23,15 @@ export function HeroScrollStage({ text, bell }: HeroScrollStageProps) {
   });
   const progress = useSpring(scrollYProgress, { stiffness: 105, damping: 24, mass: 0.45 });
 
-  const textY = useTransform(progress, [0, 1], still ? [0, 0] : heavy ? [0, -100] : [0, -32]);
-  const textOpacity = useTransform(progress, [0, 0.65, 1], still ? [1, 1, 1] : [1, 0.95, 0.1]);
+  const textY = useTransform(progress, [0, 1], heavy ? [0, -100] : [0, -32]);
+  const textOpacity = useTransform(progress, [0, 0.65, 1], [1, 0.95, 0.1]);
 
-  const bellY = useTransform(progress, [0, 1], still ? [0, 0] : heavy ? [0, -40] : [0, -24]);
-  const bellScale = useTransform(progress, [0, 0.45, 1], still ? [1, 1, 1] : heavy ? [1, 1.18, 0.8] : [1, 1.06, 0.9]);
-  const bellOpacity = useTransform(progress, [0, 0.72, 1], still ? [1, 1, 1] : [1, 1, 0.2]);
+  const bellY = useTransform(progress, [0, 1], heavy ? [0, -40] : [0, -24]);
+  const bellScale = useTransform(progress, [0, 0.45, 1], heavy ? [1, 1.18, 0.8] : [1, 1.06, 0.9]);
+  const bellOpacity = useTransform(progress, [0, 0.72, 1], [1, 1, 0.2]);
 
-  const stageScale = useTransform(progress, [0, 0.65, 1], still ? [1, 1, 1] : heavy ? [1, 0.98, 0.9] : [1, 0.98, 0.95]);
-  const cueOpacity = useTransform(progress, [0, 0.14], still ? [0, 0] : [1, 0]);
+  const stageScale = useTransform(progress, [0, 0.65, 1], heavy ? [1, 0.98, 0.9] : [1, 0.98, 0.95]);
+  const cueOpacity = useTransform(progress, [0, 0.14], [1, 0]);
 
   return (
     <div ref={ref} className="relative lg:h-[185vh]">

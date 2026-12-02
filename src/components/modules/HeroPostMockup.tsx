@@ -12,7 +12,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import Image from "next/image";
-import { AnimatePresence, m, useInView, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { heroMockPost, heroMockPosts } from "@/data/site-config";
 import { easeOutExpo } from "@/lib/theme";
@@ -60,7 +60,6 @@ const pageTurnVariants = {
 export function HeroPostMockup() {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { margin: "-40px" });
-  const reduce = useReducedMotion();
   const [cursor, setCursor] = useState<{ postIndex: number; stage: number; direction: 1 | -1 }>({
     postIndex: 0,
     stage: 0,
@@ -143,12 +142,12 @@ export function HeroPostMockup() {
           <m.div
             key={post.id}
             custom={cursor.direction}
-            variants={reduce ? undefined : pageTurnVariants}
-            initial={reduce ? false : "enter"}
+            variants={pageTurnVariants}
+            initial="enter"
             animate="center"
-            exit={reduce ? undefined : "exit"}
-            transition={{ duration: reduce ? 0.12 : 0.48, ease: easeOutExpo }}
-            style={reduce ? undefined : { backfaceVisibility: "hidden", transformStyle: "preserve-3d" }}
+            exit="exit"
+            transition={{ duration: 0.48, ease: easeOutExpo }}
+            style={{ backfaceVisibility: "hidden", transformStyle: "preserve-3d" }}
             className="relative z-10 rounded-2xl border border-line-strong bg-surface/95 p-2.5 shadow-xl shadow-black/30 backdrop-blur-md"
           >
         {/* Thanh trạng thái */}
@@ -202,7 +201,7 @@ export function HeroPostMockup() {
             </span>
           </header>
 
-          <Caption key={post.id} text={post.caption} typing={current === "writing" && !reduce} />
+          <Caption key={post.id} text={post.caption} typing={current === "writing"} />
 
           {/* Ảnh */}
           <div className="relative mt-3 aspect-[4/3] overflow-hidden border-y border-line bg-elevated">

@@ -61,7 +61,7 @@ export function FloatingContactBar() {
         onClick={() => setOpen((value) => !value)}
         className="flex size-14 touch-manipulation items-center justify-center rounded-full bg-accent text-canvas transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
       >
-        <span className="origin-top motion-safe:animate-[contact-bell-ring_1.2s_ease-in-out_2]" aria-hidden>
+        <span className="origin-top animate-[contact-bell-ring_1.2s_ease-in-out_2]" aria-hidden>
           <Bell size={24} strokeWidth={1.75} />
         </span>
       </button>
@@ -77,7 +77,7 @@ export function FloatingContactBar() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 12, transition: { duration: 0.15 } }}
               transition={{ duration: 0.22, ease: easeOutExpo }}
-              className="absolute bottom-[calc(100%+0.75rem)] right-0 max-h-[calc(100dvh-6.5rem)] w-72 max-w-[calc(100vw-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-surface motion-reduce:transform-none! sm:w-80"
+              className="absolute bottom-[calc(100%+0.75rem)] right-0 max-h-[calc(100dvh-6.5rem)] w-72 max-w-[calc(100vw-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-surface sm:w-80"
             >
               <div className="flex items-center justify-between gap-4 border-b border-line py-2 pl-4 pr-2">
                 <p className="text-sm font-semibold text-fg">Liên hệ nhanh</p>

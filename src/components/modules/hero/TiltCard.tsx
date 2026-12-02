@@ -1,6 +1,6 @@
 "use client";
 
-import { m, useMotionTemplate, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { m, useMotionTemplate, useMotionValue, useSpring } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +15,6 @@ type TiltCardProps = {
  * Trên mobile/touch hoặc Reduce Motion, tự động giữ phẳng mượt mà.
  */
 export function TiltCard({ children, maxDeg = 6, className }: TiltCardProps) {
-  const still = useReducedMotion() === true;
   const [finePointer, setFinePointer] = useState(false);
 
   const rxTarget = useMotionValue(0);
@@ -35,7 +34,7 @@ export function TiltCard({ children, maxDeg = 6, className }: TiltCardProps) {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  const enabled = finePointer && !still;
+  const enabled = finePointer;
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!enabled) return;

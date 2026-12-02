@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowUpRight } from "lucide-react";
-import { useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { showcaseBrandsData, type ShowcaseBrand } from "@/data/brand-showcase-3d";
 import { cn } from "@/lib/utils";
@@ -76,7 +75,6 @@ function lerp(a: number, b: number, t: number): number {
 export function BrandShowcase3D() {
   const brands = showcaseBrandsData;
   const total = brands.length;
-  const reduce = useReducedMotion() === true;
 
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -216,7 +214,7 @@ export function BrandShowcase3D() {
 
   // Main 60fps animation loop (GPU transforms + 2D particle canvas)
   useEffect(() => {
-    if (!inView || reduce) return;
+    if (!inView) return;
 
     let rafId = 0;
     const startLoop = (now: number) => {
@@ -395,7 +393,7 @@ export function BrandShowcase3D() {
 
     rafId = requestAnimationFrame(startLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [inView, reduce, config, total, brands, burstFirework, scheduleSpinTo]);
+  }, [inView, config, total, brands, burstFirework, scheduleSpinTo]);
 
   function handleMouseMove(e: React.MouseEvent<HTMLElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -447,7 +445,7 @@ export function BrandShowcase3D() {
   useEffect(() => {
     const onWinMove = (e: PointerEvent) => {
       const d = dragRef.current;
-      if (!d.active || reduce) return;
+      if (!d.active) return;
       const dx = e.clientX - d.startX;
       if (!d.moved && Math.abs(dx) > 6) {
         d.moved = true;
@@ -476,10 +474,10 @@ export function BrandShowcase3D() {
       window.removeEventListener("pointerup", onWinUp);
       window.removeEventListener("pointercancel", onWinUp);
     };
-  }, [reduce, config.radiusX, finishDrag]);
+  }, [config.radiusX, finishDrag]);
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (reduce || e.button > 0) return;
+    if (e.button > 0) return;
     const now = performance.now();
     dragRef.current = {
       active: true,
@@ -494,7 +492,7 @@ export function BrandShowcase3D() {
   }
 
   const activeBrand: ShowcaseBrand = brands[pinnedIndex] ?? brands[0];
-  const showShowcaseOverlay = !reduce && phase === "SHOWCASE";
+  const showShowcaseOverlay = phase === "SHOWCASE";
   const layerIndices = useMemo(
     () => Array.from({ length: config.extrudeLayers }, (_, idx) => idx + 1),
     [config.extrudeLayers],
@@ -521,135 +519,93 @@ export function BrandShowcase3D() {
           </p>
         </div>
 
-        {reduce ? (
-          /* Reduced-motion fallback: nhẹ nhàng, không xoay hay pháo hoa */
-          <div className="mt-10 flex flex-col items-center gap-6">
-            <div className="flex flex-wrap items-center justify-center gap-4">
-              {brands.map((brand, idx) => (
-                <button
-                  key={brand.id}
-                  type="button"
-                  onClick={() => setPinnedIndex(idx)}
-                  aria-label={`Xem thương hiệu ${brand.name}`}
-                  className={cn(
-                    "flex size-20 items-center justify-center rounded-2xl border p-2 transition-opacity",
-                    idx === pinnedIndex ? "border-accent bg-surface opacity-100" : "border-line bg-surface/60 opacity-65 hover:opacity-100",
-                  )}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={logoUrls[idx]} alt={brand.name} className="size-full rounded-xl object-contain" />
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-col items-center gap-3 text-center">
-              <div>
-                <p className="text-lg font-bold text-fg">{activeBrand.name}</p>
-                <p className="font-mono text-xs text-fg-3">{activeBrand.category}</p>
-              </div>
-              <a
-                href={activeBrand.fanpageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group inline-flex min-h-[44px] items-center gap-2 rounded-full border border-line-accent bg-accent-muted px-4 py-2 text-xs font-semibold text-accent transition-all duration-200 hover:-translate-y-0.5 hover:border-accent hover:bg-accent hover:text-canvas hover:shadow-lg hover:shadow-accent/20"
-              >
-                <span>Đi đến Fanpage của {activeBrand.name}</span>
-                <ArrowUpRight
-                  size={15}
-                  strokeWidth={2}
-                  aria-hidden
-                  className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                />
-              </a>
-            </div>
-          </div>
-        ) : (
-          <div
-            className="relative mt-6 flex flex-col items-center select-none touch-pan-y cursor-grab active:cursor-grabbing"
-            onPointerDown={handlePointerDown}
-          >
-            {/* Lớp hào quang & pháo hoa nằm hoàn toàn phía sau sân khấu 3D (z-0) */}
-            <div className="pointer-events-none relative flex h-[310px] w-full items-center justify-center sm:h-[360px] lg:h-[420px]">
-              {/* Conic Sunburst Rays */}
-              <div
-                aria-hidden
-                style={{
-                  background: `repeating-conic-gradient(from 0deg, ${activeBrand.accentColor}44 0deg 8deg, transparent 8deg 24deg)`,
+        <div
+          className="relative mt-6 flex flex-col items-center select-none touch-pan-y cursor-grab active:cursor-grabbing"
+          onPointerDown={handlePointerDown}
+        >
+          {/* Lớp hào quang & pháo hoa nằm hoàn toàn phía sau sân khấu 3D (z-0) */}
+          <div className="pointer-events-none relative flex h-[310px] w-full items-center justify-center sm:h-[360px] lg:h-[420px]">
+            {/* Conic Sunburst Rays */}
+            <div
+              aria-hidden
+              style={{
+                background: `repeating-conic-gradient(from 0deg, ${activeBrand.accentColor}44 0deg 8deg, transparent 8deg 24deg)`,
+              }}
+              className={cn(
+                "pk-brand3d-rays pointer-events-none absolute left-1/2 top-1/2 z-0 size-[340px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-700 sm:size-[440px] lg:size-[520px]",
+                showShowcaseOverlay ? "scale-100 opacity-100" : "scale-0 opacity-0",
+              )}
+            />
+
+            {/* Canvas Sparkles */}
+            <canvas
+              ref={canvasRef}
+              width={600}
+              height={600}
+              aria-hidden
+              className="pointer-events-none absolute left-1/2 top-1/2 z-0 size-[340px] -translate-x-1/2 -translate-y-1/2 sm:size-[440px] lg:size-[520px]"
+            />
+
+            {/* Sân khấu quỹ đạo 3D nằm phía trên hào quang (z-10) */}
+            <div className="pk-brand3d-stage pointer-events-auto relative z-10 flex size-full items-center justify-center">
+
+            {/* 8 vật thể logo 3D */}
+            {brands.map((brand, idx) => (
+              <button
+                key={brand.id}
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
                 }}
-                className={cn(
-                  "pk-brand3d-rays pointer-events-none absolute left-1/2 top-1/2 z-0 size-[340px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform duration-700 sm:size-[440px] lg:size-[520px]",
-                  showShowcaseOverlay ? "scale-100 opacity-100" : "scale-0 opacity-0",
-                )}
-              />
+                type="button"
+                onClick={() => {
+                  if (dragRef.current.suppressClick) return;
+                  if (idx !== pinnedIndex || phase !== "SHOWCASE") {
+                    scheduleSpinTo(idx, true);
+                  }
+                }}
+                aria-label={`Chọn thương hiệu ${brand.name}`}
+                style={{
+                  width: config.baseSize,
+                  height: config.baseSize,
+                  left: "50%",
+                  top: "50%",
+                  marginLeft: -config.baseSize / 2,
+                  marginTop: -config.baseSize / 2,
+                }}
+                className="pk-brand3d-bell absolute cursor-pointer focus-visible:outline-accent"
+              >
+                {/* Extrusion Body Layers: thân khối huy hiệu 3D đồng nhất */}
+                {layerIndices.map((layer) => (
+                  <span
+                    key={layer}
+                    aria-hidden
+                    style={{
+                      transform: `translate3d(0, 0, ${-(layer * 2)}px)`,
+                    }}
+                    className="pointer-events-none absolute inset-0 block rounded-2xl border border-amber-900/40 bg-gradient-to-br from-[#d9b45a] via-[#8c6216] to-[#452e06]"
+                  />
+                ))}
 
-              {/* Canvas Sparkles */}
-              <canvas
-                ref={canvasRef}
-                width={600}
-                height={600}
-                aria-hidden
-                className="pointer-events-none absolute left-1/2 top-1/2 z-0 size-[340px] -translate-x-1/2 -translate-y-1/2 sm:size-[440px] lg:size-[520px]"
-              />
-
-              {/* Sân khấu quỹ đạo 3D nằm phía trên hào quang (z-10) */}
-              <div className="pk-brand3d-stage pointer-events-auto relative z-10 flex size-full items-center justify-center">
-
-              {/* 8 vật thể logo 3D */}
-              {brands.map((brand, idx) => (
-                <button
-                  key={brand.id}
-                  ref={(el) => {
-                    itemRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  onClick={() => {
-                    if (dragRef.current.suppressClick) return;
-                    if (idx !== pinnedIndex || phase !== "SHOWCASE") {
-                      scheduleSpinTo(idx, true);
-                    }
-                  }}
-                  aria-label={`Chọn thương hiệu ${brand.name}`}
-                  style={{
-                    width: config.baseSize,
-                    height: config.baseSize,
-                    left: "50%",
-                    top: "50%",
-                    marginLeft: -config.baseSize / 2,
-                    marginTop: -config.baseSize / 2,
-                  }}
-                  className="pk-brand3d-bell absolute cursor-pointer focus-visible:outline-accent"
-                >
-                  {/* Extrusion Body Layers: thân khối huy hiệu 3D đồng nhất */}
-                  {layerIndices.map((layer) => (
-                    <span
-                      key={layer}
-                      aria-hidden
-                      style={{
-                        transform: `translate3d(0, 0, ${-(layer * 2)}px)`,
-                      }}
-                      className="pointer-events-none absolute inset-0 block rounded-2xl border border-amber-900/40 bg-gradient-to-br from-[#d9b45a] via-[#8c6216] to-[#452e06]"
-                    />
-                  ))}
-
-                  {/* Layer 0: Mặt trước khung trắng đồng nhất + Specular Sheen */}
-                  <span className="pk-brand3d-face relative flex size-full items-center justify-center overflow-hidden rounded-2xl border border-amber-500/40 bg-white p-2.5 shadow-[0_18px_35px_rgba(0,0,0,0.45)]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={logoUrls[idx]}
-                      alt={brand.name}
-                      crossOrigin="anonymous"
-                      className="size-full object-contain"
-                    />
-                    <span
-                      ref={(el) => {
-                        sheenRefs.current[idx] = el;
-                      }}
-                      aria-hidden
-                      className="pk-brand3d-sheen pointer-events-none absolute inset-0 opacity-0"
-                    />
-                  </span>
-                </button>
-              ))}
-              </div>
+                {/* Layer 0: Mặt trước khung trắng đồng nhất + Specular Sheen */}
+                <span className="pk-brand3d-face relative flex size-full items-center justify-center overflow-hidden rounded-2xl border border-amber-500/40 bg-white p-2.5 shadow-[0_18px_35px_rgba(0,0,0,0.45)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={logoUrls[idx]}
+                    alt={brand.name}
+                    crossOrigin="anonymous"
+                    className="size-full object-contain"
+                  />
+                  <span
+                    ref={(el) => {
+                      sheenRefs.current[idx] = el;
+                    }}
+                    aria-hidden
+                    className="pk-brand3d-sheen pointer-events-none absolute inset-0 opacity-0"
+                  />
+                </span>
+              </button>
+            ))}
+            </div>
             </div>
 
             {/* Thông tin thương hiệu đang được Pin */}
@@ -680,8 +636,7 @@ export function BrandShowcase3D() {
                 />
               </a>
             </div>
-          </div>
-        )}
+        </div>
       </div>
     </section>
   );

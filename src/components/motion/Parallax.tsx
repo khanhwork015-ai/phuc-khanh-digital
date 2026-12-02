@@ -1,6 +1,6 @@
 "use client";
 
-import { m, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
+import { m, useScroll, useSpring, useTransform } from "motion/react";
 import { useRef, type ReactNode } from "react";
 import { useHeavyMotion } from "@/components/motion/useHeavyMotion";
 
@@ -12,10 +12,9 @@ type ParallaxProps = { children: ReactNode; distance: number; className?: string
  * - Mobile/Tablet (< 1024px) hoặc Reduce Motion: bỏ qua listener cuộn để cuộn cảm ứng mượt 60fps+.
  */
 export function Parallax({ children, distance, className }: ParallaxProps) {
-  const still = useReducedMotion() === true;
   const heavy = useHeavyMotion();
 
-  if (still || !heavy) {
+  if (!heavy) {
     return <div className={className}>{children}</div>;
   }
 

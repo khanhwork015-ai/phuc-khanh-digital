@@ -25,7 +25,7 @@ function probeWebGL(): boolean {
  * Chuông PK 3D ở Hero (kèm vòng quỹ đạo & trường hạt 3D):
  * - Máy tính: chế độ đầy đủ (PMREM + 220 hạt + nghiêng theo chuột + zoom theo cuộn).
  * - Mobile/tablet: chế độ lite (80 hạt + DPR <= 1.25 + không lắng nghe chuột) để vẫn mượt 60fps.
- * - Reduce motion hoặc không có WebGL: giữ ảnh SVG tĩnh sạch sẽ.
+ * - Không có WebGL: giữ ảnh SVG tĩnh sạch sẽ.
  */
 export function HeroBell() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -45,7 +45,6 @@ export function HeroBell() {
 
     const getMode = (): "full" | "lite" | "off" => {
       const env = readMotionEnv();
-      if (env.reducedMotion) return "off";
       webglKnown ??= probeWebGL();
       const fullEnv = { ...env, webgl: webglKnown };
       if (canUse3D(fullEnv)) return "full";

@@ -1,6 +1,6 @@
 "use client";
 
-import { m, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
+import { m, useScroll, useSpring, useTransform } from "motion/react";
 import { useRef, type ReactNode } from "react";
 import { useHeavyMotion } from "@/components/motion/useHeavyMotion";
 import { cn } from "@/lib/utils";
@@ -24,10 +24,9 @@ export function ScrollScale({
   rotateXFrom = 12,
   className,
 }: ScrollScaleProps) {
-  const still = useReducedMotion() === true;
   const heavy = useHeavyMotion();
 
-  if (still || !heavy) {
+  if (!heavy) {
     return <div className={className}>{children}</div>;
   }
 

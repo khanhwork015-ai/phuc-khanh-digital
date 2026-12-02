@@ -12,7 +12,7 @@ const START_DELAY_MS = 1200; // Nhường luồng chính cho lần tải trang �
 /**
  * Nền ánh sáng Hero: lưới chấm mảnh được chiếu sáng bởi một nguồn sáng vàng kim
  * trôi chậm và một nguồn nhỏ đi theo con trỏ.
- * - Chỉ vẽ 1 khung tĩnh khi bật Reduce Motion, thiết bị yếu hoặc màn hình cảm ứng/nhỏ.
+ * - Chỉ vẽ 1 khung tĩnh trên thiết bị yếu hoặc màn hình cảm ứng/nhỏ.
  * - Bắt đầu chạy sau khi trang tải xong và trình duyệt rảnh.
  * - Tự dừng khi Hero ra khỏi màn hình hoặc tab bị ẩn.
  */
@@ -24,11 +24,10 @@ export function AmbientShaderCanvas({ className }: { className?: string }) {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     const wide = window.matchMedia("(min-width: 1024px)").matches;
     const cores = navigator.hardwareConcurrency ?? 8;
-    const isStatic = reduce || !finePointer || !wide || cores <= 2;
+    const isStatic = !finePointer || !wide || cores <= 2;
 
     let width = 0;
     let height = 0;

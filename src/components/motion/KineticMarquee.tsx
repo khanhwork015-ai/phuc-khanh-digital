@@ -4,7 +4,6 @@ import {
   m,
   useAnimationFrame,
   useMotionValue,
-  useReducedMotion,
   useScroll,
   useSpring,
   useTransform,
@@ -29,7 +28,6 @@ const TRACK_ITEMS = [...ITEMS, ...ITEMS];
  * Dùng 2 track giống hệt nhau (không gap ngoài, mỗi track tự chừa pr-8) để dịch -50% khớp từng pixel.
  */
 export function KineticMarquee() {
-  const still = useReducedMotion() === true;
   const baseX = useMotionValue(0);
   const { scrollY } = useScroll();
   const scrollVelocity = useVelocity(scrollY);
@@ -38,7 +36,6 @@ export function KineticMarquee() {
   const direction = useRef(-1);
 
   useAnimationFrame((_, delta) => {
-    if (still) return;
     const clampedDelta = Math.min(delta, 50);
     const v = velocityFactor.get();
     if (v < -0.0025) direction.current = 1;
@@ -60,7 +57,7 @@ export function KineticMarquee() {
       aria-hidden
       className="relative overflow-hidden border-b border-line bg-surface/40 py-4 select-none"
     >
-      <m.div style={still ? undefined : { x }} className="flex w-max items-center whitespace-nowrap will-change-transform">
+      <m.div style={{ x }} className="flex w-max items-center whitespace-nowrap will-change-transform">
         {[0, 1].map((dup) => (
           <div key={dup} className="flex shrink-0 items-center gap-8 pr-8">
             {TRACK_ITEMS.map((label, idx) => (

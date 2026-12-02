@@ -316,21 +316,3 @@ html[data-theme="light"] .pk-brand3d-rays {
   mix-blend-mode: multiply;
   opacity: 0.45;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .pk-brand3d-rays {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    animation-delay: 0s !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}

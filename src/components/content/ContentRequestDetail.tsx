@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { contentRequestStatusLabels, type ContentRequest, type ContentRequestStatus } from "@/lib/content-request-types";
 
 export const requestInputClass = "w-full rounded-xl border border-line-strong bg-canvas px-3 py-2.5 text-sm text-fg placeholder:text-fg-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60";
-export const requestButtonClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line-strong px-4 py-2 text-sm font-semibold text-fg transition-colors motion-reduce:transition-none hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-wait disabled:opacity-50";
+export const requestButtonClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line-strong px-4 py-2 text-sm font-semibold text-fg transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-wait disabled:opacity-50";
 export function requestTime(value: string, dayOnly = false) {
   return new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", ...(dayOnly ? {} : { timeStyle: "short" }) })
     .format(new Date(dayOnly ? value + "T00:00:00+07:00" : value));

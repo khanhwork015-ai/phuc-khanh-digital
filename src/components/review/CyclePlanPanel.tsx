@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { CalendarDays, ChevronDown, Loader2, Save, Sparkles, Wand2 } from "lucide-react";
 import { monthlyCycleEnd, formatCycleDate } from "@/lib/cycle-dates";
 
@@ -34,7 +34,6 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
   const generationRef = useRef(generation), dialogRef = useRef<HTMLDialogElement>(null), replaceDialogRef = useRef<HTMLDialogElement>(null);
   const moveDialogRef = useRef<HTMLDialogElement>(null);
   const modalOpen = createOpen || Boolean(replaceSlot) || Boolean(moveSlot);
-  const reduceMotion = useReducedMotion();
   const current = plans.find((plan) => plan.id === selected);
   const targetSlot = current?.slots.find((slot) => slot.id !== moveSlot?.id && inputTime(slot.scheduledAt) === moveTime);
   const select = useCallback((plan?: Plan) => {
@@ -179,7 +178,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
       </div>
     </div>
     <AnimatePresence initial={false}>
-    {!collapsed && <m.div id="cycle-plan-content" initial={{ opacity: 0, height: 0, y: -7 }} animate={{ opacity: 1, height: "auto", y: 0 }} exit={{ opacity: 0, height: 0, y: -7 }} transition={{ duration: reduceMotion ? 0 : 0.22, ease: "easeOut" }} className="space-y-4 overflow-hidden">
+    {!collapsed && <m.div id="cycle-plan-content" initial={{ opacity: 0, height: 0, y: -7 }} animate={{ opacity: 1, height: "auto", y: 0 }} exit={{ opacity: 0, height: 0, y: -7 }} transition={{ duration: 0.22, ease: "easeOut" }} className="space-y-4 overflow-hidden">
     {loading ? <p role="status" className="text-sm text-fg-2">Đang tải kế hoạch…</p> : <>
       {plans.length > 0 && <div className="space-y-1 text-xs text-fg-2"><p>Chọn kế hoạch</p><SelectDropdown ariaLabel="Chọn kế hoạch chu kỳ" disabled={busy} value={selected} onChange={(value) => select(plans.find((plan) => plan.id === value))} options={[{ value: "", label: "Tạo kế hoạch mới" }, ...plans.map((plan) => ({ value: plan.id, label: `${formatCycleDate(plan.startsOn)} → ${formatCycleDate(plan.endsOn)} · ${plan.forever ? "Vĩnh viễn · " : ""}${plan.targetCount} ${plan.forever ? "bài/tháng" : "bài"}` }))]} /></div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
