@@ -88,8 +88,8 @@ export async function syncFromJavisLocalDir(): Promise<{
         const code = codeConflict ? `${expectedCode}-${Date.now().toString(36).slice(-4).toUpperCase()}` : expectedCode;
         db.prepare(
           `INSERT INTO customers
-           (id, code, javis_client_slug, page_id, full_name, business_name, phone, plan, source, contract_status, monthly_fee, notes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'standard', 'offline_contract', ?, 0, ?, ?, ?)`,
+           (id, code, javis_client_slug, page_id, full_name, business_name, phone, plan, source, contract_status, monthly_fee, notes, require_customer_approval, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'standard', 'offline_contract', ?, 0, ?, 1, ?, ?)`,
         ).run(
           id,
           code,

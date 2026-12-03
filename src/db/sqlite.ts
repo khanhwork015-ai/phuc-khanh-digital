@@ -32,7 +32,7 @@ function initSchema(db: DatabaseSync) {
       source TEXT NOT NULL DEFAULT 'offline_contract',
       contract_status TEXT NOT NULL DEFAULT 'active',
       monthly_fee INTEGER NOT NULL DEFAULT 0,
-      require_customer_approval INTEGER NOT NULL DEFAULT 0,
+      require_customer_approval INTEGER NOT NULL DEFAULT 1,
       notes TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL

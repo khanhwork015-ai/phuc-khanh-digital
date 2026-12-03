@@ -62,8 +62,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     db.exec("BEGIN");
     db.prepare(
       `INSERT INTO customers
-       (id, code, javis_client_slug, full_name, business_name, phone, fanpage_url, plan, source, contract_status, monthly_fee, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'online_lead', 'active', ?, ?, ?, ?)`,
+       (id, code, javis_client_slug, full_name, business_name, phone, fanpage_url, plan, source, contract_status, monthly_fee, notes, require_customer_approval, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'online_lead', 'active', ?, ?, 1, ?, ?)`,
     ).run(
       customerId,
       code,

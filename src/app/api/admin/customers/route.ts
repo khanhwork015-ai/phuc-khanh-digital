@@ -71,8 +71,8 @@ export async function POST(req: Request) {
   try {
     db.prepare(
       `INSERT INTO customers
-       (id, code, javis_client_slug, full_name, business_name, phone, email, fanpage_url, plan, source, contract_status, monthly_fee, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, code, javis_client_slug, full_name, business_name, phone, email, fanpage_url, plan, source, contract_status, monthly_fee, notes, require_customer_approval, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     ).run(
       id,
       code,
