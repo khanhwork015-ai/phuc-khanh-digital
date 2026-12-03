@@ -150,18 +150,18 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
   }
   async function moveContent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!customerId || !current || !moveSlot?.contentItemId || !moveTime || moveBusy) return;
+    if (!customerId || !current || !moveSlot || !moveTime || moveBusy) return;
     setMoveBusy(true); setMoveError("");
     try {
       const response = await fetch("/api/review/cycles", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "move", customerId, id: current.id, contentItemId: moveSlot.contentItemId, scheduledAt: moveTime, version: current.version }) });
+        body: JSON.stringify({ action: "move", customerId, id: current.id, slotId: moveSlot.id, contentItemId: moveSlot.contentItemId ?? undefined, scheduledAt: moveTime, version: current.version }) });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message ?? "Không đổi được lịch. Tải lại kế hoạch trước khi thử lại.");
       setPlans((previous) => previous.map((plan) => plan.id === data.cycle.id ? data.cycle : plan));
       select(data.cycle);
       setAvailablePosts(Array.isArray(data.availablePosts) ? data.availablePosts : []);
       setMessage(data.message); setMoveSlot(null);
-      await onChanged(data.items.map((item: { id: string }) => item.id));
+      await onChanged(Array.isArray(data.items) ? data.items.map((item: { id: string }) => item.id) : []);
     } catch (error) { setMoveError(error instanceof Error ? error.message : "Chưa xác nhận được lịch mới. Đóng cửa sổ và tải lại kế hoạch trước khi thử lại."); }
     finally { setMoveBusy(false); }
   }
@@ -210,7 +210,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
         const hasPost = Boolean(slot.contentItemId);
         const canPick = !hasPost && future;
         const canReplace = hasPost && slot.status !== "published" && future && availablePosts.length > 0;
-        const canMove = hasPost && editableStatus.includes(slot.status ?? "");
+        const canMove = hasPost ? editableStatus.includes(slot.status ?? "") : true;
         return <li key={slot.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3 text-xs [content-visibility:auto] ${!hasPost && !future ? "opacity-55" : ""}`}>
           <div className="min-w-0 flex-1"><span className="font-mono text-accent">{showTime(slot.scheduledAt)}</span><p className="mt-1 font-semibold text-fg">{slot.title ?? "Chỗ trống · chưa có bài"}</p><p className="mt-1 text-fg-2">{slot.status ? stateLabel[slot.status] ?? slot.status : future ? "Chỗ trống" : "Đã qua hạn"}</p></div>
           {(canPick || canReplace || canMove || (hasPost && onJumpToPost)) && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
@@ -226,13 +226,13 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
     </AnimatePresence>
     <dialog ref={moveDialogRef} aria-label="Đổi lịch trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!moveBusy) setMoveSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !moveBusy) setMoveSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={moveContent} className="space-y-4 p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-bold">Đổi lịch trong kế hoạch</h3><p className="mt-1 break-words text-sm text-fg-2">{moveSlot?.title}</p></div><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} aria-label="Đóng cửa sổ đổi lịch" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-50"><span aria-hidden="true">×</span></button></div>
-        <div><label htmlFor="cycle-target-slot" className="block text-sm font-medium">Chuyển sang chỗ có sẵn</label><SelectDropdown id="cycle-target-slot" ariaLabel="Chỗ đích trong kế hoạch" value={targetSlot?.id ?? ""} disabled={moveBusy} onChange={(id) => { const slot = current?.slots.find((slot) => slot.id === id); if (slot) setMoveTime(inputTime(slot.scheduledAt)); setMoveError(""); }}
+        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-bold">Đổi lịch trong kế hoạch</h3><p className="mt-1 break-words text-sm text-fg-2">{moveSlot?.title ?? (moveSlot ? `Chỗ trống #${moveSlot.position + 1} · chưa có bài` : "")}</p></div><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} aria-label="Đóng cửa sổ đổi lịch" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-50"><span aria-hidden="true">×</span></button></div>
+        {moveSlot?.contentItemId && <div><label htmlFor="cycle-target-slot" className="block text-sm font-medium">Chuyển sang chỗ có sẵn</label><SelectDropdown id="cycle-target-slot" ariaLabel="Chỗ đích trong kế hoạch" value={targetSlot?.id ?? ""} disabled={moveBusy} onChange={(id) => { const slot = current?.slots.find((slot) => slot.id === id); if (slot) setMoveTime(inputTime(slot.scheduledAt)); setMoveError(""); }}
           className="mt-2 [&>button]:min-h-11" menuClassName="static mt-2 max-h-[min(12rem,30dvh)] min-w-0"
           placeholder="Chọn chỗ để chuyển hoặc hoán đổi"
-          options={(current?.slots ?? []).filter((slot) => slot.id !== moveSlot?.id && Date.parse(slot.scheduledAt) > Date.now() + 2 * 60_000 && (!slot.contentItemId || editableStatus.includes(slot.status ?? ""))).map((slot) => ({ value: slot.id, label: showTime(slot.scheduledAt), sublabel: slot.title ?? "Chỗ trống · chuyển bài vào đây" }))} /></div>
-        <label className="block text-sm font-medium">Hoặc nhập ngày giờ mới · giờ Việt Nam<input type="datetime-local" required value={moveTime} min={current ? `${current.startsOn}T00:00` : undefined} max={current ? `${current.endsOn}T23:59` : undefined} disabled={moveBusy} onChange={(event) => { setMoveTime(event.target.value); setMoveError(""); }} className="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-line bg-canvas px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent" /></label>
-        <p className="text-sm leading-relaxed text-fg-2">{targetSlot?.contentItemId ? `Sẽ hoán đổi lịch với “${targetSlot.title}”. Cả hai bài giữ nguyên trạng thái duyệt.` : targetSlot ? "Bài sẽ chuyển sang chỗ trống đã chọn; chỗ cũ được để trống." : "Lịch mới phải trong chu kỳ và cách các bài, chỗ đã giữ khác ít nhất 4 giờ."}</p>
+          options={(current?.slots ?? []).filter((slot) => slot.id !== moveSlot?.id && Date.parse(slot.scheduledAt) > Date.now() + 2 * 60_000 && (!slot.contentItemId || editableStatus.includes(slot.status ?? ""))).map((slot) => ({ value: slot.id, label: showTime(slot.scheduledAt), sublabel: slot.title ?? "Chỗ trống · chuyển bài vào đây" }))} /></div>}
+        <label className="block text-sm font-medium">{moveSlot?.contentItemId ? "Hoặc nhập ngày giờ mới · giờ Việt Nam" : "Chọn ngày giờ mới cho chỗ này · giờ Việt Nam"}<input type="datetime-local" required value={moveTime} min={current ? `${current.startsOn}T00:00` : undefined} max={current ? `${current.endsOn}T23:59` : undefined} disabled={moveBusy} onChange={(event) => { setMoveTime(event.target.value); setMoveError(""); }} className="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-line bg-canvas px-3 text-sm text-fg focus-visible:outline-2 focus-visible:outline-accent" /></label>
+        <p className="text-sm leading-relaxed text-fg-2">{moveSlot?.contentItemId && targetSlot?.contentItemId ? `Sẽ hoán đổi lịch với “${targetSlot.title}”. Cả hai bài giữ nguyên trạng thái duyệt.` : moveSlot?.contentItemId && targetSlot ? "Bài sẽ chuyển sang chỗ trống đã chọn; chỗ cũ được để trống." : "Lịch mới phải từ hiện tại trở đi, trong chu kỳ và cách các bài, chỗ đã giữ khác ít nhất 4 giờ."}</p>
         {moveError && <div className="space-y-2"><p role="alert" className="text-sm text-fg">{moveError}</p><button type="button" disabled={moveBusy} onClick={() => { setMoveSlot(null); setReload((value) => value + 1); }} className="min-h-11 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
         <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} className="min-h-11 rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-50">Hủy</button><button type="submit" disabled={moveBusy || !moveTime || Boolean(moveSlot && inputTime(moveSlot.scheduledAt) === moveTime)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{moveBusy && <Loader2 aria-hidden="true" size={14} className="animate-spin" />}{moveBusy ? "Đang lưu…" : targetSlot?.contentItemId ? "Xác nhận hoán đổi" : "Lưu lịch mới"}</button></div>
       </form>

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionUser } from "@/lib/auth";
 import { applyBridgeCycle, getApprovalServerPath, swapBridgeCyclePost, moveBridgeCyclePost } from "@/lib/approval-bridge";
-import { getCycles, getCycleAvailablePosts, planCyclePostMove, moveCyclePostSqlite } from "@/lib/publishing-cycles";
+import { getCycles, getCycleAvailablePosts, planCyclePostMove, moveCyclePostSqlite, moveEmptyCycleSlotSqlite } from "@/lib/publishing-cycles";
 import { canEditCustomer } from "@/lib/fanpage-access";
 import { formatVietnamSchedule, parseVietnamSchedule } from "@/lib/auto-schedule";
 import { recordActivity } from "@/lib/activity-log";
@@ -30,6 +30,33 @@ export async function moveCyclePost(db: DatabaseSync, customerId: string, conten
   }
   return { ok: true as const, items: move.items, cycle: getCycles(db, customerId).find((cycle) => cycle.id === move.cycleId)!, availablePosts: getCycleAvailablePosts(db, customerId),
     message: move.unchanged ? "Lịch đã đúng với chỗ hiện tại." : move.items.length === 2 ? "Đã hoán đổi lịch của hai bài trong kế hoạch. Giữ nguyên trạng thái duyệt." : `Đã đổi lịch sang ${formatVietnamSchedule(date)} (giờ Việt Nam).` };
+}
+
+export async function moveCycleSlot(db: DatabaseSync, customerId: string, slotId: string, time: string, actor: SessionUser, version?: number, cycleId?: string) {
+  if (!canEditCustomer(actor, customerId)) throw new Error("Không tìm thấy Brand được cấp quyền chỉnh sửa.");
+  const date = parseVietnamSchedule(time);
+  if (!Number.isFinite(date.getTime())) throw new Error("Định dạng ngày giờ không hợp lệ.");
+  const scheduledAt = date.toISOString();
+  const slot = db.prepare("SELECT content_item_id AS contentItemId, cycle_id AS cycleId FROM publishing_slots WHERE id = ?").get(slotId) as { contentItemId: string | null; cycleId: string } | undefined;
+  if (!slot) throw new Error("Không tìm thấy chỗ trong kế hoạch của Brand này. Tải lại kế hoạch.");
+  if (cycleId && slot.cycleId !== cycleId) throw new Error("Chỗ này không thuộc kế hoạch đang chọn. Tải lại trước khi đổi lịch.");
+  if (slot.contentItemId) return moveCyclePost(db, customerId, slot.contentItemId, time, actor, version, cycleId);
+  const move = moveEmptyCycleSlotSqlite(db, customerId, slotId, scheduledAt, version);
+  if (!move.unchanged) {
+    const brand = db.prepare("SELECT business_name AS name, javis_client_slug AS slug FROM customers WHERE id = ?").get(customerId) as { name: string; slug: string | null };
+    recordActivity(db, {
+      actorName: actor.username, actorRole: actor.role, action: "schedule", brandName: brand.name, brandSlug: brand.slug ?? "",
+      postTitle: `Chỗ trống #${move.position + 1}`,
+      detail: `Đổi giờ chỗ trống trong chu kỳ: ${formatVietnamSchedule(date)}`,
+    });
+  }
+  return {
+    ok: true as const,
+    items: [] as Array<{ id: string; scheduledAt: string }>,
+    cycle: getCycles(db, customerId).find((cycle) => cycle.id === move.cycleId)!,
+    availablePosts: getCycleAvailablePosts(db, customerId),
+    message: move.unchanged ? "Lịch đã đúng với chỗ hiện tại." : `Đã đổi lịch chỗ trống sang ${formatVietnamSchedule(date)} (giờ Việt Nam).`,
+  };
 }
 
 export async function applyCycle(db: DatabaseSync, customerId: string, cycleId: string, actor: SessionUser) {

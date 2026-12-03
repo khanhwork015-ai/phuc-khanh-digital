@@ -221,23 +221,23 @@ export function PostReviewModal({
         )}
       </div>
 
-      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-elevated/50 px-4 py-3 sm:px-5">
+      <div className="mt-auto grid shrink-0 grid-cols-2 items-center gap-2 border-t border-line bg-elevated/50 px-4 py-3 sm:flex sm:flex-wrap sm:justify-end sm:px-5">
         {draft ? <>
           <button type="button" disabled={busy} onClick={() => { setDraft(null); setError(null); }}
-            className="inline-flex min-h-10 items-center rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:text-fg disabled:opacity-50">Huỷ sửa</button>
+            className="inline-flex h-10 items-center justify-center rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:text-fg disabled:opacity-50">Huỷ sửa</button>
           <button type="submit" form={editorId} disabled={busy || !draft.title.trim() || !draft.caption.trim()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-canvas hover:bg-accent-hover disabled:opacity-50">
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-canvas hover:bg-accent-hover disabled:opacity-50">
             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
             {busy ? "Đang lưu..." : "Lưu thay đổi"}
           </button>
         </> : <>
         {onSave && <button type="button" disabled={busy} onClick={() => {
           setError(null); setDraft({ title, caption, expected: { title, caption, status: editStatus ?? statusLabel } });
-        }} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-4 text-xs font-semibold text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-50">
+        }} className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line px-3 text-xs font-semibold text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-50 sm:px-4">
           <Pencil size={14} aria-hidden="true" />Sửa trực tiếp
         </button>}
         {actions.length === 0 && !onSave ? (
-          <p className="mr-auto text-xs text-fg-3">{readOnlyNote ?? "Bài này không có thao tác nào ở trạng thái hiện tại."}</p>
+          <p className="col-span-2 text-xs text-fg-3 sm:mr-auto">{readOnlyNote ?? "Bài này không có thao tác nào ở trạng thái hiện tại."}</p>
         ) : (
           <>
             {canRecall && (
@@ -245,7 +245,7 @@ export function PostReviewModal({
                 type="button"
                 disabled={busy}
                 onClick={() => openDialog("recall")}
-                className="mr-auto inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 disabled:opacity-50 sm:px-4"
               >
                 <RotateCcw size={14} />
                 Thu hồi
@@ -256,7 +256,7 @@ export function PostReviewModal({
                 type="button"
                 disabled={busy}
                 onClick={() => openDialog("delete")}
-                className="mr-auto inline-flex h-10 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-4 text-xs font-semibold text-red-400 hover:bg-red-500/20 disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3 text-xs font-semibold text-red-400 hover:bg-red-500/20 disabled:opacity-50 sm:px-4"
               >
                 <Trash2 size={14} />
                 Huỷ bài
@@ -267,7 +267,7 @@ export function PostReviewModal({
                 type="button"
                 disabled={busy}
                 onClick={() => void run("retry_schedule")}
-                className="mr-auto inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-xs font-semibold text-fg-2 hover:text-fg"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-fg-2 hover:text-fg sm:px-4"
               >
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
                 Hẹn đăng lại
@@ -278,7 +278,7 @@ export function PostReviewModal({
                 type="button"
                 disabled={busy}
                 onClick={() => openDialog("edit")}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 sm:px-4"
               >
                 <MessageSquareWarning size={14} />
                 Yêu cầu sửa
@@ -290,7 +290,7 @@ export function PostReviewModal({
                 disabled={busy || Boolean(approveDisabledReason)}
                 title={approveDisabledReason}
                 onClick={() => openDialog("approve")}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-accent px-5 text-xs font-bold text-canvas hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
               >
                 <Send size={14} />
                 {approveLabel}

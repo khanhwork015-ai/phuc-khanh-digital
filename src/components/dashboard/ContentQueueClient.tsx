@@ -99,9 +99,7 @@ export function ContentQueueClient({
   const [search, setSearch] = useState<string>("");
   const [syncInfo, setSyncInfo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
-  const [schedulingId, setSchedulingId] = useState<string | null>(null);
-  const [cycleRevision, setCycleRevision] = useState(0);
+  const [cycleRevision] = useState(0);
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -150,11 +148,7 @@ export function ContentQueueClient({
     void loadContent();
   }, [loadContent]);
 
-  const refreshContent = useCallback(async (changedIds?: string[]) => {
-    if (changedIds) {
-      const ids = new Set(changedIds);
-      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))));
-    }
+  const refreshContent = useCallback(async () => {
     await loadContent(true);
   }, [loadContent]);
 
@@ -287,32 +281,6 @@ export function ContentQueueClient({
     setNotice(data.message ?? "Đã ghi nhận.");
     await loadContent(true);
     return { ok: true };
-  }
-
-  async function saveSchedule(item: ContentRow, payload: { scheduledAt: string }) {
-    if (schedulingId) return;
-    setSchedulingId(item.id);
-    try {
-      const res = await fetch(`/api/admin/content/${item.id}/schedule`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; items?: Array<{ id: string }> };
-      if (!res.ok || !data.ok) {
-        setNotice(data.message ?? "Không thể cập nhật lịch đăng.");
-        return;
-      }
-      setNotice(data.message ?? "Đã cập nhật lịch đăng.");
-      const changedIds = new Set(data.items?.map((entry) => entry.id) ?? [item.id]);
-      setScheduleDrafts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !changedIds.has(id))));
-      await loadContent(true);
-      setCycleRevision((value) => value + 1);
-    } catch {
-      setNotice("Chưa xác nhận được lịch mới. Tải lại danh sách trước khi thử lại.");
-    } finally {
-      setSchedulingId(null);
-    }
   }
 
   return (
@@ -588,43 +556,12 @@ export function ContentQueueClient({
               }
               scheduleControl={
                 item.fanpageConnected !== false && canEdit && item.editable && ["pending_review", "pending_client", "changes_requested", "approved"].includes(item.status) ? (
-                  <div className="rounded-xl border border-line bg-canvas/80 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
-                        <CalendarClock size={14} className="text-accent" />
-                        Lịch đăng · tối thiểu 4 giờ/bài
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <input
-                        type="datetime-local"
-                        value={
-                          scheduleDrafts[item.id] ??
-                          (item.scheduledAt
-                            ? (() => {
-                                const d = new Date(item.scheduledAt);
-                                if (Number.isNaN(d.getTime())) return "";
-                                return new Date(d.getTime() + 7 * 3600000).toISOString().slice(0, 16);
-                              })()
-                            : "")
-                        }
-                        onChange={(e) =>
-                          setScheduleDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
-                        }
-                        className="h-8 flex-1 rounded-lg border border-line bg-surface px-2.5 text-xs text-fg focus:border-accent focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={schedulingId === item.id || !(scheduleDrafts[item.id] || item.scheduledAt)}
-                        onClick={() => {
-                          const val = scheduleDrafts[item.id];
-                          if (val) void saveSchedule(item, { scheduledAt: val });
-                        }}
-                        className="inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[11px] font-semibold text-fg hover:border-line-strong disabled:opacity-45"
-                      >
-                        Lưu lịch
-                      </button>
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/80 p-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
+                      <CalendarClock size={14} className="text-accent" />
+                      Lịch đăng: {formatPostTime(item.scheduledAt)}
+                    </span>
+                    <span className="text-[11px] text-fg-3">Chỉ xem · đổi ngày giờ tại Kế hoạch chu kỳ</span>
                   </div>
                 ) : item.fanpageConnected !== false && isAdmin && item.editable && item.status === "scheduled" ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
