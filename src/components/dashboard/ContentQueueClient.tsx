@@ -403,7 +403,7 @@ export function ContentQueueClient({
                     )
                   ) : null}
                   <span className="truncate">
-                    {activeBrand ? activeBrand.name : `Tất cả khách (${scopedItems.length})`}
+                    {activeBrand ? activeBrand.name : `Tất cả khách (${brands.length})`}
                   </span>
                 </span>
                 <ChevronDown
@@ -451,7 +451,7 @@ export function ContentQueueClient({
                       )}
                     >
                       <span>Tất cả khách</span>
-                      <span className="font-mono text-[11px] opacity-75">{scopedItems.length}</span>
+                      <span className="font-mono text-[11px] opacity-75">{brands.length}</span>
                     </button>
 
                     {searchableBrands.map((b) => (
