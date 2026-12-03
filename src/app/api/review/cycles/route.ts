@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       const cycle = saveCycle(db, input);
       const brand = db.prepare("SELECT business_name AS name, javis_client_slug AS slug FROM customers WHERE id = ?").get(input.customerId) as { name: string; slug: string | null };
       recordActivity(db, { actorName: auth.user.username, actorRole: auth.user.role, action: "schedule", brandName: brand.name, brandSlug: brand.slug ?? "", postTitle: "Kế hoạch chu kỳ", detail: `${input.id ? "Cập nhật" : "Tạo"} chu kỳ ${cycle.startsOn}–${cycle.endsOn}${input.forever ? " · Vĩnh viễn, chỉ tiêu mỗi tháng" : ""}, chỉ tiêu ${input.targetCount} bài; chưa tự duyệt/đăng.` });
-      return NextResponse.json({ ok: true, cycle, message: "Đã lưu kế hoạch và giữ chỗ cho toàn chu kỳ. Bấm Sắp đều trong chu kỳ để gắn bài." });
+      return NextResponse.json({ ok: true, cycle, availablePosts: getCycleAvailablePosts(db, input.customerId), message: "Đã lưu kế hoạch và giữ chỗ cho toàn chu kỳ. Bấm Sắp đều trong chu kỳ để gắn bài." });
     }
     if (input.action === "replace") return NextResponse.json(await replaceCyclePost(db, input.customerId, input.id, input.slotId, input.contentItemId, input.version, auth.user));
     if (input.action === "move") return NextResponse.json(await moveCyclePost(db, input.customerId, input.contentItemId, input.scheduledAt, auth.user, input.version, input.id));

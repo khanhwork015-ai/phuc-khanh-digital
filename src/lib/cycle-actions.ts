@@ -84,7 +84,7 @@ export async function applyCycle(db: DatabaseSync, customerId: string, cycleId: 
       postFile: file, postTitle: post.title, detail: `Sắp đều chu kỳ ${cycle.startsOn}–${cycle.endsOn}: ${post.time}` });
   }
   const updated = getCycles(db, customerId).find((item) => item.id === cycleId)!;
-  return { ok: true, cycle: updated, message: `Đã gắn/sắp lại ${changed} bài của Brand. Giữ ${updated.targetCount - updated.assigned} chỗ chưa có nội dung.${unassigned ? ` Còn ${unassigned} bài dự phòng vì thiếu chỗ tương lai; hãy điều chỉnh hoặc chọn chu kỳ kế tiếp.` : ""}${expiredQueued ? ` ${expiredQueued} lịch Chờ đăng quá hạn đã huỷ; cần đủ dấu duyệt và hẹn đăng lại theo lịch mới.` : ""} Không tự duyệt bài.`, unassigned };
+  return { ok: true, cycle: updated, availablePosts: getCycleAvailablePosts(db, customerId), message: `Đã gắn/sắp lại ${changed} bài của Brand. Giữ ${updated.targetCount - updated.assigned} chỗ chưa có nội dung.${unassigned ? ` Còn ${unassigned} bài dự phòng vì thiếu chỗ tương lai; hãy điều chỉnh hoặc chọn chu kỳ kế tiếp.` : ""}${expiredQueued ? ` ${expiredQueued} lịch Chờ đăng quá hạn đã huỷ; cần đủ dấu duyệt và hẹn đăng lại theo lịch mới.` : ""} Không tự duyệt bài.`, unassigned };
 }
 
 export async function replaceCyclePost(db: DatabaseSync, customerId: string, cycleId: string, slotId: string, contentItemId: string, version: number, actor: SessionUser) {
