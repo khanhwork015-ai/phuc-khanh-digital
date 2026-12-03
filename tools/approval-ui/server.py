@@ -74,7 +74,7 @@ CLIENT_STATUSES = ("active", "onboarding", "lead", "paused", "ended")
 CLIENTS_LOCK = threading.RLock()
 SETTINGS_LOCK = threading.RLock()
 
-PUBLIC_URL = "https://admin.phuckhanh.digital"
+PUBLIC_URL = "https://duyet.phuckhanh.digital"
 # Link CONG KHAI cho khach (Tailscale Funnel 8443 -> 127.0.0.1:8766). Admin bi chan tren cong nay.
 CUSTOMER_URL = "https://duyet.phuckhanh.digital"
 PUBLIC_LOCAL_PORT = 8766
@@ -2842,3 +2842,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

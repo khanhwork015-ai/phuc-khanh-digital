@@ -76,3 +76,13 @@ test("Lỗi ghi bài thứ hai hoàn tác cả liên kết, lịch và phiên b�
   assert.equal(db.prepare("SELECT scheduled_at FROM content_items WHERE id='p1'").get()!.scheduled_at, "2099-01-02T05:00:00.000Z");
   assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 1);
 }));
+
+test("Đổi ngày giờ chỗ trống trong kế hoạch và chặn xung đột dưới 4 giờ", () => fixture((db) => {
+  const moved = cycles.moveEmptyCycleSlotSqlite(db, "brand", "s3", "2099-01-12T02:00:00.000Z", 1);
+  assert.equal(moved.unchanged, false);
+  assert.equal(db.prepare("SELECT scheduled_at FROM publishing_slots WHERE id='s3'").get()!.scheduled_at, "2099-01-12T02:00:00.000Z");
+  assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 2);
+  assert.throws(() => cycles.moveEmptyCycleSlotSqlite(db, "brand", "s3", "2099-01-05T06:00:00.000Z", 2));
+  assert.throws(() => cycles.moveEmptyCycleSlotSqlite(db, "brand", "s3", "2099-02-05T05:00:00.000Z", 2));
+  assert.throws(() => cycles.moveEmptyCycleSlotSqlite(db, "brand", "s1", "2099-01-15T05:00:00.000Z", 2));
+}));
