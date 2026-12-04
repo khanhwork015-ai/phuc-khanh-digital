@@ -98,6 +98,9 @@ export async function GET(req: Request) {
 
   const stat = statSync(resolved);
   const ext = path.extname(resolved).toLowerCase();
+  if (!stat.isFile() || !Object.hasOwn(mimeTypes, ext)) {
+    return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
+  }
   const etag = `W/"${Math.trunc(stat.mtimeMs)}-${stat.size}-${variant}"`;
   const lastModified = stat.mtime.toUTCString();
   const baseHeaders: Record<string, string> = {

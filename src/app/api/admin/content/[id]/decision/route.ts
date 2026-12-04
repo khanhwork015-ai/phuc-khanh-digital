@@ -3,15 +3,14 @@ import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireContentManageApi } from "@/lib/api-auth";
 import { canEditCustomer, hasActiveCustomerAccount } from "@/lib/fanpage-access";
-import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
+import { decideBridgePost } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
-import { cycleDateError } from "@/lib/publishing-cycles";
 import { scheduleError } from "@/lib/publish-policy";
 import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
 const adminDecisionSchema = z
   .object({
-    action: z.enum(["approve", "request_edit", "retry_schedule", "publish_now", "delete", "recall"]),
+    action: z.enum(["approve", "request_edit", "retry_schedule", "delete", "recall"]),
     feedback: z.string().trim().max(1500, "Lý do tối đa 1500 ký tự.").optional(),
   })
   .refine((d) => !["request_edit", "recall"].includes(d.action) || (d.feedback && d.feedback.length >= 3), {
@@ -74,21 +73,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
   }
 
-  if (parsed.data.action === "approve" && !existing.scheduledAt) {
-    const brandLinks = await listBrandLinks().catch(() => null);
-    const slug = existing.customerSlug ?? "";
-    const isConnected =
-      brandLinks?.brands?.length ? Boolean(brandLinks.brands.find((b) => b.slug === slug)?.connected) : true;
-    if (isConnected) {
-      return NextResponse.json(
-        { ok: false, message: "Vui lòng đặt lịch đăng (thủ công hoặc Tự sắp lịch) trước khi gửi khách duyệt." },
-        { status: 400 },
-      );
-    }
-  }
-
-  if (["approve", "retry_schedule"].includes(parsed.data.action) && existing.scheduledAt) {
-    const error = scheduleError(existing.scheduledAt) || cycleDateError(db, existing.customerId, existing.id, existing.scheduledAt);
+  if (["approve", "retry_schedule"].includes(parsed.data.action)) {
+    const error = scheduleError(existing.scheduledAt);
     if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,32 @@ import type { PostContentEdit } from "@/lib/approval-bridge";
 export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "publish_now" | "delete" | "recall";
 
 export type ActionResult = { ok: boolean; message?: string };
+
+function useDialogFocus(active: boolean, ref: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!active || !dialog) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const controls = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+      .filter((element) => element.getClientRects().length > 0);
+    (controls()[0] ?? dialog).focus({ preventScroll: true });
+    function trapFocus(event: KeyboardEvent) {
+      if (event.key !== "Tab") return;
+      const elements = controls();
+      const first = elements[0] ?? dialog!;
+      const last = elements.at(-1) ?? dialog!;
+      if (!dialog!.contains(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last) || !elements.length) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+    document.addEventListener("keydown", trapFocus, true);
+    return () => {
+      document.removeEventListener("keydown", trapFocus, true);
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [active, ref]);
+}
 
 /**
  * Popup that shows only the post itself, Facebook style, plus the actions the
@@ -69,6 +95,10 @@ export function PostReviewModal({
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [draft, setDraft] = useState<PostContentEdit | null>(null);
   const editorId = useId();
+  const postDialogRef = useRef<HTMLDivElement>(null);
+  const actionDialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(!inline && dialog === "none" && !lightbox, postDialogRef);
+  useDialogFocus(dialog !== "none" && !lightbox, actionDialogRef);
 
   async function saveContent() {
     if (!draft || !onSave || busy) return;
@@ -116,6 +146,10 @@ export function PostReviewModal({
 
   async function run(action: ReviewAction, feedback?: string) {
     if (busy) return;
+    if (approveDisabledReason && (action === "approve" || action === "retry_schedule")) {
+      setError(approveDisabledReason);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -142,6 +176,8 @@ export function PostReviewModal({
 
   const cardBody = (
     <div
+      ref={postDialogRef}
+      tabIndex={inline ? undefined : -1}
       role={inline ? undefined : "dialog"}
       aria-modal={inline ? undefined : true}
       aria-label={inline ? undefined : `Xem bài đăng ${title}`}
@@ -265,7 +301,7 @@ export function PostReviewModal({
             {canRetry && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || Boolean(approveDisabledReason)}
                 onClick={() => void run("retry_schedule")}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-fg-2 hover:text-fg sm:px-4"
               >
@@ -330,6 +366,8 @@ export function PostReviewModal({
           }}
         >
           <div
+            ref={actionDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={dialog === "recall" ? "Xác nhận thu hồi bài" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
@@ -392,6 +430,7 @@ export function PostReviewModal({
               </p>
             )}
 
+            {dialog === "approve" && approveDisabledReason && <p role="alert" className="mt-3 text-xs text-red-300">{approveDisabledReason}</p>}
             {error && (
               <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
                 {error}
@@ -441,7 +480,7 @@ export function PostReviewModal({
               ) : (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || Boolean(approveDisabledReason)}
                   onClick={() => void run("approve")}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-accent px-5 text-xs font-bold text-canvas hover:bg-accent-hover disabled:opacity-60"
                 >
@@ -463,16 +502,24 @@ export function PostReviewModal({
 
 function LightboxImage({ url, onClose }: { url: string; onClose: () => void }) {
   const [fullLoaded, setFullLoaded] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, dialogRef);
   const previewUrl = toMediaVariant(url, "preview");
 
   return (
     <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Xem ảnh phóng to"
+      tabIndex={-1}
       className="fixed inset-0 z-[70] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
       onClick={(e) => {
         e.stopPropagation();
         onClose();
       }}
     >
+      <button type="button" aria-label="Đóng ảnh" onClick={(event) => { event.stopPropagation(); onClose(); }} className="absolute top-4 right-4 flex size-11 items-center justify-center rounded-xl bg-black/70 text-white focus-visible:outline-2 focus-visible:outline-accent"><X size={20} aria-hidden="true" /></button>
       <div className="relative flex max-h-[92vh] max-w-[95vw] items-center justify-center">
         {!fullLoaded && previewUrl !== url && (
           // eslint-disable-next-line @next/next/no-img-element

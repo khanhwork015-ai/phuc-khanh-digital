@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, LogOut } from "lucide-react";
+import { ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { m } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,6 +11,8 @@ import { scheduleError } from "@/lib/publish-policy";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { CustomerContentRequests } from "@/components/review/CustomerContentRequests";
+import { ContentCalendar } from "@/components/review/ContentCalendar";
+import { isPostOverdue, type CalendarPost } from "@/lib/content-calendar";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
@@ -65,11 +67,12 @@ type PortalOverview = {
     actions: ReviewAction[];
   }>;
   internalReadyCount?: number;
+  calendarItems?: CalendarPost[];
   fanpageConnected?: boolean;
 };
 
 const contentStatusLabel: Record<string, string> = {
-  pending_review: "Đang biên tập",
+  pending_review: "Chờ nội bộ duyệt",
   pending_client: "Chờ bạn duyệt",
   approved: "Đã duyệt",
   changes_requested: "Đang chỉnh sửa theo góp ý",
@@ -85,7 +88,14 @@ export function PortalClient({ username, embedded = false }: { username: string;
   const [contentFilter, setContentFilter] = useState<"pending" | "approved" | "published" | "all">("all");
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [calendarSelection, setCalendarSelection] = useState<{ id: string; customerId: string } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const requestVersion = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadOverview = useCallback(async (quiet = false) => {
     const version = ++requestVersion.current;
@@ -101,6 +111,12 @@ export function PortalClient({ username, embedded = false }: { username: string;
         return false;
       }
       setData(json);
+      setCalendarSelection((current) => {
+        if (!current || current.customerId !== json.selectedCustomerId) return null;
+        const summary = json.calendarItems?.find((item) => item.id === current.id);
+        const post = json.contentItems.find((item) => item.id === current.id);
+        return post && post.status !== "pending_review" && (!summary || !summary.locked) ? current : null;
+      });
       return true;
     } catch {
       if (version === requestVersion.current) setError("Lỗi kết nối máy chủ.");
@@ -143,7 +159,27 @@ export function PortalClient({ username, embedded = false }: { username: string;
     return pendingItems.length > 0 ? items.filter((i) => i.status !== "pending_client") : items;
   }, [data, contentFilter, pendingItems.length]);
 
+  const calendarItems: CalendarPost[] = data?.calendarItems ?? data?.contentItems ?? [];
+  const calendarPost = calendarSelection?.customerId === data?.selectedCustomerId
+    && !calendarItems.find((item) => item.id === calendarSelection?.id)?.locked
+    ? data?.contentItems.find((item) => item.id === calendarSelection?.id && item.status !== "pending_review")
+    : undefined;
+
+  function openCalendarPost(id: string) {
+    if (!data) return;
+    const summary = calendarItems.find((item) => item.id === id);
+    const post = data.contentItems.find((item) => item.id === id);
+    if (!summary || summary.locked || !post || post.status === "pending_review") return;
+    setCalendarSelection({ id, customerId: data.selectedCustomerId });
+  }
+
   async function decide(itemId: string, action: ReviewAction, feedback?: string) {
+    const post = data?.contentItems.find((item) => item.id === itemId);
+    if (!post || post.status === "pending_review" || calendarItems.find((item) => item.id === itemId)?.locked) return { ok: false, message: "Bài chưa được nội bộ duyệt hoặc không còn được phép thao tác. Hãy làm mới danh sách." };
+    if (action === "approve" || action === "retry_schedule") {
+      const issue = scheduleError(post.scheduledAt);
+      if (issue) return { ok: false, message: issue };
+    }
     const res = await fetch(`/api/portal/content/${itemId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -160,7 +196,48 @@ export function PortalClient({ username, embedded = false }: { username: string;
     return { ok: true };
   }
 
+  function renderPost(item: PortalOverview["contentItems"][number], inline = true) {
+    const issue = item.status !== "published" ? scheduleError(item.scheduledAt, [], now) : null;
+    const overdue = isPostOverdue(item, now);
+    return <PostReviewModal
+      key={`${inline ? "list" : "calendar"}-${item.id}`}
+      inline={inline}
+      onClose={inline ? undefined : () => setCalendarSelection(null)}
+      title={item.title}
+      statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : data?.fanpageConnected === false && item.status === "pending_client" ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
+      pageName={item.fanpageName || data?.customer.businessName || "Fanpage"}
+      logoUrl={brandAvatar(item.fanpageName || data?.customer.businessName || "Fanpage", item.logoUrl)}
+      approveDisabledReason={item.actions.includes("approve") ? issue ?? undefined : undefined}
+      timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
+      caption={item.caption}
+      mediaUrls={item.mediaUrls}
+      actions={issue ? item.actions.filter((action) => action !== "retry_schedule") : item.actions}
+      approveLabel="Duyệt bài này"
+      approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
+      readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
+      onAction={(action, feedback) => decide(item.id, action, feedback)}
+      editStatus={item.rawStatus}
+      onReload={() => loadOverview(true)}
+      onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
+      notes={<>
+        {overdue && <div role="status" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+          Lịch đăng đã quá hạn. Đội ngũ cần xếp lại lịch tương lai trước khi bạn duyệt bài.
+        </div>}
+        {item.clientFeedback && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
+          <span className="font-semibold">Góp ý của bạn:</span> {item.clientFeedback}
+        </div>}
+        {item.publishedUrl && <a href={item.publishedUrl} target="_blank" rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+          Xem trên Facebook <ExternalLink size={12} />
+        </a>}
+      </>}
+    />;
+  }
+
   async function saveContent(itemId: string, edit: PostContentEdit) {
+    if (!data?.contentItems.some((item) => item.id === itemId && item.status === "pending_client") || calendarItems.find((item) => item.id === itemId)?.locked) {
+      return { ok: false, message: "Bài không còn cho phép sửa. Hãy làm mới danh sách để kiểm tra." };
+    }
     const res = await fetch(`/api/portal/content/${itemId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -222,7 +299,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
                   id="portal-fanpage"
                   ariaLabel="Fanpage đang duyệt"
                   value={data.selectedCustomerId}
-                  onChange={(value) => { setNotice(null); setSelectedCustomerId(value); }}
+                  onChange={(value) => { setNotice(null); setCalendarSelection(null); setSelectedCustomerId(value); }}
                   options={data.customers.map((page) => ({ value: page.id, label: `${page.code} · ${page.businessName}` }))}
                   className="w-full [&>button]:h-11"
                 />
@@ -245,8 +322,8 @@ export function PortalClient({ username, embedded = false }: { username: string;
                     <p className="text-[11px] text-fg-3">Chờ bạn duyệt</p>
                   </div>
                   <div className="rounded-xl border border-line bg-canvas px-3 py-2">
-                    <p className="text-lg font-bold text-sky-300">{data.internalReadyCount ?? 0}</p>
-                    <p className="text-[11px] text-fg-3">Sẵn sàng chờ chuyển</p>
+                    <p className="text-lg font-bold text-fg-2">{data.internalReadyCount ?? 0}</p>
+                    <p className="text-[11px] text-fg-3">Chờ nội bộ duyệt</p>
                   </div>
                   <div className="rounded-xl border border-line bg-canvas px-3 py-2">
                     <p className="text-lg font-bold text-fg">{counts.approved}</p>
@@ -271,8 +348,13 @@ export function PortalClient({ username, embedded = false }: { username: string;
 
             <div className="flex flex-wrap items-center gap-2">
               <BrandKitButton customerId={data.selectedCustomerId} />
+              <button type="button" onClick={() => void loadOverview(true)}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <RefreshCw size={14} aria-hidden="true" />Làm mới
+              </button>
               <CustomerContentRequests key={data.selectedCustomerId} customerId={data.selectedCustomerId} brandName={data.customer.businessName} />
             </div>
+            <ContentCalendar key={data.selectedCustomerId} items={calendarItems} onSelect={openCalendarPost} />
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -299,7 +381,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
 
                 {(data.internalReadyCount ?? 0) > 0 && (
                   <div className="rounded-2xl border border-line bg-surface/80 px-4 py-3 text-xs text-fg-2 sm:text-sm">
-                    Hiện có <span className="font-semibold text-accent">{data.internalReadyCount} bài viết</span> đang sẵn sàng ở nội bộ và sẽ sớm được đội ngũ chuyển sang mục{" "}
+                    Có <span className="font-semibold text-fg">{data.internalReadyCount} bài viết</span> đang chờ nội bộ duyệt. Các ô xám trên lịch chỉ để theo dõi; bạn có thể mở và duyệt bài sau khi đội ngũ chuyển sang{" "}
                     <span className="font-medium text-fg">Chờ bạn duyệt</span>.
                   </div>
                 )}
@@ -324,39 +406,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
                       </span>
                     </div>
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                      {pendingItems.map((item) => (
-                        <PostReviewModal
-                          key={item.id}
-                          inline
-                          title={item.title}
-                          statusLabel={
-                            data.fanpageConnected === false && item.status === "pending_client"
-                              ? "Bài mẫu demo"
-                              : contentStatusLabel[item.status] ?? item.status
-                          }
-                          pageName={item.fanpageName || data.customer.businessName || "Fanpage"}
-                          logoUrl={brandAvatar(item.fanpageName || data.customer.businessName, item.logoUrl)}
-                          approveDisabledReason={item.actions.includes("approve") ? scheduleError(item.scheduledAt) ?? undefined : undefined}
-                          timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
-                          caption={item.caption}
-                          mediaUrls={item.mediaUrls}
-                          actions={item.actions}
-                          approveLabel="Duyệt bài này"
-                          approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
-                          readOnlyNote="Bài đang được xử lý, không cần thao tác."
-                          onAction={(action, feedback) => decide(item.id, action, feedback)}
-                          editStatus={item.rawStatus}
-                          onReload={() => loadOverview(true)}
-                          onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
-                          notes={
-                            item.clientFeedback ? (
-                              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
-                                <span className="font-semibold">Góp ý của bạn:</span> {item.clientFeedback}
-                              </div>
-                            ) : undefined
-                          }
-                        />
-                      ))}
+                      {pendingItems.map((item) => renderPost(item))}
                     </div>
                   </section>
                 )}
@@ -369,47 +419,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                    {filteredItems.map((item) => (
-                      <PostReviewModal
-                        key={item.id}
-                        inline
-                        title={item.title}
-                        statusLabel={contentStatusLabel[item.status] ?? item.status}
-                        pageName={item.fanpageName || data.customer.businessName || "Fanpage"}
-                        logoUrl={brandAvatar(item.fanpageName || data.customer.businessName, item.logoUrl)}
-                          approveDisabledReason={item.actions.includes("approve") ? scheduleError(item.scheduledAt) ?? undefined : undefined}
-                        timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
-                        caption={item.caption}
-                        mediaUrls={item.mediaUrls}
-                        actions={item.actions}
-                        approveLabel="Duyệt bài này"
-                        approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
-                        readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
-                        onAction={(action, feedback) => decide(item.id, action, feedback)}
-                        editStatus={item.rawStatus}
-                        onReload={() => loadOverview(true)}
-                        onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
-                        notes={
-                          <>
-                            {item.clientFeedback && (
-                              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
-                                <span className="font-semibold">Góp ý của bạn:</span> {item.clientFeedback}
-                              </div>
-                            )}
-                            {item.publishedUrl && (
-                              <a
-                                href={item.publishedUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                              >
-                                Xem trên Facebook <ExternalLink size={12} />
-                              </a>
-                            )}
-                          </>
-                        }
-                      />
-                    ))}
+                    {filteredItems.map((item) => renderPost(item))}
                   </div>
                 )}
               </div>
@@ -417,6 +427,8 @@ export function PortalClient({ username, embedded = false }: { username: string;
           </div>
         )}
       </section>
+
+      {calendarPost && renderPost(calendarPost, false)}
 
     </div>
   );

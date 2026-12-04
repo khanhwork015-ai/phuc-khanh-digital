@@ -2,10 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireSessionApi } from "@/lib/api-auth";
-import { decideBridgePost, listBrandLinks } from "@/lib/approval-bridge";
+import { customerCanSee, decideBridgePost, listBrandLinks, listBridgePosts } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { canAccessCustomer } from "@/lib/fanpage-access";
-import { cycleDateError } from "@/lib/publishing-cycles";
 import { scheduleError } from "@/lib/publish-policy";
 import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
@@ -55,8 +54,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết thuộc tài khoản của bạn." }, { status: 404 });
   }
 
+  const post = (await listBridgePosts()).find((item) => item.file === existing.file && item.fanpage_slug === existing.slug);
+  if (!post || !customerCanSee(post)) {
+    return NextResponse.json({ ok:false, message:"Bài đang chờ duyệt nội bộ. Bạn chưa thể thao tác." }, { status:409 });
+  }
+
   if (parsed.data.action === "approve") {
-    const error = scheduleError(existing.scheduledAt) || cycleDateError(db, existing.customerId, id, existing.scheduledAt!);
+    const error = scheduleError(existing.scheduledAt);
     if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
     const brandLinks = await listBrandLinks().catch(() => null);
     if (brandLinks?.brands?.length) {

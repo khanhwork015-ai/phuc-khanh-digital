@@ -165,15 +165,15 @@ with e.publishing_lock():
         self.other(status='Chờ đăng',publish_at='2026-11-30 12:00')
         with patch.object(e,'publish_now',return_value=fixed):
             result=e.set_post_schedule('brand/bai-nhap/one.md','auto','admin')
-        self.assertTrue(result['ok']); self.assertEqual(result['scheduledAt'],'2026-11-30T20:00:00+07:00')
-    def test_bulk_replaces_colliding_old_slots_without_changing_approval(self):
+        self.assertTrue(result['ok']); self.assertEqual(result['scheduledAt'],'2026-12-01T12:00:00+07:00')
+    def test_bulk_preserves_future_schedules_and_requires_manual_conflict_resolution(self):
         self.write(status='Chờ duyệt', scheduled_at='2026-11-30 12:00')
         other=self.other('two',status='Chờ khách duyệt',scheduled_at='2026-11-30 12:00')
         with patch.object(e,'publish_now',return_value=datetime(2026,11,30,9,0)):
             result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'admin')
-        self.assertTrue(result['ok']); self.assertEqual(len(result['items']),2)
+        self.assertTrue(result['ok']); self.assertEqual(len(result['items']),0)
         times=[e.parse_dt(e.parse_frontmatter(p.read_text(encoding='utf-8'))[0]['scheduled_at']) for p in [self.post,other]]
-        self.assertGreaterEqual(abs(times[1]-times[0]),timedelta(hours=4))
+        self.assertEqual(times[1],times[0])
         self.assertEqual(e.parse_frontmatter(other.read_text(encoding='utf-8'))[0]['status'],'Chờ khách duyệt')
     def test_bulk_rolls_back_if_any_source_write_fails(self):
         self.write(status='Chờ duyệt'); self.other('two',status='Chờ duyệt')

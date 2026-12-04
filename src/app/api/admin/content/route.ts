@@ -24,7 +24,7 @@ export async function GET() {
   const rows = db
     .prepare(
       `SELECT ci.id, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.title, ci.caption, ci.media_urls AS mediaUrlsJson,
-              ci.status, ci.scheduled_at AS scheduledAt, ci.updated_at AS updatedAt,
+              ci.status, ci.scheduled_at AS scheduledAt, ci.published_at AS publishedAt, ci.updated_at AS updatedAt,
               c.business_name AS customerName, c.javis_client_slug AS customerSlug
        FROM content_items ci
        INNER JOIN customers c ON ci.customer_id = c.id`,
@@ -38,6 +38,7 @@ export async function GET() {
     mediaUrlsJson: string;
     status: string;
     scheduledAt: string | null;
+    publishedAt: string | null;
     updatedAt: string;
     customerName: string;
     customerSlug: string | null;
@@ -63,6 +64,7 @@ export async function GET() {
         status: r.status,
         rawStatus: post?.status ?? "",
         scheduledAt: r.scheduledAt,
+        publishedAt: r.publishedAt,
         customerName: post?.fanpage_name || r.customerName,
         customerSlug: r.customerSlug,
         fanpageConnected,

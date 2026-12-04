@@ -1,17 +1,21 @@
 "use client";
 
-import { CalendarClock, ChevronDown, RefreshCw, Search, X } from "lucide-react";
+import { CalendarClock, ChevronDown, Loader2, RefreshCw, Save, Search, Wand2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
-import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
+import { PostReviewModal, type ActionResult, type ReviewAction } from "@/components/content/PostReviewModal";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { scheduleError } from "@/lib/publish-policy";
 import { toMediaVariant } from "@/lib/media-url";
 import { brandAvatar } from "@/lib/brand-avatar";
-import { CyclePlanPanel } from "@/components/review/CyclePlanPanel";
+import { ContentCalendar } from "@/components/review/ContentCalendar";
+import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
+import { isPostOverdue } from "@/lib/content-calendar";
+import { formatVietnamSchedule } from "@/lib/auto-schedule";
+import type { PostContentEdit } from "@/lib/approval-bridge";
 
 type ContentRow = {
   id: string;
@@ -22,6 +26,7 @@ type ContentRow = {
   status: string;
   rawStatus: string;
   scheduledAt: string | null;
+  publishedAt?: string | null;
   customerName: string;
   customerSlug: string | null;
   customerId: string;
@@ -65,9 +70,45 @@ const demoTabs = [
   { value: "approved", label: "Đã duyệt" },
 ];
 
+function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (message: string) => Promise<void> }) {
+  const savedValue = item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? formatVietnamSchedule(new Date(item.scheduledAt)).replace(" ", "T") : "";
+  const [value, setValue] = useState(savedValue);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    if (busy || !value) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt: value }),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) { setError(result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại."); return; }
+      await onSaved(result.message ?? "Đã lưu lịch đăng.");
+    } catch { setError("Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại."); }
+    finally { setBusy(false); }
+  }
+  return <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2 rounded-xl border border-line bg-canvas/80 p-3">
+    <label htmlFor={`schedule-${item.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
+      <CalendarClock size={14} className="text-accent" aria-hidden="true" />Lịch đăng · Giờ Việt Nam
+    </label>
+    <div className="flex flex-wrap items-center gap-2">
+      <input id={`schedule-${item.id}`} type="datetime-local" required value={value} disabled={busy}
+        onChange={(event) => { setValue(event.target.value); setError(null); }}
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
+      <button type="submit" disabled={busy || !value || value === savedValue}
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
+        {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Đang lưu…" : "Lưu lịch"}
+      </button>
+    </div>
+    <p className="text-[11px] leading-relaxed text-fg-2">Mỗi Fanpage cách ít nhất 4 giờ giữa hai bài. Lưu lịch trước khi duyệt.</p>
+    {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+  </form>;
+}
+
 export function ContentQueueClient({
   canEdit = false,
-  isAdmin = false,
   mode = "connected",
   initialFilter,
 }: {
@@ -79,6 +120,7 @@ export function ContentQueueClient({
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
   const [items, setItems] = useState<ContentRow[]>([]);
+  const requestVersion = useRef(0);
   const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string; editable?: boolean }>>([]);
   useEffect(() => {
     if (mode !== "all") return;
@@ -89,6 +131,7 @@ export function ContentQueueClient({
     return () => controller.abort();
   }, [mode]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>(
     initialFilter && tabs.some((t) => t.value === initialFilter) ? initialFilter : "all",
   );
@@ -99,8 +142,13 @@ export function ContentQueueClient({
   const [search, setSearch] = useState<string>("");
   const [syncInfo, setSyncInfo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [cycleRevision] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
+  const preserveVisibleCount = useRef(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduleFailure, setScheduleFailure] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
 
   useEffect(() => {
     if (!brandMenuOpen) return;
@@ -125,31 +173,38 @@ export function ContentQueueClient({
   }, [brandMenuOpen]);
 
   const loadContent = useCallback(async (quiet = false) => {
+    const version = ++requestVersion.current;
     if (!quiet) setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch("/api/admin/content", { cache: "no-store" });
       const json = (await res.json()) as {
         ok?: boolean;
+        message?: string;
         items?: ContentRow[];
         syncResult?: { enabled: boolean; customersSynced: number; contentSynced: number; error?: string };
       };
+      if (version !== requestVersion.current) return false;
       if (res.ok && json.ok && json.items) {
         setItems(json.items);
         if (json.syncResult?.error) setSyncInfo(`Lỗi đồng bộ: ${json.syncResult.error}`);
         else if (json.syncResult?.enabled)
           setSyncInfo(`Đồng bộ trực tiếp từ Javis: ${json.syncResult.contentSynced} bài.`);
+        return true;
       }
+      setLoadError(json.message ?? "Không thể tải danh sách bài. Bấm Làm mới để thử lại.");
+      return false;
+    } catch {
+      if (version === requestVersion.current) setLoadError("Lỗi kết nối máy chủ. Bấm Làm mới để thử lại.");
+      return false;
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, []);
+  const refreshContent = useCallback(async () => { await loadContent(true); }, [loadContent]);
 
   useEffect(() => {
     void loadContent();
-  }, [loadContent]);
-
-  const refreshContent = useCallback(async () => {
-    await loadContent(true);
   }, [loadContent]);
 
   const scopedItems = useMemo(
@@ -211,6 +266,16 @@ export function ContentQueueClient({
   const visibleItems = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
 
   useEffect(() => {
+    if (!jumpTargetId) return;
+    const target = document.getElementById(`review-post-${jumpTargetId}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus({ preventScroll: true });
+    setJumpTargetId(null);
+  }, [jumpTargetId, filtered, visibleCount]);
+
+  useEffect(() => {
+    if (preserveVisibleCount.current) { preserveVisibleCount.current = false; return; }
     setVisibleCount(BATCH_SIZE);
   }, [filter, brandFilter, search]);
 
@@ -229,34 +294,13 @@ export function ContentQueueClient({
     return () => observer.disconnect();
   }, [visibleCount, filtered.length]);
 
-  const jumpToReview = useCallback((id: string) => {
-    setJumpTargetId(id);
-    const idx = filtered.findIndex((item) => item.id === id);
-    if (idx >= 0) {
-      setVisibleCount((prev) => Math.max(prev, idx + BATCH_SIZE));
-    } else {
-      setFilter("all");
-      setSearch("");
-      const allIdx = brandAndSearchFiltered.findIndex((item) => item.id === id);
-      if (allIdx >= 0) setVisibleCount((prev) => Math.max(prev, allIdx + BATCH_SIZE));
-    }
-  }, [filtered, brandAndSearchFiltered]);
-
-  useEffect(() => {
-    if (!jumpTargetId) return;
-    const target = document.getElementById(`review-post-${jumpTargetId}`);
-    if (!target) return;
-    const frame = window.requestAnimationFrame(() => {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-      setJumpTargetId(null);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [filtered, jumpTargetId]);
-
   const countOf = (v: string) =>
     v === "all" ? brandAndSearchFiltered.length : brandAndSearchFiltered.filter((i) => i.status === v).length;
 
   const activeBrand = brands.find((b) => b.key === brandFilter) ?? null;
+  const selectedItem = brandAndSearchFiltered.find((item) => item.id === selectedId) ?? null;
+  const activeCustomerId = reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id
+    ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId;
   const brandSearchTerm = brandSearch.trim().toLocaleLowerCase("vi");
   const searchableBrands = brands.filter((brand) => brand.name.toLocaleLowerCase("vi").includes(brandSearchTerm));
 
@@ -270,6 +314,10 @@ export function ContentQueueClient({
   }
 
   async function decide(item: ContentRow, action: ReviewAction, feedback?: string) {
+    if (item.fanpageConnected !== false && (action === "approve" || action === "retry_schedule")) {
+      const issue = scheduleError(item.scheduledAt);
+      if (issue) return { ok: false, message: issue };
+    }
     const res = await fetch(`/api/admin/content/${item.id}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -283,8 +331,77 @@ export function ContentQueueClient({
     return { ok: true };
   }
 
+  async function autoSchedule() {
+    if (scheduling || !activeCustomerId || !activeBrand?.editable) return;
+    setScheduling(true);
+    setScheduleFailure(null);
+    try {
+      const response = await fetch("/api/admin/content/schedule-all", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerId: activeCustomerId }),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) { setScheduleFailure(result.message ?? "Không xếp được lịch. Hãy làm mới và thử lại."); return; }
+      setNotice(result.message ?? "Đã xếp lịch cho Brand.");
+      await loadContent(true);
+    } catch { setScheduleFailure("Chưa xác nhận được kết quả xếp lịch. Làm mới để kiểm tra trước khi thử lại."); }
+    finally { setScheduling(false); }
+  }
+
+  async function saveContent(item: ContentRow, edit: PostContentEdit): Promise<ActionResult> {
+    const res = await fetch(`/api/admin/content/${item.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
+    });
+    const result = await res.json().catch(() => ({})) as { ok?: boolean; message?: string };
+    if (!res.ok || !result.ok) return { ok: false, message: result.message ?? "Không cập nhật được bài viết." };
+    setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, title: edit.title.trim(), caption: edit.caption.trim() } : row));
+    setNotice(result.message ?? "Đã cập nhật bài viết.");
+    await loadContent(true);
+    return { ok: true };
+  }
+
+  function renderReview(item: ContentRow, inline: boolean) {
+    const editable = canEdit && item.editable;
+    const overdue = isPostOverdue(item, now);
+    const invalidSchedule = item.fanpageConnected !== false ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
+    return <PostReviewModal
+      inline={inline}
+      title={item.title} code={item.code}
+      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.rawStatus || statusLabel[item.status] || item.status}
+      pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
+      timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
+      actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
+      approveLabel="Duyệt bài" approveDisabledReason={invalidSchedule}
+      approveHint={isDemo
+        ? "Duyệt bài demo để khách xem mẫu. Chưa hẹn đăng Facebook khi chưa gắn Fanpage."
+        : "Nếu Fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn đăng theo lịch đã lưu."}
+      scheduleControl={inline && item.fanpageConnected !== false && editable && ["pending_review", "pending_client", "changes_requested", "approved", "scheduled"].includes(item.status)
+        ? <PostScheduleEditor key={`${item.id}-${item.scheduledAt}`} item={item} onSaved={async (message) => { setNotice(message); await loadContent(true); }} /> : undefined}
+      readOnlyNote={editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
+      onAction={(action, feedback) => decide(item, action, feedback)}
+      onSave={editable && ["pending_review", "pending_client"].includes(item.status) ? (edit) => saveContent(item, edit) : undefined}
+      editStatus={item.rawStatus} onReload={() => loadContent(true)} onClose={inline ? undefined : () => setSelectedId(null)}
+      notes={<>
+        {overdue && <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+          Lịch đăng đã qua. {inline ? "Lưu lịch tương lai bên dưới trước khi duyệt hoặc hẹn đăng lại." : "Đóng cửa sổ và lưu lịch mới tại bài viết bên dưới trước khi duyệt hoặc hẹn đăng lại."}
+        </div>}
+        {!inline && editable && item.status !== "published" && <button type="button" onClick={() => {
+          const index = brandAndSearchFiltered.findIndex((entry) => entry.id === item.id);
+          preserveVisibleCount.current = filter !== "all";
+          setSelectedId(null); setFilter("all"); setVisibleCount(Math.max(BATCH_SIZE, index + 1)); setJumpTargetId(item.id);
+        }} className="min-h-11 rounded-xl border border-line px-3 text-xs font-semibold text-accent hover:border-line-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Đi tới bài để đổi lịch</button>}
+        {item.feedback && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
+          <span className="font-semibold">Yêu cầu sửa gần nhất{item.editRequestedByRole === "customer" ? " (từ khách)" : ""}:</span> {item.feedback}
+        </div>}
+        {item.scheduleError && <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300"><span className="font-semibold">Lỗi hẹn đăng:</span> {item.scheduleError}</div>}
+        {item.feedbackHistory && <details className="rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-xs text-fg-2">
+          <summary className="cursor-pointer font-semibold text-fg">Lịch sử góp ý</summary><p className="mt-2 whitespace-pre-line">{item.feedbackHistory}</p>
+        </details>}
+      </>}
+    />;
+  }
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 sm:pr-36">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">
@@ -300,8 +417,14 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
-        <div className="fixed right-3 bottom-5 z-30 flex flex-col items-stretch gap-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur-md sm:right-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
+        <div className="grid grid-cols-2 items-start gap-2 self-end rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col sm:items-stretch">
         <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
+        {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} />}
+        {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
+          onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3.5 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
+          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang xếp…" : "Xếp lịch"}
+        </button>}
         <button
           type="button"
           onClick={() => void loadContent()}
@@ -313,16 +436,10 @@ export function ContentQueueClient({
         </div>
       </div>
 
-      {canEdit && !isDemo && activeBrand?.editable && <CyclePlanPanel
-        key={brandFilter}
-        revision={cycleRevision}
-        customerId={brandFilter === "all" ? undefined : reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId}
-        brandName={activeBrand?.name}
-        onJumpToPost={jumpToReview}
-        onChanged={refreshContent} /> }
+      {(loadError || scheduleFailure) && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{loadError || scheduleFailure}</div>}
 
       {notice && (
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="text-xs text-emerald-300 hover:underline">
             Ẩn
@@ -508,6 +625,9 @@ export function ContentQueueClient({
         </div>
       </div>
 
+      <ContentCalendar items={brandAndSearchFiltered} onSelect={setSelectedId} loading={loading} />
+      {canEdit && !isDemo && brandFilter === "all" && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
+
       {loading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
@@ -532,92 +652,7 @@ export function ContentQueueClient({
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {visibleItems.map((item) => (
             <div key={item.id} id={`review-post-${item.id}`} className="scroll-mt-6">
-              <PostReviewModal
-              inline
-              title={item.title}
-              code={item.code}
-              statusLabel={item.rawStatus || statusLabel[item.status] || item.status}
-              pageName={item.customerName}
-              logoUrl={brandAvatar(item.customerName, item.logoUrl)}
-              timeLabel={formatPostTime(item.scheduledAt)}
-              caption={item.caption}
-              mediaUrls={item.mediaUrls}
-              actions={canEdit && item.editable ? item.actions : []}
-              approveLabel="Gửi khách duyệt"
-              approveDisabledReason={
-                item.fanpageConnected !== false && canEdit && item.editable && item.actions.includes("approve") && scheduleError(item.scheduledAt)
-                  ? scheduleError(item.scheduledAt) ?? undefined
-                  : undefined
-              }
-              approveHint={
-                isDemo
-                  ? "Admin duyệt bài demo này. Nếu khách đã có tài khoản Portal, bài chuyển sang Chờ khách duyệt để khách xem mẫu (chưa hẹn đăng Facebook vì chưa gắn Fanpage)."
-                  : "Admin duyệt bài này. Nếu fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn lịch đăng ngay."
-              }
-              scheduleControl={
-                item.fanpageConnected !== false && canEdit && item.editable && ["pending_review", "pending_client", "changes_requested", "approved"].includes(item.status) ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/80 p-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
-                      <CalendarClock size={14} className="text-accent" />
-                      Lịch đăng: {formatPostTime(item.scheduledAt)}
-                    </span>
-                    <span className="text-[11px] text-fg-3">Chỉ xem · đổi ngày giờ tại Kế hoạch chu kỳ</span>
-                  </div>
-                ) : item.fanpageConnected !== false && isAdmin && item.editable && item.status === "scheduled" ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-                    <span className="text-xs text-amber-200">
-                      Bài đang Chờ đăng. Admin có thể cho đăng liền (bỏ qua giãn cách 4 giờ).
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!window.confirm(`Xác nhận đăng ngay bài "${item.title}" lên Fanpage (bỏ qua giãn cách 4 giờ)?`)) return;
-                        void decide(item, "publish_now");
-                      }}
-                      className="inline-flex h-8 items-center rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-                    >
-                      Đăng ngay
-                    </button>
-                  </div>
-                ) : undefined
-              }
-              readOnlyNote={canEdit && item.editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
-              onAction={(action, feedback) => decide(item, action, feedback)}
-              onSave={canEdit && item.editable && ["pending_review", "pending_client"].includes(item.status) ? async (edit) => {
-                const res = await fetch(`/api/admin/content/${item.id}`, {
-                  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
-                });
-                const data = await res.json().catch(() => ({})) as { ok?: boolean; message?: string };
-                if (!res.ok || !data.ok) return { ok: false, message: data.message ?? "Không cập nhật được bài viết." };
-                setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, title: edit.title.trim(), caption: edit.caption.trim() } : row));
-                setNotice(data.message ?? "Đã cập nhật bài viết.");
-                await loadContent(true);
-                return { ok: true };
-              } : undefined}
-              notes={
-                <>
-                  {item.feedback && (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
-                      <span className="font-semibold">
-                        Yêu cầu sửa gần nhất{item.editRequestedByRole === "customer" ? " (từ khách)" : ""}:
-                      </span>{" "}
-                      {item.feedback}
-                    </div>
-                  )}
-                  {item.scheduleError && (
-                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
-                      <span className="font-semibold">Lỗi hẹn đăng:</span> {item.scheduleError}
-                    </div>
-                  )}
-                  {item.feedbackHistory && (
-                    <details className="rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-xs text-fg-2">
-                      <summary className="cursor-pointer font-semibold text-fg">Lịch sử góp ý</summary>
-                      <p className="mt-2 whitespace-pre-line">{item.feedbackHistory}</p>
-                    </details>
-                  )}
-                </>
-              }
-              />
+              {renderReview(item, true)}
             </div>
           ))}
         </div>
@@ -634,6 +669,7 @@ export function ContentQueueClient({
         )}
         </>
       )}
+      {selectedItem && <div key={selectedItem.id}>{renderReview(selectedItem, false)}</div>}
     </div>
   );
 }

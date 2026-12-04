@@ -40,7 +40,7 @@ function fixture() {
   replaceUserCustomers(db, "client", [pageA, pageB]);
   replaceUserCustomers(db, "mod", [pageA]);
   const state = { actorId: "admin", decisions: [] as Array<Record<string, unknown>>, mediaRoot: null as string | null, engineEnabled: false, schedules: [] as string[][],
-    brandLinksFailure: null as "throw" | "reject" | null, brandLinkActions: [] as Array<{ action: string; actor: string }> };
+    brandLinksFailure: null as "throw" | "reject" | null, brandLinkActions: [] as Array<{ action: string; actor: string }>, scheduleWarning: undefined as string | undefined };
   const posts = ["page-a", "page-b", "page-c"].map((slug) => ({
     file: `${slug}/bai-nhap/post.md`, fanpage_slug: slug, fanpage_name: slug, title: slug,
     status: "Chờ khách duyệt", body: "Caption", images: [], feedback: "", post_id: "", edit_requested_by_role: "",
@@ -69,8 +69,8 @@ function fixture() {
       linkBrandToPage: async (_slug: string, _pageId: string, actor: string) => { state.brandLinkActions.push({ action:"link", actor }); return { ok:true }; },
       unlinkBrandFromPage: async (_slug: string, actor: string) => { state.brandLinkActions.push({ action:"unlink", actor }); return { ok:true }; },
       getApprovalServerPath: () => state.engineEnabled ? "engine.py" : null,
-      setBridgeSchedule: async (file: string) => { state.schedules.push([file]); return { ok: true, mirrorUpdated: true, scheduledAt: new Date(Date.now()+24*3600000).toISOString() }; },
-      setBridgeSchedules: async (files: string[]) => { state.schedules.push(files); return { ok: true, mirrorUpdated: true, items: files.map((file, i) => ({ file, scheduledAt: new Date(Date.now()+(24+i*8)*3600000).toISOString() })) }; },
+      setBridgeSchedule: async (file: string) => { state.schedules.push([file]); return { ok: true, mirrorUpdated: true, warning: state.scheduleWarning, scheduledAt: new Date(Date.now()+24*3600000).toISOString() }; },
+      setBridgeSchedules: async (files: string[]) => { state.schedules.push(files); return { ok: true, mirrorUpdated: true, warning: state.scheduleWarning, items: files.map((file, i) => ({ file, scheduledAt: new Date(Date.now()+(24+i*8)*3600000).toISOString() })) }; },
       decideBridgePost: async (input: Record<string, unknown>) => { state.decisions.push(input); return { ok: true }; } },
   };
   const modules = new Map<string, { exports: Record<string, unknown> }>();
@@ -99,7 +99,7 @@ function fixture() {
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     }), { params: Promise.resolve({ id: id ?? "" }) });
   }
-  return { db, state, call, load };
+  return { db, state, call, load, posts };
 }
 
 test("Brand Kit trong cổng duyệt chỉ giới hạn Brand cho khách, nội bộ xem toàn bộ", async () => {
@@ -317,13 +317,24 @@ test("Ảnh và tài liệu cũng bị giới hạn theo page, chặn đường 
     for (const slug of ["page-a", "page-b", "page-c"]) {
       mkdirSync(path.join(state.mediaRoot, slug), { recursive: true });
       writeFileSync(path.join(state.mediaRoot, slug, "image.png"), "test-image");
+      writeFileSync(path.join(state.mediaRoot, slug, "internal.md"), "Nội dung và góp ý nội bộ");
+      writeFileSync(path.join(state.mediaRoot, slug, "settings.json"), '{"internal":true}');
+      writeFileSync(path.join(state.mediaRoot, slug, "guide.pdf"), "test-document");
     }
     writeFileSync(path.join(temp, "secret.png"), "outside");
     state.actorId = "mod";
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-a/image.png")).status, 200);
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 200);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-a/internal.md")).status, 404);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-a/settings.json")).status, 404);
+    assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/guide.pdf")).status, 200);
     state.actorId = "client";
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-b/image.png")).status, 200);
+    for (const variant of ["original", "preview", "thumb"]) {
+      for (const file of ["internal.md", "settings.json"]) {
+        assert.equal((await call("local-media", "GET", undefined, undefined, `?path=page-b/${file}&variant=${variant}`)).status, 404);
+      }
+    }
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=page-c/image.png")).status, 404);
     assert.equal((await call("local-media", "GET", undefined, undefined, "?path=../secret.png")).status, 404);
   } finally {
@@ -384,6 +395,94 @@ test("Lịch thủ công ghi nguồn khi chỉ có engine, không phụ thuộc 
     assert.equal(state.schedules.length, 1);
   } finally { db.close(); }
 });
+
+test("Calendar: tự xếp đúng một Brand, giữ lịch tương lai, không phụ thuộc slot cũ", async () => {
+  const { db, call, state } = fixture();
+  try {
+    db.prepare("UPDATE content_items SET scheduled_at=NULL WHERE id='page-a'").run();
+    const fixed = new Date(Date.now()+3*86400000).toISOString();
+    db.prepare("INSERT INTO content_items(id,customer_id,javis_item_id,title,status,scheduled_at) VALUES('fixed',?,'fixed.md','Fixed','pending_review',?)").run(pageA,fixed);
+    const saved = await (await call("review/cycles","POST",{action:"save",customerId:pageA,startsOn:"2099-01-01",endsOn:"2099-01-31",targetCount:10})).json();
+    db.prepare("UPDATE publishing_slots SET content_item_id='page-a' WHERE id=?").run(saved.cycle.slots[0].id);
+    const manual = new Date(Date.now()+10*86400000).toISOString();
+    const moved = await call("admin/content/[id]/schedule","POST",{scheduledAt:manual},"page-a");
+    assert.equal(moved.status,200,JSON.stringify(await moved.json()));
+    assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id=?").get(saved.cycle.slots[0].id)!.content_item_id,null);
+    db.prepare("UPDATE content_items SET scheduled_at=NULL WHERE id='page-a'").run();
+    state.actorId="mod";
+    assert.equal((await call("admin/content/schedule-all","POST",{customerId:pageB})).status,404);
+    const auto = await call("admin/content/schedule-all","POST",{customerId:pageA});
+    assert.equal(auto.status,200,JSON.stringify(await auto.json()));
+    assert.equal(db.prepare("SELECT scheduled_at FROM content_items WHERE id='fixed'").get()!.scheduled_at,fixed);
+    assert.ok(Date.parse(db.prepare("SELECT scheduled_at FROM content_items WHERE id='page-a'").get()!.scheduled_at as string)>Date.now()+2*3600000);
+    state.actorId="client";
+    assert.equal((await call("admin/content/schedule-all","POST",{customerId:pageA})).status,403);
+  } finally { db.close(); }
+});
+
+test("Lưu lịch đã thành công vẫn báo cảnh báo nhật ký từ engine cho người dùng", async () => {
+  const { db, call, state } = fixture();
+  try {
+    state.engineEnabled = true;
+    state.scheduleWarning = "Đã lưu lịch nguồn và web; chưa ghi được đầy đủ nhật ký thao tác.";
+    const response = await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now() + 86400000).toISOString() }, "page-a");
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.ok, true);
+    assert.ok(data.message.includes(state.scheduleWarning));
+    db.prepare("UPDATE content_items SET scheduled_at=NULL WHERE id='page-a'").run();
+    const batch = await call("admin/content/schedule-all", "POST", { customerId: pageA });
+    const batchData = await batch.json();
+    assert.equal(batch.status, 200);
+    assert.equal(batchData.ok, true);
+    assert.ok(batchData.message.includes(state.scheduleWarning));
+  } finally { db.close(); }
+});
+
+test("Calendar: khách thấy summary bài chờ admin, không nhận nội dung nội bộ hoặc thao tác direct ID", async () => {
+  const { db, call, state, posts } = fixture();
+  try {
+    state.actorId="client"; posts[0].status="Chờ duyệt"; posts[0].body="Nội dung nội bộ"; posts[0].feedback="Góp ý nội bộ";
+    const data=await (await call("portal/overview","GET",undefined,undefined,`?customerId=${pageA}`)).json();
+    assert.equal(data.contentItems.length,0);
+    assert.equal(data.calendarItems.length,1);
+    assert.equal(data.calendarItems[0].locked,true);
+    assert.equal(data.calendarItems[0].title,"page-a");
+    assert.equal(data.calendarItems[0].caption,undefined); assert.equal(data.calendarItems[0].feedback,undefined); assert.equal(data.calendarItems[0].file,undefined);
+    for (const action of ["approve","request_edit"]) assert.equal((await call("portal/content/[id]/decision","POST",{action,feedback:"Sửa bài"},"page-a")).status,409);
+    assert.equal(state.decisions.length,0);
+  } finally { db.close(); }
+});
+
+test("Calendar: trả ngày đăng thực tế và chặn mọi duyệt/hẹn lại khi quá hạn", async () => {
+  const { db, call, state } = fixture();
+  try {
+    const actual="2026-12-01T05:30:00.000Z";
+    db.prepare("UPDATE content_items SET status='published',published_at=? WHERE id='page-a'").run(actual);
+    const items=(await (await call("admin/content","GET")).json()).items;
+    assert.equal(items.find((post:{id:string})=>post.id==="page-a").publishedAt,actual);
+    db.prepare("UPDATE content_items SET status='pending_client',scheduled_at=? WHERE id='page-a'").run(new Date(Date.now()-3600000).toISOString());
+    for (const action of ["approve","retry_schedule"]) assert.equal((await call("admin/content/[id]/decision","POST",{action},"page-a")).status,409);
+    assert.equal((await call("admin/content/[id]/decision","POST",{action:"publish_now"},"page-a")).status,400);
+    state.actorId="client";
+    assert.equal((await call("portal/content/[id]/decision","POST",{action:"approve"},"page-a")).status,409);
+    assert.equal(state.decisions.length,0);
+    assert.equal((await call("portal/content/[id]/decision","POST",{action:"request_edit",feedback:"Sửa nội dung"},"page-a")).status,200);
+  } finally { db.close(); }
+});
+
+test("Calendar: bài xám đang sửa luôn khóa popup khách, vẫn giữ lịch sử sửa của khách ở danh sách", async () => {
+  const { db, call, state, posts } = fixture();
+  try {
+    state.actorId = "client";
+    posts[0].status = "Sửa lại";
+    posts[0].edit_requested_by_role = "customer";
+    const data = await (await call("portal/overview", "GET", undefined, undefined, `?customerId=${pageA}`)).json();
+    assert.equal(data.contentItems.length, 1);
+    assert.equal(data.calendarItems[0].status, "changes_requested");
+    assert.equal(data.calendarItems[0].locked, true);
+  } finally { db.close(); }
+});
 test("Chu kỳ theo Brand giữ 10 chỗ khi chỉ có 5 bài, gắn thêm ổn định và gồm bài quá hạn", async () => {
   const { db, call, state } = fixture();
   try {
@@ -405,14 +504,14 @@ test("Chu kỳ theo Brand giữ 10 chỗ khi chỉ có 5 bài, gắn thêm ổn 
     for(let i=4;i<6;i++)db.prepare("INSERT INTO content_items (id,customer_id,javis_item_id,title,status) VALUES (?,?,?,?,'pending_review')").run('extra-'+i,pageA,'extra-'+i+'.md','Extra '+i);
     const again=await (await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id})).json();
     assert.equal(again.cycle.assigned,7);assert.equal(again.cycle.slots.find((s:{contentItemId:string})=>s.contentItemId==='page-a').scheduledAt,first);
-    assert.equal((await call('admin/content/schedule-all','POST',{ids:['page-a','page-b']})).status,409);
-    assert.equal((await call('admin/content/[id]/schedule','POST',{auto:true},'page-a')).status,409);
+    assert.equal((await call('admin/content/schedule-all','POST',{ids:['page-a','page-b']})).status,400);
+    assert.equal((await call('admin/content/[id]/schedule','POST',{auto:true},'page-a')).status,200);
     state.actorId='client';assert.equal((await call('review/cycles','GET',undefined,undefined,'?customerId='+pageA)).status,403);
     assert.equal((await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id})).status,403);
   } finally {db.close();}
 });
 
-test("Lưu lịch thủ công và nút đổi lịch cùng hoán đổi/chuyển slot, kiểm tra Brand, vai trò và version", async () => {
+test("API chu kỳ cũ vẫn hoán đổi/chuyển slot, kiểm tra Brand, vai trò và version", async () => {
   const { db, call, state } = fixture();
   try {
     const saved = await (await call("review/cycles", "POST", { action:"save", customerId:pageA, startsOn:"2099-01-01", endsOn:"2099-01-31", targetCount:3 })).json();
@@ -422,7 +521,7 @@ test("Lưu lịch thủ công và nút đổi lịch cùng hoán đổi/chuyển
       db.prepare("UPDATE publishing_slots SET content_item_id=? WHERE id=?").run(id,cycle.slots[index].id);
       db.prepare("UPDATE content_items SET scheduled_at=? WHERE id=?").run(cycle.slots[index].scheduledAt,id);
     }
-    const response = await call("admin/content/[id]/schedule", "POST", { scheduledAt:cycle.slots[1].scheduledAt }, "page-a");
+    const response = await call("review/cycles", "POST", { action:"move",customerId:pageA,id:cycle.id,contentItemId:"page-a",scheduledAt:cycle.slots[1].scheduledAt,version:1 });
     const swap = await response.json();
     assert.equal(response.status,200,JSON.stringify(swap));
     assert.equal(swap.items.length,2);

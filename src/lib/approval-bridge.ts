@@ -46,6 +46,7 @@ export type BridgeDecisionResult = {
   ok: boolean;
   scheduledAt?: string;
   mirrorUpdated?: boolean;
+  warning?: string;
   message?: string;
   error?: string;
   forbidden?: boolean;
@@ -243,10 +244,11 @@ export function mediaUrlFor(rel: string): string {
   }
 }
 
-/** "2026-11-25 20:30" (server local time) to ISO. */
+/** The engine stores Vietnam wall time, independently of the web server's timezone. */
 export function engineTimeToIso(raw: string): string | null {
   if (!raw || raw === "-") return null;
-  const d = new Date(raw.trim().replace(" ", "T"));
+  const value = raw.trim().replace(" ", "T");
+  const d = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}+07:00`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 

@@ -11,5 +11,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) return NextResponse.json({ ok: false, message: "Thời gian lịch đăng không hợp lệ." }, { status: 400 });
   const { id } = await params;
   const result = await scheduleContent([id], auth.user, "scheduledAt" in parsed.data ? parsed.data.scheduledAt : undefined);
-  return NextResponse.json(result.ok ? { ...result, scheduledAt: result.items[0].scheduledAt } : result, { status: result.ok ? 200 : result.status });
+  return NextResponse.json(result.ok ? { ...result, scheduledAt: result.items[0]?.scheduledAt } : result, { status: result.ok ? 200 : result.status });
 }

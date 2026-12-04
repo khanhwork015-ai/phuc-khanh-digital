@@ -1,0 +1,69 @@
+export type CalendarPost = {
+  id: string;
+  title: string;
+  mediaUrls: string[];
+  status: string;
+  scheduledAt: string | null;
+  publishedAt?: string | null;
+  customerName?: string;
+  locked?: boolean;
+};
+
+export type CalendarTone = "internal" | "client" | "ready" | "published" | "overdue";
+
+export function vietnamDateKey(value: string | number | Date): string | null {
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? new Date(time + 7 * 3600000).toISOString().slice(0, 10) : null;
+}
+
+export function isPostOverdue(post: Pick<CalendarPost, "status" | "scheduledAt">, now = Date.now()): boolean {
+  return post.status !== "published" && Boolean(post.scheduledAt && Date.parse(post.scheduledAt) <= now);
+}
+
+export function calendarPostState(post: CalendarPost, now: number): { tone: CalendarTone; label: string } {
+  if (post.status === "published") return { tone: "published", label: "Đã đăng" };
+  if (isPostOverdue(post, now)) return { tone: "overdue", label: "Quá hạn · cần xếp lại" };
+  if (post.locked) return { tone: "internal", label: post.status === "changes_requested" ? "Đang chỉnh sửa" : "Chờ nội bộ duyệt" };
+  if (post.status === "pending_client") return { tone: "client", label: "Chờ khách duyệt" };
+  if (post.status === "approved" || post.status === "scheduled") return { tone: "ready", label: "Đã duyệt / chờ đăng" };
+  return { tone: "internal", label: post.status === "changes_requested" ? "Đang chỉnh sửa" : "Chờ nội bộ duyệt" };
+}
+
+export function calendarMonthDays(month: string): Array<{ key: string; day: number; inMonth: boolean }> {
+  const start = new Date(`${month}-01T00:00:00Z`);
+  const offset = (start.getUTCDay() + 6) % 7;
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+  const count = Math.ceil((offset + end.getUTCDate()) / 7) * 7;
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(start.getTime() + (index - offset) * 86400000);
+    const key = day.toISOString().slice(0, 10);
+    return { key, day: day.getUTCDate(), inMonth: key.startsWith(month) };
+  });
+}
+
+export function shiftCalendarMonth(month: string, amount: number): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + amount);
+  return date.toISOString().slice(0, 7);
+}
+
+export function groupCalendarPosts(items: CalendarPost[]) {
+  const byDate = new Map<string, CalendarPost[]>();
+  const unscheduled: CalendarPost[] = [];
+  for (const item of items) {
+    const time = item.status === "published" ? item.publishedAt || item.scheduledAt : item.scheduledAt;
+    const key = time ? vietnamDateKey(time) : null;
+    if (!key) unscheduled.push(item);
+    else {
+      const day = byDate.get(key) ?? [];
+      day.push(item);
+      byDate.set(key, day);
+    }
+  }
+  for (const day of byDate.values()) day.sort((a, b) => {
+    const first = a.status === "published" ? a.publishedAt || a.scheduledAt : a.scheduledAt;
+    const second = b.status === "published" ? b.publishedAt || b.scheduledAt : b.scheduledAt;
+    return Date.parse(first!) - Date.parse(second!);
+  });
+  return { byDate, unscheduled };
+}

@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { calendarMonthDays, calendarPostState, groupCalendarPosts, isPostOverdue, shiftCalendarMonth, vietnamDateKey, type CalendarPost } from "./content-calendar.ts";
+
+const now = Date.parse("2026-12-04T05:00:00Z");
+const post: CalendarPost = { id: "a", title: "Bài viết", mediaUrls: [], status: "pending_review", scheduledAt: "2026-12-04T06:00:00Z" };
+
+test("Lịch gom bài theo ngày Việt Nam, kể cả sát nửa đêm và ngày đăng thực tế", () => {
+  assert.equal(vietnamDateKey("2026-12-03T18:30:00Z"), "2026-12-04");
+  assert.equal(vietnamDateKey("2026-12-04T00:30:00+07:00"), "2026-12-04");
+  const grouped = groupCalendarPosts([
+    { ...post, id: "late", scheduledAt: "2026-12-03T18:30:00Z" },
+    { ...post, id: "published", status: "published", publishedAt: "2026-12-04T18:30:00Z" },
+    { ...post, id: "none", scheduledAt: null },
+    { ...post, id: "invalid", scheduledAt: "không hợp lệ" },
+  ]);
+  assert.deepEqual(grouped.byDate.get("2026-12-04")?.map((item) => item.id), ["late"]);
+  assert.deepEqual(grouped.byDate.get("2026-12-05")?.map((item) => item.id), ["published"]);
+  assert.deepEqual(grouped.unscheduled.map((item) => item.id), ["none", "invalid"]);
+});
+
+test("Tháng bắt đầu từ thứ Hai và đủ tuần, không làm mất ngày cuối tháng", () => {
+  const days = calendarMonthDays("2026-12");
+  assert.equal(days.length, 35);
+  assert.deepEqual(days[0], { key: "2026-11-30", day: 30, inMonth: false });
+  assert.deepEqual(days[1], { key: "2026-12-01", day: 1, inMonth: true });
+  assert.deepEqual(days[34], { key: "2027-01-03", day: 3, inMonth: false });
+  assert.equal(calendarMonthDays("2028-02").filter((day) => day.inMonth).length, 29);
+  assert.equal(shiftCalendarMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftCalendarMonth("2027-01", -1), "2026-12");
+});
+
+test("Bài chưa đăng được xếp trong ngày theo lịch hiện tại, bỏ mốc đăng cũ", () => {
+  const grouped = groupCalendarPosts([
+    { ...post, id: "later", scheduledAt: "2026-12-04T09:00:00Z", publishedAt: "2026-11-30T00:00:00Z" },
+    { ...post, id: "first", scheduledAt: "2026-12-04T05:00:00Z" },
+  ]);
+  assert.deepEqual(grouped.byDate.get("2026-12-04")?.map((item) => item.id), ["first", "later"]);
+});
+
+test("Màu phản ánh vòng duyệt và quá hạn ưu tiên đỏ, bài đã đăng vẫn xanh lá", () => {
+  assert.equal(isPostOverdue({ status: "pending_client", scheduledAt: "2026-12-04T05:00:00Z" }, now), true);
+  assert.equal(isPostOverdue({ status: "published", scheduledAt: "2026-12-01T00:00:00Z" }, now), false);
+  assert.equal(isPostOverdue({ status: "approved", scheduledAt: null }, now), false);
+  assert.equal(calendarPostState(post, now).tone, "internal");
+  assert.equal(calendarPostState({ ...post, status: "changes_requested" }, now).tone, "internal");
+  assert.equal(calendarPostState({ ...post, status: "pending_client" }, now).tone, "client");
+  assert.equal(calendarPostState({ ...post, status: "approved" }, now).tone, "ready");
+  assert.equal(calendarPostState({ ...post, status: "scheduled" }, now).tone, "ready");
+  assert.equal(calendarPostState({ ...post, status: "published", scheduledAt: "2026-12-01T00:00:00Z" }, now).tone, "published");
+  assert.equal(calendarPostState({ ...post, scheduledAt: "2026-12-04T05:00:00Z", locked: true }, now).tone, "overdue");
+  assert.equal(calendarPostState({ ...post, scheduledAt: null }, now).tone, "internal");
+});

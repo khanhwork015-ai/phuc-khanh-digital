@@ -119,6 +119,16 @@ export async function GET(req: Request) {
     });
 
   const internalReadyCount = posts.filter((p) => !customerCanSee(p)).length;
+  const calendarItems = posts.filter((post) => idByFile.has(post.file)).map((post) => ({
+    id:idByFile.get(post.file)!,
+    title:post.title,
+    mediaUrls:post.images.slice(0,1).map(mediaUrlFor),
+    status:mapBridgeStatus(post.status) ?? "pending_review",
+    scheduledAt:engineTimeToIso(post.publish_at || post.scheduled_at),
+    publishedAt:engineTimeToIso(post.published_at),
+    customerName:post.fanpage_name,
+    locked:!customerCanSee(post) || post.status === "Sửa lại",
+  }));
 
   return NextResponse.json({
     ok: true,
@@ -128,6 +138,7 @@ export async function GET(req: Request) {
     fanpageConnected,
     brandAssets: assets,
     contentItems,
+    calendarItems,
     internalReadyCount,
   });
 }
