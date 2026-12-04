@@ -1,9 +1,11 @@
 "use client";
 
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ImageIcon, LockKeyhole } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ImageIcon, LockKeyhole } from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { calendarMonthDays, calendarPostState, groupCalendarPosts, shiftCalendarMonth, vietnamDateKey, type CalendarPost, type CalendarTone } from "@/lib/content-calendar";
 import { toMediaVariant } from "@/lib/media-url";
+import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const tones: Record<CalendarTone, { card: string; dot: string; label: string }> = {
@@ -81,14 +83,27 @@ export function ContentCalendar({ items, onSelect, loading = false, defaultOpen 
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-medium text-fg-2 transition-colors hover:border-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className={cn(
+            "inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+            open
+              ? "border-line-accent bg-accent-muted text-accent"
+              : "border-line bg-canvas text-fg-2 hover:border-line-strong hover:text-fg",
+          )}
         >
-          {open ? <ChevronUp aria-hidden="true" size={15} /> : <ChevronDown aria-hidden="true" size={15} />}
+          <ChevronDown aria-hidden="true" size={15} className={cn("transition-transform duration-200", open && "rotate-180")} />
           <span>{open ? "Thu gọn" : "Mở lịch"}</span>
         </button>
       </div>
     </div>
-    {open && <div id={bodyId}>
+    <AnimatePresence initial={false}>
+    {open && <m.div
+      id={bodyId}
+      initial={{ opacity: 0, height: 0, y: -6 }}
+      animate={{ opacity: 1, height: "auto", y: 0 }}
+      exit={{ opacity: 0, height: 0, y: -6 }}
+      transition={{ duration: 0.24, ease: easeOutExpo }}
+      className="overflow-hidden"
+    >
     <div className="flex flex-wrap gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
       {Object.entries(tones).map(([key, tone]) => <span key={key} className="inline-flex items-center gap-1.5 text-[10px] text-fg-2"><span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", tone.dot)} />{tone.label}</span>)}
     </div>
@@ -118,6 +133,7 @@ export function ContentCalendar({ items, onSelect, loading = false, defaultOpen 
       <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg-2 marker:text-accent sm:px-5">Chưa xếp lịch <span className="ml-1 rounded-full bg-elevated px-2 py-0.5 tabular-nums text-fg">{grouped.unscheduled.length}</span></summary>
       <div className="grid grid-cols-2 gap-2 px-4 pb-4 sm:grid-cols-4 sm:px-5 lg:grid-cols-6 xl:grid-cols-7">{grouped.unscheduled.map((item) => <CalendarPostCard key={item.id} item={item} now={now} onSelect={onSelect} />)}</div>
     </details>}
-    </div>}
+    </m.div>}
+    </AnimatePresence>
   </section>;
 }
