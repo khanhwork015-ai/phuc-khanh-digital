@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Loader2, RefreshCw, Save, Search, Wand2, X } from "lucide-react";
+import { CalendarClock, CalendarDays, ChevronDown, Loader2, RefreshCw, Save, Search, Wand2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
@@ -15,6 +15,7 @@ import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { isPostOverdue } from "@/lib/content-calendar";
 import { formatVietnamSchedule } from "@/lib/auto-schedule";
+import { formatCycleDate, parseCycleDate } from "@/lib/cycle-dates";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
 type ContentRow = {
@@ -72,9 +73,14 @@ const demoTabs = [
 
 function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (message: string) => Promise<void> }) {
   const savedValue = item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? formatVietnamSchedule(new Date(item.scheduledAt)).replace(" ", "T") : "";
-  const [value, setValue] = useState(savedValue);
+  const [datePart, setDatePart] = useState(savedValue ? savedValue.slice(0, 10) : "");
+  const [timePart, setTimePart] = useState(savedValue ? savedValue.slice(11, 16) : "");
+  const [dateDraft, setDateDraft] = useState<string | null>(null);
+  const calendarRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const invalidDate = dateDraft !== null && !parseCycleDate(dateDraft);
+  const value = datePart && timePart ? `${datePart}T${timePart}` : "";
   async function save() {
     if (busy || !value) return;
     setBusy(true);
@@ -94,14 +100,41 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
       <CalendarClock size={14} className="text-accent" aria-hidden="true" />Lịch đăng · Giờ Việt Nam
     </label>
     <div className="flex flex-wrap items-center gap-2">
-      <input id={`schedule-${item.id}`} type="datetime-local" required value={value} disabled={busy}
-        onChange={(event) => { setValue(event.target.value); setError(null); }}
-        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
+      <div className="relative flex min-h-11 min-w-36 flex-1 items-center rounded-lg border border-line bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+        <input id={`schedule-${item.id}`} type="text" autoComplete="off" placeholder="dd/mm/yyyy" maxLength={10} required disabled={busy}
+          aria-invalid={invalidDate || undefined}
+          value={dateDraft ?? formatCycleDate(datePart)}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDateDraft(next);
+            const parsed = parseCycleDate(next);
+            setDatePart(parsed);
+            if (parsed && !timePart) setTimePart("07:30");
+            setError(null);
+          }}
+          className="min-h-11 w-full min-w-0 rounded-lg bg-transparent px-2.5 text-sm tabular-nums text-fg outline-none disabled:opacity-50" />
+        <button type="button" aria-label="Chọn ngày trên lịch" disabled={busy} onClick={() => calendarRef.current?.showPicker()}
+          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-accent hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
+          <CalendarDays aria-hidden="true" size={16} />
+        </button>
+        <input ref={calendarRef} type="date" tabIndex={-1} aria-hidden="true" disabled={busy} value={datePart}
+          onChange={(event) => {
+            setDateDraft(null);
+            setDatePart(event.target.value);
+            if (event.target.value && !timePart) setTimePart("07:30");
+            setError(null);
+          }}
+          className="pointer-events-none absolute bottom-0 right-0 size-px opacity-0" />
+      </div>
+      <input type="time" aria-label="Giờ đăng" required value={timePart} disabled={busy}
+        onChange={(event) => { setTimePart(event.target.value); setError(null); }}
+        className="min-h-11 w-28 shrink-0 rounded-lg border border-line bg-surface px-2.5 text-sm tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
       <button type="submit" disabled={busy || !value || value === savedValue}
         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
         {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Đang lưu…" : "Lưu lịch"}
       </button>
     </div>
+    {invalidDate && <p role="alert" className="text-xs text-red-300">Nhập ngày hợp lệ theo dd/mm/yyyy.</p>}
     <p className="text-[11px] leading-relaxed text-fg-2">Mỗi Fanpage cách ít nhất 4 giờ giữa hai bài. Lưu lịch trước khi duyệt.</p>
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
   </form>;
@@ -279,7 +312,7 @@ export function ContentQueueClient({
     const target = document.getElementById(`review-post-${jumpTargetId}`);
     if (!target) return;
     target.scrollIntoView({ behavior: "smooth", block: "start" });
-    target.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus({ preventScroll: true });
+    target.querySelector<HTMLInputElement>('input[id^="schedule-"]')?.focus({ preventScroll: true });
     setJumpTargetId(null);
   }, [jumpTargetId, filtered, visibleCount]);
 

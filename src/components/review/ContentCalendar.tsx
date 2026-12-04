@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight, ImageIcon, LockKeyhole } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ImageIcon, LockKeyhole } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { calendarMonthDays, calendarPostState, groupCalendarPosts, shiftCalendarMonth, vietnamDateKey, type CalendarPost, type CalendarTone } from "@/lib/content-calendar";
 import { toMediaVariant } from "@/lib/media-url";
@@ -42,10 +42,12 @@ function CalendarPostCard({ item, now, onSelect }: { item: CalendarPost; now: nu
   </button>;
 }
 
-export function ContentCalendar({ items, onSelect, loading = false }: { items: CalendarPost[]; onSelect: (id: string) => void; loading?: boolean }) {
+export function ContentCalendar({ items, onSelect, loading = false, defaultOpen = false }: { items: CalendarPost[]; onSelect: (id: string) => void; loading?: boolean; defaultOpen?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const [month, setMonth] = useState(() => vietnamDateKey(Date.now())!.slice(0, 7));
+  const [open, setOpen] = useState(defaultOpen);
   const titleId = useId();
+  const bodyId = useId();
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(timer);
@@ -60,20 +62,33 @@ export function ContentCalendar({ items, onSelect, loading = false }: { items: C
   }).length;
 
   return <section aria-labelledby={titleId} aria-busy={loading} className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5", open && "border-b border-line")}>
       <div>
         <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold tracking-tight text-fg"><CalendarDays aria-hidden="true" size={18} className="text-accent" />Lịch bài đăng</h2>
         <p className="mt-1 text-xs text-fg-2">Giờ Việt Nam (GMT+7) · {loading ? "Đang tải bài viết…" : `${monthCount} bài trong tháng`}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setMonth(vietnamDateKey(Date.now())!.slice(0, 7))} className="min-h-10 rounded-xl border border-line px-3 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Hôm nay</button>
-        <div className="flex items-center rounded-xl border border-line bg-canvas">
-          <button type="button" aria-label="Tháng trước" onClick={() => setMonth((current) => shiftCalendarMonth(current, -1))} className="flex size-10 items-center justify-center rounded-l-xl text-fg-2 hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"><ChevronLeft aria-hidden="true" size={16} /></button>
-          <span aria-live="polite" className="min-w-32 px-1 text-center text-xs font-semibold tabular-nums text-fg">{monthLabel}</span>
-          <button type="button" aria-label="Tháng sau" onClick={() => setMonth((current) => shiftCalendarMonth(current, 1))} className="flex size-10 items-center justify-center rounded-r-xl text-fg-2 hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"><ChevronRight aria-hidden="true" size={16} /></button>
-        </div>
+        {open && <>
+          <button type="button" onClick={() => setMonth(vietnamDateKey(Date.now())!.slice(0, 7))} className="min-h-10 rounded-xl border border-line px-3 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Hôm nay</button>
+          <div className="flex items-center rounded-xl border border-line bg-canvas">
+            <button type="button" aria-label="Tháng trước" onClick={() => setMonth((current) => shiftCalendarMonth(current, -1))} className="flex size-10 items-center justify-center rounded-l-xl text-fg-2 hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"><ChevronLeft aria-hidden="true" size={16} /></button>
+            <span aria-live="polite" className="min-w-32 px-1 text-center text-xs font-semibold tabular-nums text-fg">{monthLabel}</span>
+            <button type="button" aria-label="Tháng sau" onClick={() => setMonth((current) => shiftCalendarMonth(current, 1))} className="flex size-10 items-center justify-center rounded-r-xl text-fg-2 hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"><ChevronRight aria-hidden="true" size={16} /></button>
+          </div>
+        </>}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen((prev) => !prev)}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-canvas px-3 text-xs font-medium text-fg-2 transition-colors hover:border-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {open ? <ChevronUp aria-hidden="true" size={15} /> : <ChevronDown aria-hidden="true" size={15} />}
+          <span>{open ? "Thu gọn" : "Mở lịch"}</span>
+        </button>
       </div>
     </div>
+    {open && <div id={bodyId}>
     <div className="flex flex-wrap gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
       {Object.entries(tones).map(([key, tone]) => <span key={key} className="inline-flex items-center gap-1.5 text-[10px] text-fg-2"><span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", tone.dot)} />{tone.label}</span>)}
     </div>
@@ -103,5 +118,6 @@ export function ContentCalendar({ items, onSelect, loading = false }: { items: C
       <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-fg-2 marker:text-accent sm:px-5">Chưa xếp lịch <span className="ml-1 rounded-full bg-elevated px-2 py-0.5 tabular-nums text-fg">{grouped.unscheduled.length}</span></summary>
       <div className="grid grid-cols-2 gap-2 px-4 pb-4 sm:grid-cols-4 sm:px-5 lg:grid-cols-6 xl:grid-cols-7">{grouped.unscheduled.map((item) => <CalendarPostCard key={item.id} item={item} now={now} onSelect={onSelect} />)}</div>
     </details>}
+    </div>}
   </section>;
 }
