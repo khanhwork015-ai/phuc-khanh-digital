@@ -135,7 +135,7 @@ export function ContentQueueClient({
   const [filter, setFilter] = useState<string>(
     initialFilter && tabs.some((t) => t.value === initialFilter) ? initialFilter : "all",
   );
-  const [brandFilter, setBrandFilter] = useState<string>("all");
+  const [brandFilter, setBrandFilter] = useState<string>("");
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [brandSearch, setBrandSearch] = useState("");
   const brandDropdownRef = useRef<HTMLDivElement>(null);
@@ -239,11 +239,20 @@ export function ContentQueueClient({
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }, [scopedItems, reviewBrands]);
 
+  const defaultBrandKey = brands[0]?.key ?? "";
+  const effectiveBrandFilter = brands.some((b) => b.key === brandFilter) ? brandFilter : defaultBrandKey;
+
+  useEffect(() => {
+    if (defaultBrandKey && brandFilter !== effectiveBrandFilter) {
+      setBrandFilter(defaultBrandKey);
+    }
+  }, [defaultBrandKey, brandFilter, effectiveBrandFilter]);
+
   const brandAndSearchFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return scopedItems.filter((item) => {
       const key = item.customerSlug || item.customerName;
-      if (brandFilter !== "all" && key !== brandFilter) return false;
+      if (effectiveBrandFilter && key !== effectiveBrandFilter) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -252,7 +261,7 @@ export function ContentQueueClient({
         item.caption.toLowerCase().includes(q)
       );
     });
-  }, [scopedItems, brandFilter, search]);
+  }, [scopedItems, effectiveBrandFilter, search]);
 
   const filtered = useMemo(
     () =>
@@ -297,18 +306,18 @@ export function ContentQueueClient({
   const countOf = (v: string) =>
     v === "all" ? brandAndSearchFiltered.length : brandAndSearchFiltered.filter((i) => i.status === v).length;
 
-  const activeBrand = brands.find((b) => b.key === brandFilter) ?? null;
+  const activeBrand = brands.find((b) => b.key === effectiveBrandFilter) ?? null;
   const selectedItem = brandAndSearchFiltered.find((item) => item.id === selectedId) ?? null;
-  const activeCustomerId = reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id
-    ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId;
+  const activeCustomerId = reviewBrands.find((brand) => (brand.slug || brand.businessName) === effectiveBrandFilter)?.id
+    ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === effectiveBrandFilter)?.customerId;
   const brandSearchTerm = brandSearch.trim().toLocaleLowerCase("vi");
   const searchableBrands = brands.filter((brand) => brand.name.toLocaleLowerCase("vi").includes(brandSearchTerm));
 
-  const hasActiveFilter = filter !== "all" || brandFilter !== "all" || search.trim() !== "";
+  const hasActiveFilter = filter !== "all" || (defaultBrandKey !== "" && effectiveBrandFilter !== defaultBrandKey) || search.trim() !== "";
 
   function resetFilters() {
     setFilter("all");
-    setBrandFilter("all");
+    setBrandFilter(defaultBrandKey);
     setBrandSearch("");
     setSearch("");
   }
@@ -418,7 +427,7 @@ export function ContentQueueClient({
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
         <div className="grid grid-cols-2 items-start gap-2 self-end rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col sm:items-stretch">
-        <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
+        <BrandKitButton customerId={activeCustomerId} customerSlug={effectiveBrandFilter || null} />
         {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} />}
         {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
           onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
@@ -471,7 +480,7 @@ export function ContentQueueClient({
                 }}
                 className={cn(
                   "inline-flex h-9 w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-xs font-medium transition-colors sm:min-w-52",
-                  brandMenuOpen || brandFilter !== "all"
+                  brandMenuOpen
                     ? "border-line-accent text-fg"
                     : "border-line text-fg-2 hover:border-line-strong hover:text-fg",
                 )}
@@ -488,7 +497,7 @@ export function ContentQueueClient({
                     )
                   ) : null}
                   <span className="truncate">
-                    {activeBrand ? activeBrand.name : `Tất cả khách (${brands.length})`}
+                    {activeBrand ? activeBrand.name : loading ? "Đang tải Brand..." : "Chưa có Brand"}
                   </span>
                 </span>
                 <ChevronDown
@@ -521,24 +530,6 @@ export function ContentQueueClient({
                       </div>
                     </div>
                     <div className="max-h-[min(16rem,calc(100dvh-12rem))] overflow-y-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBrandFilter("all");
-                        setBrandMenuOpen(false);
-                        setBrandSearch("");
-                      }}
-                      className={cn(
-                        "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
-                        brandFilter === "all"
-                          ? "bg-accent-muted text-accent"
-                          : "text-fg-2 hover:bg-elevated hover:text-fg",
-                      )}
-                    >
-                      <span>Tất cả khách</span>
-                      <span className="font-mono text-[11px] opacity-75">{brands.length}</span>
-                    </button>
-
                     {searchableBrands.map((b) => (
                       <button
                         key={b.key}
@@ -550,7 +541,7 @@ export function ContentQueueClient({
                         }}
                         className={cn(
                           "mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
-                          brandFilter === b.key
+                          effectiveBrandFilter === b.key
                             ? "bg-accent-muted text-accent"
                             : "text-fg-2 hover:bg-elevated hover:text-fg",
                         )}
@@ -626,7 +617,7 @@ export function ContentQueueClient({
       </div>
 
       <ContentCalendar items={brandAndSearchFiltered} onSelect={setSelectedId} loading={loading} />
-      {canEdit && !isDemo && brandFilter === "all" && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
+      {canEdit && !isDemo && !loading && !activeBrand && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
 
       {loading ? (
         <div className="space-y-3">
