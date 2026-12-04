@@ -728,7 +728,10 @@ def build_publish_text(rel_file: str, page_info: dict[str, Any], title: str, tok
         f"   - `fb_page_post` (không ảnh): gọi fb_page_post(message=<message>, page_id=<page_id>).\n"
         f"3. Đăng thành công: chạy python {srv} --mark-published \"{rel_file}\" --post-id <post_id trả về> --token {token}.\n"
         f"   Đăng lỗi: chạy python {srv} --mark-failed \"{rel_file}\" --reason \"<lỗi ngắn>\" --token {token}.\n"
-        f"4. Báo ngắn bằng tiếng Việt: mã bài, Post ID, giờ đăng. Không dùng ký tự gạch dài."
+        f"4. Thông báo bài đã đăng (chỉ chạy khi bước 3 thành công):\n"
+        f"   - Chạy: python workspace/scripts/notify_published.py --file \"{rel_file}\"\n"
+        f"   - Nếu JSON trả về notify_zalo=true và zalo_already_notified=false: gọi zalo-phuc-khanh-digital__zalo_send_message(threadId=<zalo_group_id>, threadType=1, text=<zalo_message>), sau đó chạy python workspace/scripts/notify_published.py --file \"{rel_file}\" --mark-zalo-sent.\n"
+        f"5. Báo ngắn bằng tiếng Việt: mã bài, Post ID, giờ đăng, trạng thái thông báo Discord/Zalo. Không dùng ký tự gạch dài."
     )
 
 
