@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback,useEffect,useRef,useState } from "react";
-import { Plus,Save,Sparkles,RefreshCw,ShieldCheck } from "lucide-react";
+import { Check,Plus,Save,Sparkles,RefreshCw,ShieldCheck } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/ToastProvider";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
@@ -43,7 +43,14 @@ function ContentStudioForm({customerId:fixedCustomerId,brandName,embedded=false,
     {customerId&&<>
       <section className="space-y-5 rounded-2xl border border-line bg-surface p-4 sm:p-5"><h2 className="text-lg font-semibold">Đợt nội dung mới</h2><fieldset disabled={busy} className="space-y-5">
         <div className="flex flex-wrap gap-3"><button className={buttonClass+(mode==="manual"?" border-accent bg-accent/10":"")} type="button" aria-pressed={mode==="manual"} onClick={()=>setMode("manual")}>Viết thủ công</button><button className={buttonClass+(mode==="ai"?" border-accent bg-accent/10":"")} type="button" aria-pressed={mode==="ai"} onClick={()=>setMode("ai")}><Sparkles size={18}/>AI tạo bài</button></div>
-        <label className="flex min-h-11 items-center gap-3 text-base"><input type="checkbox" checked={multiple} onChange={(e)=>setMultiple(e.target.checked)}/>Tạo nhiều bài trong một đợt</label>
+        <label className={"inline-flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2.5 text-base font-medium transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent "+(multiple?"border-accent bg-accent/10 text-fg":"border-line bg-canvas text-fg-2 hover:border-line-strong hover:text-fg")}>
+          <input className="sr-only" type="checkbox" checked={multiple} onChange={(e)=>setMultiple(e.target.checked)}/>
+          <span aria-hidden="true" className={"flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors "+(multiple?"border-accent bg-accent text-canvas":"border-line-strong bg-surface text-transparent")}>
+            <Check size={16} strokeWidth={3}/>
+          </span>
+          <span>Tạo nhiều bài trong một đợt</span>
+          <span className="rounded-md bg-elevated px-2 py-0.5 text-xs text-fg-2">Tối đa 30 bài</span>
+        </label>
         {mode==="ai"?<><label className="block space-y-2"><span className="text-base">Prompt nội dung</span><textarea className={inputClass+" min-h-36"} maxLength={20000} value={prompt} onChange={(e)=>{setPrompt(e.target.value);setDirty(true);}} placeholder="Mục tiêu, chủ đề, góc kể chuyện và điều muốn lưu ý…"/></label>{multiple&&<label className="block space-y-2"><span className="text-base">Số bài muốn tạo (1-30)</span><input className={inputClass} type="number" min={1} max={30} value={count} onChange={(e)=>{setCount(Number(e.target.value));setDirty(true);}}/></label>}
           <StudioMediaPicker customerId={customerId} role="reference" selected={references} onChange={(ids)=>{setReferences(ids);setDirty(true);}}/><StudioMediaPicker customerId={customerId} role="document" selected={documents} onChange={(ids)=>{setDocuments(ids);setDirty(true);}}/><p className="text-sm text-fg-2">Ảnh tham chiếu là brief cho AI. Ảnh đăng được chọn riêng ở từng bản nháp.</p>
         </>:<>{(multiple?posts:posts.slice(0,1)).map((post,index)=><article key={post.key} className="space-y-4 rounded-xl border border-line p-4"><h3 className="text-base font-semibold">Bài {index+1}</h3><label className="block space-y-2"><span className="text-base">Tiêu đề</span><input className={inputClass} maxLength={240} value={post.title} onChange={(e)=>changePost(post.key,{title:e.target.value})}/></label><label className="block space-y-2"><span className="text-base">Nội dung caption</span><textarea className={inputClass+" min-h-40"} maxLength={20000} value={post.caption} onChange={(e)=>changePost(post.key,{caption:e.target.value})}/></label><StudioMediaPicker customerId={customerId} role="final" selected={post.mediaIds} onChange={(ids)=>changePost(post.key,{mediaIds:ids})}/><details><summary className="min-h-11 cursor-pointer text-base">Xem trước bài</summary><FacebookPostPreview pageName="Brand đang chọn" timeLabel="Bản nháp" caption={post.caption} mediaUrls={post.mediaIds.map((id)=>apiBase+"/media?id="+id)}/></details></article>)}{multiple&&<button type="button" className={buttonClass} disabled={posts.length>=30} onClick={()=>{setPosts((items)=>[...items,blankPost()]);setDirty(true);}}><Plus size={18}/>Thêm bài ({posts.length}/30)</button>}</>}
