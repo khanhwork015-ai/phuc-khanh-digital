@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import { createContext,useContext,useCallback,useEffect,useRef,useState } from "react";
-import { Loader2,RefreshCw,Upload,X } from "lucide-react";
+import { Loader2,RefreshCw,Trash2,Upload,X } from "lucide-react";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
+import { useToast } from "@/components/ui/ToastProvider";
 import type { BrandForm } from "@/lib/studio-schema";
 
 export const inputClass="min-h-11 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 py-2 text-base text-fg focus:border-accent focus:outline-none";
@@ -42,7 +43,7 @@ export function StudioLegacyAssets({customerId,onImported}:{customerId:string;on
   return <fieldset className="space-y-3 rounded-xl border border-line p-3" disabled={busy}><legend className="px-1 text-base">Nhập tài sản Javis đang có</legend><SelectDropdown value={assetId} onChange={setAssetId} ariaLabel="Tài sản Javis cũ" options={assets.map((a)=>({value:a.id,label:a.title}))}/><label className="block space-y-2"><span className="text-base">Dùng tài sản với vai trò</span><select className={inputClass} value={role} onChange={(e)=>setRole(e.target.value as typeof role)}>{(["avatar","logo_light","logo_dark","logo_transparent","document"] as const).map((r)=><option key={r} value={r}>{mediaRoleLabels[r]}</option>)}</select></label><button type="button" className={buttonClass} disabled={!assetId||busy} onClick={async()=>{setBusy(true);setError("");try{const r=await studioFetch<{media:{id:string}}>("",{action:"import_asset",customerId,assetId,role});onImported(r.media.id,role);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>Nhập vào hồ sơ nháp</button><StudioMessage error={error}/></fieldset>;
 }
 export function StudioMediaPicker({customerId,role,selected,onChange,multiple=true,disabled=false}:{customerId:string;role:BrandForm["assets"][number]["role"];selected:string[];onChange:(ids:string[])=>void;multiple?:boolean;disabled?:boolean}){
-  const studioFetch=useStudioFetch(),apiBase=useStudioApiBase();
+  const studioFetch=useStudioFetch(),apiBase=useStudioApiBase(),toast=useToast();
   const [media,setMedia]=useState<MediaChoice[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const uploadRequest=useRef<AbortController|null>(null),selectedKey=selected.join(",");
   useEffect(()=>{setBusy(false);setMedia([]);return()=>uploadRequest.current?.abort();},[customerId]);
@@ -58,10 +59,13 @@ export function StudioMediaPicker({customerId,role,selected,onChange,multiple=tr
       {m.mime.startsWith("image/")?<Image unoptimized width={180} height={120} className="h-24 w-full rounded-lg bg-elevated object-contain" src={apiBase+"/media?id="+m.id} alt={m.name}/>:<div className="flex h-24 items-center justify-center rounded-lg bg-elevated text-sm text-fg-2">Tài liệu PDF</div>}
       <span className="block truncate text-sm" title={m.name}>{m.name}</span><button type="button" aria-label={"Gỡ "+m.name} className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-sm text-fg hover:bg-elevated" onClick={()=>onChange(selected.filter((id)=>id!==m.id))}><X size={16} aria-hidden="true"/>{m.mime.startsWith("image/")?"Gỡ ảnh":"Gỡ tệp"}</button>
     </div>)}</div></div>}
-    {media.some((m)=>m.role===role&&!selected.includes(m.id))&&<details className="space-y-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">Chọn từ thư viện ({media.filter((m)=>m.role===role&&!selected.includes(m.id)).length})</summary><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{media.filter((m)=>m.role===role&&!selected.includes(m.id)).map((m)=><button type="button" key={m.id} disabled={disabled||busy} aria-label={"Chọn "+m.name} className="min-w-0 rounded-xl border border-line p-2 text-left" onClick={()=>onChange(multiple?[...selected,m.id].slice(0,10):[m.id])}>
-      {m.mime.startsWith("image/")?<Image unoptimized width={180} height={120} className="h-24 w-full rounded-lg bg-elevated object-contain" src={apiBase+"/media?id="+m.id} alt={m.name}/>:<div className="flex h-24 items-center justify-center rounded-lg bg-elevated text-sm text-fg-2">Tài liệu PDF</div>}
-      <span className="mt-2 block break-words text-sm">{m.name}</span><span className="text-xs text-fg-2">Chọn tệp</span>
-    </button>)}</div></details>}
+    {media.some((m)=>m.role===role&&!selected.includes(m.id))&&<details className="space-y-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">Chọn từ thư viện ({media.filter((m)=>m.role===role&&!selected.includes(m.id)).length})</summary><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{media.filter((m)=>m.role===role&&!selected.includes(m.id)).map((m)=><div key={m.id} className="min-w-0 space-y-2 rounded-xl border border-line p-2">
+      <button type="button" disabled={disabled||busy} aria-label={"Chọn "+m.name} className="w-full min-w-0 text-left disabled:opacity-50" onClick={()=>onChange(multiple?[...selected,m.id].slice(0,10):[m.id])}>
+        {m.mime.startsWith("image/")?<Image unoptimized width={180} height={120} className="h-24 w-full rounded-lg bg-elevated object-contain" src={apiBase+"/media?id="+m.id} alt={m.name}/>:<div className="flex h-24 items-center justify-center rounded-lg bg-elevated text-sm text-fg-2">Tài liệu PDF</div>}
+        <span className="mt-2 block truncate text-sm" title={m.name}>{m.name}</span><span className="text-xs text-fg-2">Chọn tệp</span>
+      </button>
+      <button type="button" disabled={disabled||busy} aria-label={"Xóa khỏi thư viện "+m.name} className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-xs text-fg-2 hover:border-red-500/40 hover:text-red-400 disabled:opacity-50" onClick={async()=>{setBusy(true);setError("");const tid=toast.loading("Đang xóa tệp khỏi thư viện…");try{await studioFetch("",{action:"delete_media",customerId,mediaId:m.id});setMedia((items)=>items.filter((item)=>item.id!==m.id));toast.update(tid,{type:"success",title:"Đã xóa tệp khỏi thư viện"});}catch(e){const msg=(e as Error).message;setError(msg);toast.update(tid,{type:"error",title:"Không xóa được tệp",description:msg});}finally{setBusy(false);}}}><Trash2 size={14} aria-hidden="true"/>Xóa khỏi thư viện</button>
+    </div>)}</div></details>}
     <StudioMessage error={error}/>
   </fieldset>;
 }
