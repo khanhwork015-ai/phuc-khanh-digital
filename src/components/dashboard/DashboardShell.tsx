@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   MessageSquarePlus,
+  RefreshCw,
   Users,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { useEffect, useState } from "react";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import type { UserRole } from "@/db/types";
+import { useToast } from "@/components/ui/ToastProvider";
 import { roleLabels } from "@/lib/permissions";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -56,6 +58,19 @@ export function DashboardShell({
   const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [newRequestCount, setNewRequestCount] = useState(0);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const toast = useToast();
+
+  function handleRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshCount((c) => c + 1);
+    window.dispatchEvent(new Event("content-requests-updated"));
+    router.refresh();
+    toast.success("Đã làm mới dữ liệu");
+    window.setTimeout(() => setRefreshing(false), 500);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -153,6 +168,16 @@ export function DashboardShell({
         </div>
 
         <div className="space-y-2 border-t border-line pt-4">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="flex w-full items-center justify-between rounded-xl border border-line bg-canvas/80 px-3.5 py-2.5 text-xs font-medium text-fg-2 transition-colors hover:border-line-strong hover:text-fg disabled:opacity-60"
+          >
+            <span>{refreshing ? "Đang làm mới…" : "Làm mới"}</span>
+            <RefreshCw size={14} className={refreshing ? "animate-spin text-accent" : ""} aria-hidden="true" />
+          </button>
+
           <ThemeToggle variant="full" />
 
           {role === "ADMIN" && (
@@ -199,20 +224,31 @@ export function DashboardShell({
             <Link href="/" aria-label="Về trang chủ">
               <Logo />
             </Link>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Mở menu điều hướng"
-              aria-expanded={mobileMenuOpen}
-              className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
-            >
-              <Menu size={20} />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                aria-label="Làm mới dữ liệu"
+                className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-2 transition-colors hover:border-line-strong hover:text-fg disabled:opacity-60"
+              >
+                <RefreshCw size={18} className={refreshing ? "animate-spin text-accent" : ""} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Mở menu điều hướng"
+                aria-expanded={mobileMenuOpen}
+                className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+              >
+                <Menu size={20} />
+              </button>
+            </div>
           </header>
 
           <main className="flex-1 p-4 sm:p-6 lg:p-8">
             <m.div
-              key={pathname}
+              key={`${pathname}-${refreshCount}`}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, ease: easeOutExpo }}
