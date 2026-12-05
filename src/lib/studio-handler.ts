@@ -6,7 +6,7 @@ import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudi
   createStudioBatch,listStudioBatches,getStudioBatch,updateStudioDraft,createStudioJob,getStudioJob,listStudioJobs,
   completeStudioJob,submitQaDraft,markStudioSubmitted,activateStudioProfile,brandProfileMarkdown,missingBrandFields,failStudioJob } from "@/lib/dashboard-studio";
 import { runStudioBridge } from "@/lib/approval-bridge";
-import { studioMediaRoot,studioMediaForJob,readStudioSource,importStudioImage,legacyStudioPath } from "@/lib/studio-files";
+import { studioMediaRoot,studioMediaForJob,readStudioSource,importStudioImage,legacyStudioPath,deleteStudioMedia } from "@/lib/studio-files";
 import { mediaRoles } from "@/lib/studio-schema";
 import type { StudioProfile } from "@/lib/dashboard-studio";
 
@@ -48,8 +48,14 @@ export async function handleStudioGet(req:Request,kind:StudioKind){try{
 export async function handleStudioPost(req:Request,kind:StudioKind){try{
   const actor=await requireStudioApi(req,kind),db=getSqliteDb(),raw=await readStudioJson(req);
   const body=z.object({action:z.string().max(40)}).passthrough().parse(raw),{action,...input}=body;
-  const actions=kind==="brand"?["save_profile","save_brand_kit","import_asset","activate_profile","sync_profile","create_job","refresh_job","check_discord"]:["create_batch","update_draft","create_job","refresh_job","submit_review"];
+  const actions=kind==="brand"?["save_profile","save_brand_kit","import_asset","activate_profile","sync_profile","create_job","refresh_job","check_discord","delete_media"]:["create_batch","update_draft","create_job","refresh_job","submit_review","delete_media"];
   if(!actions.includes(action))throw new StudioError("Thao tác không có trên cổng này.",404);
+  if(action==="delete_media"){
+    const data=z.object({customerId:z.string().min(1).max(160),mediaId:z.string().uuid()}).strict().parse(input);
+    studioCustomer(db,actor,data.customerId);
+    deleteStudioMedia(db,actor,data.customerId,data.mediaId);
+    return studioJson({deleted:true});
+  }
   if(action==="save_brand_kit"){
     if(process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY!=="dashboard")throw new StudioError("Chưa mở lưu Brand Kit trên Dashboard.",409);
     const {customerId,sourceHash,...data}=z.object({customerId:z.string().min(1).max(160),sourceHash:z.string().regex(/^[a-f0-9]{64}$/).nullable().optional()}).passthrough().parse(input);

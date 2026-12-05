@@ -78,3 +78,20 @@ export function readStudioSource(slug:string|null):{hash:string|null;content:str
     const bytes=readFileSync(file);return {hash:createHash("sha256").update(bytes).digest("hex"),content:bytes.toString("utf8"),available:true};
   }catch{return {hash:null,content:"",available:false};}
 }
+export function deleteStudioMedia(db:DatabaseSync,actor:StudioActor,customerId:string,mediaId:string):void{
+  const media=db.prepare("SELECT * FROM studio_media WHERE id=? AND customer_id=?").get(mediaId,customerId) as StudioMedia|undefined;
+  if(!media)throw new StudioError("Không tìm thấy tệp trong thư viện.",404);
+  const inProfile=db.prepare("SELECT 1 FROM studio_profiles WHERE customer_id=? AND data LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
+  const inBatch=db.prepare("SELECT 1 FROM studio_batches WHERE customer_id=? AND reference_ids LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
+  const inDraft=db.prepare("SELECT 1 FROM studio_drafts WHERE customer_id=? AND media_ids LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
+  if(inProfile||inBatch||inDraft)throw new StudioError("Tệp đang được dùng trong Brand Kit hoặc bài đã lưu, không thể xóa khỏi thư viện.",409);
+  let filePath:string|null=null;
+  try{filePath=studioMediaFile(media);}catch{filePath=null;}
+  db.exec("BEGIN IMMEDIATE");
+  try{
+    db.prepare("DELETE FROM studio_media WHERE id=? AND customer_id=?").run(mediaId,customerId);
+    db.prepare("INSERT INTO studio_events(customer_id,actor,action,target,created_at) VALUES(?,?,'media_deleted',?,?)").run(customerId,actor.username,mediaId,new Date().toISOString());
+    db.exec("COMMIT");
+  }catch(error){if(db.isTransaction)db.exec("ROLLBACK");throw error;}
+  if(filePath){try{unlinkSync(filePath);}catch{ /* Best-effort cleanup after DB commit. */ }}
+}
