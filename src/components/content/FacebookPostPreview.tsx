@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe, MessageCircle, Share2, ThumbsUp } from "lucide-react";
+import { Globe } from "lucide-react";
 import { useState } from "react";
 import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
@@ -118,18 +118,6 @@ export function FacebookPostPreview({
           ))}
         </div>
       )}
-
-      <div className="mx-3 flex items-center justify-around border-t border-line py-2 text-[13px] font-semibold text-fg-2">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1">
-          <ThumbsUp size={15} /> Thích
-        </span>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1">
-          <MessageCircle size={15} /> Bình luận
-        </span>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1">
-          <Share2 size={15} /> Chia sẻ
-        </span>
-      </div>
     </div>
   );
 }
