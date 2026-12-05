@@ -248,7 +248,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
     </>}
     </m.div>}
     </AnimatePresence>
-    <dialog ref={moveDialogRef} aria-label="Đổi lịch trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!moveBusy) setMoveSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !moveBusy) setMoveSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={moveDialogRef} aria-label="Đổi lịch trong kế hoạch" onCancel={(event) => { event.preventDefault(); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={moveContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-bold">Đổi lịch trong kế hoạch</h3><p className="mt-1 break-words text-sm text-fg-2">{moveSlot?.title ?? (moveSlot ? `Chỗ trống #${moveSlot.position + 1} · chưa có bài` : "")}</p></div><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} aria-label="Đóng cửa sổ đổi lịch" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-50"><span aria-hidden="true">×</span></button></div>
         {moveSlot?.contentItemId && <div><label htmlFor="cycle-target-slot" className="block text-sm font-medium">Chuyển sang chỗ có sẵn</label><SelectDropdown id="cycle-target-slot" ariaLabel="Chỗ đích trong kế hoạch" value={targetSlot?.id ?? ""} disabled={moveBusy} onChange={(id) => { const slot = current?.slots.find((slot) => slot.id === id); if (slot) setMoveTime(inputTime(slot.scheduledAt)); setMoveError(""); }}
@@ -261,7 +261,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
         <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} className="min-h-11 rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-50">Hủy</button><button type="submit" disabled={moveBusy || !moveTime || Boolean(moveSlot && inputTime(moveSlot.scheduledAt) === moveTime)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{moveBusy && <Loader2 aria-hidden="true" size={14} className="animate-spin" />}{moveBusy ? "Đang lưu…" : targetSlot?.contentItemId ? "Xác nhận hoán đổi" : "Lưu lịch mới"}</button></div>
       </form>
     </dialog>
-    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={(event) => { event.preventDefault(); if (!createBusy) setCreateOpen(false); }} onClick={(event) => { if (event.target === event.currentTarget && !createBusy) setCreateOpen(false); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={(event) => { event.preventDefault(); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={createContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Tạo bài · {brandName}</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Giao việc cho Cộng sự Sản xuất Content. Bài sẽ được đưa vào giao diện duyệt khi Javis đồng bộ xong.</p></div>
           <button type="button" disabled={createBusy} onClick={() => setCreateOpen(false)} aria-label="Đóng cửa sổ tạo bài" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button></div>
@@ -280,7 +280,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
         </div>
       </form>
     </dialog>
-    <dialog ref={replaceDialogRef} aria-label={replaceSlot?.contentItemId ? "Đổi bài trong kế hoạch" : "Chọn bài vào chỗ trống"} onCancel={(event) => { event.preventDefault(); if (!replaceBusy) setReplaceSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !replaceBusy) setReplaceSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={replaceDialogRef} aria-label={replaceSlot?.contentItemId ? "Đổi bài trong kế hoạch" : "Chọn bài vào chỗ trống"} onCancel={(event) => { event.preventDefault(); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={replaceContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
