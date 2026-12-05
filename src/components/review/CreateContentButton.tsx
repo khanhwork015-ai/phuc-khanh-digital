@@ -2,12 +2,14 @@
 
 import { Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ReviewContentStudioButton } from "./ReviewContentStudioButton";
 
-type Props = { customerId: string; brandName?: string; onChanged: () => Promise<void> };
+type Props = { customerId: string; brandName?: string; onChanged: () => Promise<void>; studioEnabled?:boolean };
 type Progress = { creating: number; created: number };
 type GenerationRequest = { requestId: string; customerId: string; count: number; note: string };
 
 export function CreateContentButton(props: Props) {
+  if(props.studioEnabled)return <ReviewContentStudioButton key={props.customerId} customerId={props.customerId} brandName={props.brandName} onChanged={props.onChanged}/>;
   return <BrandContentCreator key={props.customerId} {...props} />;
 }
 

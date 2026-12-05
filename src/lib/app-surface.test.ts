@@ -29,3 +29,19 @@ test("sửa trực tiếp bài chỉ phục vụ PATCH trên cổng duyệt", ()
   assert.equal(allowedSurfaceApi("dashboard", "/api/admin/content/a", "PATCH"), false);
   for (const method of ["GET", "POST", "DELETE"]) assert.equal(allowedSurfaceApi("approval", "/api/admin/content/a", method), false);
 });
+
+test("Brand Kit stays on Dashboard and the content Studio is isolated on approval", () => {
+  assert.equal(removedDashboardPage("/dashboard/brand-kit",true),false);
+  assert.equal(removedDashboardPage("/dashboard/content",true),true);
+  assert.equal(removedDashboardPage("/dashboard/demo",true),true);
+  assert.equal(removedDashboardPage("/dashboard/content-requests",false),false);
+  for(const enabled of [false,true]){
+    assert.equal(removedDashboardPage("/dashboard/brand-kit",enabled),!enabled);
+    assert.equal(allowedSurfaceApi("approval","/api/admin/studio","POST"),false);
+    assert.equal(allowedSurfaceApi("approval","/api/admin/studio/media","GET"),false);
+    assert.equal(allowedSurfaceApi("approval","/api/review/studio","POST"),true);
+    assert.equal(allowedSurfaceApi("approval","/api/review/studio/media","GET"),true);
+    assert.equal(allowedSurfaceApi("dashboard","/api/review/studio","POST"),false);
+    assert.equal(allowedSurfaceApi("dashboard","/api/admin/content/a/decision","POST"),false);
+  }
+});

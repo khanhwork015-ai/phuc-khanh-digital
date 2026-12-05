@@ -7,6 +7,7 @@ import { migratePublishingCycles } from "@/lib/publishing-cycles";
 import { migrateActivityLog } from "@/lib/activity-log";
 import { migrateContentGeneration } from "@/lib/content-generation";
 import { migrateContentRequests } from "@/lib/content-requests";
+import { migrateDashboardStudio } from "@/lib/dashboard-studio";
 
 const globalForSqlite = globalThis as unknown as {
   pkSqlite?: DatabaseSync;
@@ -122,6 +123,7 @@ function initSchema(db: DatabaseSync) {
   migratePublishingCycles(db);
   migrateContentGeneration(db);
   migrateContentRequests(db);
+  if (process.env.DASHBOARD_STUDIO_ENABLED === "1") migrateDashboardStudio(db);
 
   const adminUsername = process.env.SEED_ADMIN_USERNAME?.trim();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
@@ -151,10 +153,12 @@ export function getSqliteDb(): DatabaseSync {
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_request_messages'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_request_notifications'").get() ||
          !(db.prepare("PRAGMA table_info(content_request_notifications)").all() as Array<{ name: string }>).some((column) => column.name === "failed_webhook_hash") ||
-         !(db.prepare("PRAGMA table_info(publishing_cycles)").all() as Array<{ name: string }>).some((column) => column.name === "repeat_origin"))) {
+         !(db.prepare("PRAGMA table_info(publishing_cycles)").all() as Array<{ name: string }>).some((column) => column.name === "repeat_origin") ||
+         (process.env.DASHBOARD_STUDIO_ENABLED === "1" && ["studio_profiles","studio_profile_versions","studio_media","studio_batches","studio_drafts","studio_jobs","studio_events","studio_discord"]
+           .some((table) => !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))))) {
       const backupDir = path.join(path.dirname(dbPath), "backups");
       mkdirSync(backupDir, { recursive: true });
-      db.prepare("VACUUM INTO ?").run(path.join(backupDir, `before-schema-upgrade-${Date.now()}.sqlite`));
+      db.prepare("VACUUM INTO ?").run(path.join(backupDir, `before-schema-upgrade-${Date.now()}-${crypto.randomUUID()}.sqlite`));
     }
     initSchema(db);
     globalForSqlite.pkSqlite = db;
