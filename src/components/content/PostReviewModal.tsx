@@ -141,7 +141,7 @@ export function PostReviewModal({
       if (e.key !== "Escape" || busy) return;
       if (lightbox) setLightbox(null);
       else if (dialog !== "none") setDialog("none");
-      else onClose?.();
+      else if (!draft) onClose?.();
     }
     window.addEventListener("keydown", onKey);
     return () => {
@@ -385,7 +385,6 @@ export function PostReviewModal({
       ) : (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
-          onClick={() => !busy && dialog === "none" && onClose?.()}
         >
           {cardBody}
         </div>
@@ -396,7 +395,6 @@ export function PostReviewModal({
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
           onClick={(e) => {
             e.stopPropagation();
-            if (!busy) setDialog("none");
           }}
         >
           <div
