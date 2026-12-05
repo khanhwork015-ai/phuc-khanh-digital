@@ -3,6 +3,7 @@
 import { CheckCircle2, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
+import { useToast } from "@/components/ui/ToastProvider";
 import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { PostContentEdit } from "@/lib/approval-bridge";
@@ -97,6 +98,7 @@ export function PostReviewModal({
   const editorId = useId();
   const postDialogRef = useRef<HTMLDivElement>(null);
   const actionDialogRef = useRef<HTMLDivElement>(null);
+  const toast = useToast();
   useDialogFocus(!inline && dialog === "none" && !lightbox, postDialogRef);
   useDialogFocus(dialog !== "none" && !lightbox, actionDialogRef);
 
@@ -104,12 +106,21 @@ export function PostReviewModal({
     if (!draft || !onSave || busy) return;
     setBusy(true);
     setError(null);
+    const tid = toast.loading("Đang lưu bài viết…");
     try {
       const result = await onSave(draft);
-      if (result.ok) setDraft(null);
-      else setError(result.message ?? "Không lưu được bài viết.");
+      if (result.ok) {
+        setDraft(null);
+        toast.update(tid, { type: "success", title: result.message ?? "Đã lưu thay đổi bài viết." });
+      } else {
+        const msg = result.message ?? "Không lưu được bài viết.";
+        setError(msg);
+        toast.update(tid, { type: "error", title: "Không lưu được bài viết", description: msg });
+      }
     } catch {
-      setError("Chưa xác nhận được cập nhật. Tải lại bài để kiểm tra trước khi thử lại.");
+      const msg = "Chưa xác nhận được cập nhật. Tải lại bài để kiểm tra trước khi thử lại.";
+      setError(msg);
+      toast.update(tid, { type: "error", title: "Lỗi lưu bài viết", description: msg });
     } finally { setBusy(false); }
   }
 
@@ -148,20 +159,43 @@ export function PostReviewModal({
     if (busy) return;
     if (approveDisabledReason && (action === "approve" || action === "retry_schedule")) {
       setError(approveDisabledReason);
+      toast.error("Chưa thể duyệt bài", approveDisabledReason);
       return;
     }
+    const loadingText: Record<ReviewAction, string> = {
+      approve: "Đang duyệt bài…",
+      request_edit: "Đang gửi yêu cầu sửa…",
+      retry_schedule: "Đang hẹn đăng lại…",
+      publish_now: "Đang đăng bài ngay…",
+      delete: "Đang xóa bài…",
+      recall: "Đang thu hồi bài…",
+    };
+    const successText: Record<ReviewAction, string> = {
+      approve: "Đã duyệt bài.",
+      request_edit: "Đã gửi yêu cầu sửa.",
+      retry_schedule: "Đã cập nhật hẹn đăng.",
+      publish_now: "Đã gửi lệnh đăng bài.",
+      delete: "Đã xóa bài.",
+      recall: "Đã thu hồi bài.",
+    };
     setBusy(true);
     setError(null);
+    const tid = toast.loading(loadingText[action]);
     try {
       const res = await onAction(action, feedback);
       if (!res.ok) {
-        setError(res.message ?? "Thao tác thất bại.");
+        const msg = res.message ?? "Thao tác thất bại.";
+        setError(msg);
+        toast.update(tid, { type: "error", title: "Thao tác thất bại", description: msg });
       } else {
         setDialog("none");
         setReason("");
+        toast.update(tid, { type: "success", title: res.message ?? successText[action] });
       }
     } catch {
-      setError("Lỗi kết nối máy chủ.");
+      const msg = "Lỗi kết nối máy chủ.";
+      setError(msg);
+      toast.update(tid, { type: "error", title: "Lỗi kết nối", description: msg });
     } finally {
       setBusy(false);
     }
