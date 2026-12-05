@@ -24,10 +24,10 @@ test("Ma trận phân quyền 4 vai trò hoạt động chính xác", () => {
 
   assert.equal(canManageLeads("ADMIN"), true);
   assert.equal(canManageLeads("DIRECTOR"), false);
-  assert.equal(canManageLeads("MODERATOR"), false);
+  assert.equal(canManageLeads("MODERATOR"), true);
 
   assert.equal(canManageCustomers("ADMIN"), true);
-  assert.equal(canManageCustomers("MODERATOR"), false);
+  assert.equal(canManageCustomers("MODERATOR"), true);
   assert.equal(canManageCustomers("DIRECTOR"), false);
   assert.equal(canManageCustomers("CUSTOMER"), false);
 

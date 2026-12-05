@@ -20,11 +20,11 @@ export function canManageBrandAssets(role: UserRole): boolean {
 }
 
 export function canManageLeads(role: UserRole): boolean {
-  return role === "ADMIN";
+  return role === "ADMIN" || role === "MODERATOR";
 }
 
 export function canManageCustomers(role: UserRole): boolean {
-  return role === "ADMIN";
+  return role === "ADMIN" || role === "MODERATOR";
 }
 
 export function canManageAccounts(role: UserRole): boolean {

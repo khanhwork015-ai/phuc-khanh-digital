@@ -27,11 +27,11 @@ import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true, moderatorHidden: true },
-  { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false },
+  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true },
+  { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false, moderatorHidden: true },
   { href: "/dashboard/content-requests", label: "Yêu cầu nội dung", icon: MessageSquarePlus, exact: false },
   { href: "/dashboard/brand-kit", label: "Brand Kit", icon: BookOpen, exact: false, studioOnly: true },
-  { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false, moderatorHidden: true },
+  { href: "/dashboard/leads", label: "Lead", icon: Inbox, exact: false },
   { href: "/dashboard/customers", label: "Khách hàng", icon: Users, exact: false },
   { href: "/dashboard/accounts", label: "Tài khoản", icon: KeyRound, exact: false, adminOnly: true },
   { href: "/dashboard/history", label: "Lịch sử", icon: History, exact: false, adminOnly: true },
