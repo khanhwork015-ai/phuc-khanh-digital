@@ -469,7 +469,7 @@ def load_all_posts() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                     "fanpage_logo": page_info["logo_url"],
                     "title": str(meta.get("title") or post_file.stem).strip(),
                     "status": status,
-                    "scheduled_at": str(meta.get("scheduled_at") or "").strip() if status in (STATUS_DA_DUYET, STATUS_CHO_DANG, STATUS_DA_DANG) else "",
+                    "scheduled_at": str(meta.get("scheduled_at") or "").strip(),
                     "feedback": str(meta.get("feedback") or "").strip(),
                     "feedback_history": feedback_history,
                     "reviewed_at": str(meta.get("reviewed_at") or "").strip(),
