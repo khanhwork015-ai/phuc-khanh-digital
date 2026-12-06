@@ -11,17 +11,20 @@ type PinStep = "verify" | "create" | "confirm";
 
 export function PinGateOverlay({
   initialHasPin,
+  initialPinVerifiedUntil,
   username,
   portalLabel,
   children,
 }: {
   initialHasPin: boolean;
+  initialPinVerifiedUntil: string | null;
   username: string;
   portalLabel: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlockedUntil, setUnlockedUntil] = useState(initialPinVerifiedUntil);
+  const unlocked = Boolean(unlockedUntil);
   const [step, setStep] = useState<PinStep>(initialHasPin ? "verify" : "create");
   const [firstPin, setFirstPin] = useState("");
   const [pin, setPin] = useState("");
@@ -32,6 +35,39 @@ export function PinGateOverlay({
 
   const shakeRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setUnlockedUntil(initialPinVerifiedUntil);
+  }, [initialPinVerifiedUntil]);
+
+  useEffect(() => {
+    setStep(initialHasPin ? "verify" : "create");
+    setPin("");
+    setFirstPin("");
+    setSuccess(false);
+  }, [initialHasPin]);
+
+  useEffect(() => {
+    if (!unlockedUntil) return;
+    const lockIfExpired = () => {
+      if (Date.parse(unlockedUntil) > Date.now()) return;
+      setUnlockedUntil(null);
+      setSuccess(false);
+      setPin("");
+      setFirstPin("");
+      setStep("verify");
+      setErrorMessage("Xác nhận PIN đã hết hạn. Vui lòng nhập lại để tiếp tục.");
+      router.refresh();
+    };
+    const timer = window.setTimeout(lockIfExpired, Math.max(0, Date.parse(unlockedUntil) - Date.now()));
+    window.addEventListener("focus", lockIfExpired);
+    document.addEventListener("visibilitychange", lockIfExpired);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", lockIfExpired);
+      document.removeEventListener("visibilitychange", lockIfExpired);
+    };
+  }, [unlockedUntil, router]);
 
   useEffect(() => {
     return () => {
@@ -59,8 +95,8 @@ export function PinGateOverlay({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(confirmPin ? { pin: targetPin, confirmPin } : { pin: targetPin }),
       });
-      const data = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !data.ok) {
+      const data = (await res.json()) as { ok?: boolean; message?: string; pinVerifiedUntil?: string };
+      if (!res.ok || !data.ok || !data.pinVerifiedUntil || !Number.isFinite(Date.parse(data.pinVerifiedUntil)) || Date.parse(data.pinVerifiedUntil) <= Date.now()) {
         triggerShake(data.message ?? "Mã PIN không chính xác.");
         if (confirmPin) {
           setFirstPin("");
@@ -71,14 +107,16 @@ export function PinGateOverlay({
 
       setSuccess(true);
       timerRef.current = window.setTimeout(() => {
-        setUnlocked(true);
+        setUnlockedUntil(data.pinVerifiedUntil!);
+        setStep("verify");
+        router.refresh();
       }, 320);
     } catch {
       triggerShake("Không thể kết nối máy chủ. Vui lòng thử lại.");
     } finally {
       setSubmitting(false);
     }
-  }, [triggerShake]);
+  }, [triggerShake, router]);
 
   const handlePinChange = useCallback((raw: string) => {
     if (submitting || success) return;
@@ -218,7 +256,7 @@ export function PinGateOverlay({
             </div>
           </div>
 
-          <div className="mt-4 min-h-5">
+          <div className="mt-4 min-h-5" aria-live="polite">
             {errorMessage && <p className="text-xs text-red-300">{errorMessage}</p>}
             {step === "confirm" && !errorMessage && !submitting && (
               <button

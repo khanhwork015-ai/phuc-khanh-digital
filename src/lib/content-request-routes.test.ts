@@ -26,7 +26,7 @@ function fixture() {
     "@/db/sqlite": { getSqliteDb: () => db },
     "@/lib/auth": { getSessionUser: async () => {
       const user = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(state.actor);
-      return user ? { ...user, customerIds: getUserCustomerIds(db,state.actor), hasPin:true } : null;
+      return user ? { ...user, customerIds: getUserCustomerIds(db,state.actor), hasPin:true, pinVerifiedUntil: new Date(Date.now()+600_000).toISOString() } : null;
     } },
     "next/server": { ...nativeRequire("next/server"), after: (job: () => Promise<unknown>) => state.jobs.push(job) },
   };

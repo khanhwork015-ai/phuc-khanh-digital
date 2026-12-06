@@ -6,50 +6,32 @@
   - Test local: `http://localhost:3000` (nếu gọi cùng mạng/máy)
 - **Header xác thực**: `Authorization: Bearer <JAVIS_SYNC_API_KEY>` (giá trị `JAVIS_SYNC_API_KEY` nằm trong `.env.local` và Environment Variables trên Vercel).
 
-### `POST /api/integrations/javis/sync` (Đẩy từ Javis lên Web)
+### `POST /api/integrations/javis/sync` (Xác nhận Lead và đọc nguồn Javis local)
+
+Web đọc khách hàng, bộ nhận diện và bài viết từ thư mục `JAVIS_FANPAGES_DIR` được cấu hình **trên máy chạy Web**. Endpoint này không nhận các mảng `customers`, `brandAssets` hay `contentItems` qua JSON. Gửi các trường ngoài hợp đồng dưới đây sẽ nhận `400`, kể cả khi mảng đó rỗng.
+
+Để chỉ kích hoạt đồng bộ local, gửi body rỗng hoặc `{}`. Để xác nhận các Lead đã được Javis tiếp nhận và lưu thành công, gửi:
+
 ```json
 {
-  "customers": [
-    {
-      "javisClientSlug": "shin-aios",
-      "businessName": "Shin AIOS",
-      "fullName": "Anh Minh",
-      "phone": "0909123456",
-      "fanpageUrl": "https://facebook.com/shinaios",
-      "plan": "growth",
-      "contractStatus": "active",
-      "monthlyFee": 6000000
-    }
-  ],
-  "brandAssets": [
-    {
-      "javisClientSlug": "shin-aios",
-      "title": "Brand Guideline v1",
-      "assetType": "guideline",
-      "fileUrl": "https://..."
-    }
-  ],
-  "contentItems": [
-    {
-      "javisClientSlug": "shin-aios",
-      "javisItemId": "shin-aios-2026-11-26-01",
-      "title": "Bài giới thiệu sản phẩm",
-      "caption": "Nội dung bài viết...",
-      "mediaType": "image",
-      "mediaUrls": ["https://..."],
-      "status": "pending_client"
-    }
-  ],
-  "syncedLeadIds": []
+  "syncedLeadIds": ["10000000-0000-4000-8000-000000000001"]
 }
 ```
-> Giá trị hợp lệ cho `plan`: `standard` | `growth` | `custom`.  
-> Giá trị hợp lệ cho `status`: `pending_review` | `pending_client` | `approved` | `changes_requested` | `scheduled` | `published`.
+
+- `syncedLeadIds` là mảng tối đa **1000 UUID hợp lệ**; có thể bỏ qua hoặc gửi `[]`. Body tối đa 80.000 ký tự. JSON lỗi, sai kiểu, ID sai định dạng hoặc trường lạ trả `400`; sai khóa xác thực trả `401`.
+- ACK có tính lặp an toàn: ID trùng trong cùng yêu cầu chỉ được xử lý một lần; ID không tồn tại hoặc đã ACK bị bỏ qua. `acknowledgedLeads` đếm số Lead vừa chuyển từ chưa đồng bộ sang đã đồng bộ trong yêu cầu này.
+- ACK được commit vào SQLite **trước** khi đọc nguồn local. Nếu đọc nguồn thất bại sau đó, phản hồi vẫn là `200`, `ok: true`, kèm `syncWarning`; Lead đã ACK không xuất hiện lại trong lần GET sau. Không xử lý lại Lead chỉ vì bước đọc nguồn có cảnh báo.
+- Nếu chưa lưu được ACK, endpoint trả `503`, `ok: false`; có thể gửi lại cùng các ID. Phản hồi ACK thành công có `ok: true`, `acknowledgedLeads` và có thể có `syncWarning`. Khi bước đọc local trả được kết quả, phản hồi còn có `enabled`, `customersSynced`, `contentSynced`; khi bước đó ném lỗi, chỉ có kết quả ACK và cảnh báo. `enabled: false` nghĩa là nguồn local chưa khả dụng, không phải đã nhập dữ liệu.
+
+Khi sửa, tạo, xóa khách hoặc chuyển Lead trên Web, thay đổi SQL và ý định cập nhật nguồn được lưu cùng transaction. Lỗi ghi nguồn không làm mất kết quả đã lưu: Web hiển thị cảnh báo đồng bộ đang chờ và thử lại ở lần tải dữ liệu/đồng bộ sau. Không cần gửi lại thao tác tạo khách/chuyển Lead. Slug Javis đã liên kết không thể đổi hoặc xóa qua chỉnh sửa thông thường; hồ sơ chưa có slug chỉ được gắn một lần. Đổi định danh/thư mục cần quy trình đối soát riêng.
 
 ### `GET /api/integrations/javis/sync` (Kéo từ Web về Javis)
 Trả về:
 - `unsyncedLeads`: Các Lead mới điền form trên Landing Page chưa đồng bộ về Javis.
 - `clientDecisions`: Các bài viết khách hàng đã bấm **Duyệt (`approved`)** hoặc **Yêu cầu chỉnh sửa (`changes_requested`)** kèm `clientFeedback`.
+- `contentRequestSummary`, `contentRequestReportText`: Tóm tắt yêu cầu nội dung hiện có.
+
+GET chỉ đọc, không đánh dấu Lead đã đồng bộ. Chỉ gửi ACK sau khi Javis đã lưu Lead thành công vào nguồn đích của mình.
 
 ---
 
@@ -59,8 +41,8 @@ Mở brain **Phúc Khánh Digital** trên `https://phuckhanhstudio.tail158e96.ts
 
 > Hãy đọc các file trong `workspace/fanpages/_khach-hang.md`, `workspace/fanpages/_cho-duyet.md` và các thư mục khách hàng đang hoạt động.
 > Sau đó dùng `javis_plugin` tạo cho tôi plugin `phuckhanh-sync` có 2 thao tác:
-> 1. `push`: Đọc danh sách khách hàng và các bài đang chờ khách duyệt trong `workspace/fanpages/`, gửi `POST` tới `https://phuckhanh.digital/api/integrations/javis/sync` với header `Authorization: Bearer <JAVIS_SYNC_API_KEY>`.
-> 2. `pull`: Gọi `GET` tới `https://phuckhanh.digital/api/integrations/javis/sync` để lấy `unsyncedLeads` và `clientDecisions` (bài khách đã duyệt hoặc yêu cầu sửa), cập nhật lại trạng thái vào `_cho-duyet.md` / thư mục khách hàng tương ứng, rồi gửi `syncedLeadIds` lên lại qua `POST`.
+> 1. `push`: Bảo đảm dữ liệu `workspace/fanpages/` được cung cấp cho thư mục `JAVIS_FANPAGES_DIR` của Web, rồi gửi `POST` với `{}` tới `https://phuckhanh.digital/api/integrations/javis/sync` và header `Authorization: Bearer <JAVIS_SYNC_API_KEY>`. Không gửi mảng khách, bộ nhận diện hoặc bài viết qua JSON. Kiểm tra `enabled`, số bản ghi và `syncWarning` trong phản hồi.
+> 2. `pull`: Gọi GET cùng endpoint và header để lấy `unsyncedLeads`, `clientDecisions`. Lưu bền vững các Lead đã tiếp nhận, cập nhật quyết định bài vào `_cho-duyet.md` / thư mục khách hàng tương ứng, rồi POST chỉ `syncedLeadIds` chứa các UUID Lead đã lưu thành công, mỗi lần tối đa 1000 ID. Nếu mất phản hồi hoặc nhận 503, gửi lại cùng ID an toàn. Nếu nhận `ok: true` cùng `syncWarning`, giữ ACK đã thành công và xử lý cảnh báo nguồn local riêng.
 
 ## 3. Lịch sử tạo bài của AI
 

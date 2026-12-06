@@ -61,7 +61,8 @@ def read_posts(engine) -> list[dict]:
         ai = bool(meta.get("generated_by") or meta.get("agent") or re.match(r"^(ai\b|agent\b|cs-|brain-|javis\b)", creator, re.I))
         result.append({"file": post["file"], "brandSlug": post["fanpage_slug"], "brandName": post["fanpage_name"],
                        "title": post["title"], "creator": creator[:160], "isAi": ai,
-                       "createdAt": str(meta.get("created_at") or meta.get("generated_at") or "").strip()})
+                       "createdAt": str(meta.get("created_at") or meta.get("generated_at") or "").strip(),
+                       "generationRequestId": str(meta.get("generation_request_id") or "").strip()[:80]})
     return result
 
 

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getSqliteDb } from "@/db/sqlite";
 import { convertLeadSchema } from "@/lib/admin-schemas";
 import { requireAdminApi } from "@/lib/api-auth";
-import { upsertCustomerToJavisMarkdown } from "@/lib/javis-fs";
+import { flushCustomerSourceChanges } from "@/lib/javis-fs";
+import { customerSourceSyncWarning, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
 import { leadPlanLabels, type LeadPlanValue } from "@/lib/lead-fields";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +27,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const db = getSqliteDb();
-  const lead = db.prepare("SELECT * FROM leads WHERE id = ? LIMIT 1").get(id) as
+  type LeadRow =
     | {
         id: string;
         full_name: string;
@@ -37,13 +38,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         converted_customer_id: string | null;
       }
     | undefined;
-
-  if (!lead) {
-    return NextResponse.json({ ok: false, message: "Không tìm thấy Lead." }, { status: 404 });
-  }
-  if (lead.converted_customer_id) {
-    return NextResponse.json({ ok: false, message: "Lead này đã được chuyển đổi trước đó." }, { status: 409 });
-  }
 
   const customerId = crypto.randomUUID();
   const code = `PKD-${Date.now().toString(36).toUpperCase().slice(-6)}`;
@@ -58,8 +52,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .replace(/^-|-$/g, "") ||
     code.toLowerCase();
 
+  let transaction = false;
   try {
-    db.exec("BEGIN");
+    db.exec("BEGIN IMMEDIATE"); transaction = true;
+    const lead = db.prepare("SELECT * FROM leads WHERE id = ? LIMIT 1").get(id) as LeadRow;
+    if (!lead || lead.converted_customer_id) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: lead ? "Lead này đã được chuyển đổi trước đó." : "Không tìm thấy Lead." }, { status: lead ? 409 : 404 });
+    }
     db.prepare(
       `INSERT INTO customers
        (id, code, javis_client_slug, full_name, business_name, phone, fanpage_url, plan, source, contract_status, monthly_fee, notes, require_customer_approval, created_at, updated_at)
@@ -84,23 +84,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       now,
       id,
     );
-    db.exec("COMMIT");
-
-    upsertCustomerToJavisMarkdown({
+    queueCustomerSourceUpsert(db, {
       slug,
       businessName: parsed.data.businessName,
       contractStatus: "active",
       contractSummary: leadPlanLabels[lead.plan as LeadPlanValue] ?? lead.plan,
       notes: lead.note || null,
     });
-  } catch (err) {
-    db.exec("ROLLBACK");
-    console.error("[convert-lead] Lỗi:", err);
+    db.exec("COMMIT"); transaction = false;
+  } catch {
+    if (transaction) db.exec("ROLLBACK");
     return NextResponse.json(
       { ok: false, message: "Không thể chuyển đổi Lead (kiểm tra trùng slug Javis)." },
       { status: 400 },
     );
   }
+
+  flushCustomerSourceChanges(db);
 
   const updatedLead = db
     .prepare(
@@ -110,5 +110,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     )
     .get(id);
 
-  return NextResponse.json({ ok: true, lead: updatedLead }, { status: 201 });
+  return NextResponse.json({ ok: true, lead: updatedLead, syncWarning: customerSourceSyncWarning(db, slug) }, { status: 201 });
 }

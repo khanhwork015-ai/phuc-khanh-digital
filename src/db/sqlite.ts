@@ -5,8 +5,10 @@ import { hashPassword } from "@/lib/password";
 import { migrateFanpageAccess } from "@/lib/fanpage-access";
 import { migratePublishingCycles } from "@/lib/publishing-cycles";
 import { migrateActivityLog } from "@/lib/activity-log";
-import { migrateContentGeneration } from "@/lib/content-generation";
+import { migrateContentGeneration, needsContentGenerationMigration } from "@/lib/content-generation";
 import { migrateContentRequests } from "@/lib/content-requests";
+import { migratePinSessions, needsPinSessionMigration } from "@/lib/pin-session";
+import { migrateCustomerSourceSync } from "@/lib/customer-source-sync";
 import { migrateDashboardStudio } from "@/lib/dashboard-studio";
 
 const globalForSqlite = globalThis as unknown as {
@@ -118,6 +120,8 @@ function initSchema(db: DatabaseSync) {
     `);
   }
 
+  migratePinSessions(db);
+  migrateCustomerSourceSync(db);
   migrateFanpageAccess(db);
   migrateActivityLog(db);
   migratePublishingCycles(db);
@@ -144,7 +148,9 @@ export function getSqliteDb(): DatabaseSync {
     mkdirSync(path.dirname(dbPath), { recursive: true });
     const db = new DatabaseSync(dbPath);
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'users'").get() &&
-        (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user_fanpage_access'").get() ||
+        (needsPinSessionMigration(db) || needsContentGenerationMigration(db) ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'customer_source_sync'").get() ||
+         !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user_fanpage_access'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'activity_events'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'publishing_cycles'").get() ||
          !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'content_generation_requests'").get() ||

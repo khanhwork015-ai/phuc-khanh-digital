@@ -59,6 +59,7 @@ export function LeadsClient({ canEdit = false }: { canEdit?: boolean }) {
   const [businessName, setBusinessName] = useState("");
   const [javisSlug, setJavisSlug] = useState("");
   const [monthlyFee, setMonthlyFee] = useState("0");
+  const [conversionResult, setConversionResult] = useState<{ message: string; syncWarning?: string } | null>(null);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -171,7 +172,7 @@ export function LeadsClient({ canEdit = false }: { canEdit?: boolean }) {
       changes: [
         { label: "Tên thương hiệu", after: businessName.trim() },
         { label: "Gói dịch vụ", after: leadPlanLabels[target.plan as LeadPlanValue] ?? target.plan },
-        { label: "Slug Javis", after: javisSlug.trim() || "(Chưa gắn)" },
+        { label: "Slug Javis", after: javisSlug.trim() || "(Tự tạo từ tên thương hiệu)" },
       ],
       errorMessage: null,
       action: async () => {
@@ -184,12 +185,13 @@ export function LeadsClient({ canEdit = false }: { canEdit?: boolean }) {
             monthlyFee: Number(monthlyFee) || 0,
           }),
         });
-        const data = (await res.json()) as { ok?: boolean; message?: string; lead?: LeadRow };
+        const data = (await res.json()) as { ok?: boolean; message?: string; lead?: LeadRow; syncWarning?: string };
         if (!res.ok || !data.ok || !data.lead) {
           setConfirmState((prev) => (prev ? { ...prev, errorMessage: data.message ?? "Chuyển đổi thất bại." } : null));
           return;
         }
         setLeads((prev) => prev.map((l) => (l.id === target.id ? data.lead! : l)));
+        setConversionResult({ message: `Đã chuyển Lead ${target.fullName} thành khách hàng.`, syncWarning: data.syncWarning });
         setConvertingLead(null);
         setConfirmState(null);
       },
@@ -224,6 +226,13 @@ export function LeadsClient({ canEdit = false }: { canEdit?: boolean }) {
         <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">Khách hàng tiềm năng</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-fg">Lead từ Landing Page</h1>
       </div>
+
+      {conversionResult && (
+        <div role="status" className="space-y-1 rounded-xl border border-line bg-surface px-4 py-3 text-sm break-words">
+          <p className="text-fg">{conversionResult.message}</p>
+          {conversionResult.syncWarning && <p className="text-amber-200">{conversionResult.syncWarning}</p>}
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-1.5">
@@ -413,7 +422,7 @@ export function LeadsClient({ canEdit = false }: { canEdit?: boolean }) {
                   type="text"
                   value={javisSlug}
                   onChange={(e) => setJavisSlug(e.target.value)}
-                  placeholder="Để trống nếu chưa tạo trên Javis"
+                  placeholder="Để trống để tự tạo từ tên thương hiệu"
                   className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
                 />
               </div>

@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getSqliteDb } from "@/db/sqlite";
 import type { ContractStatus } from "@/db/types";
+import { customerSourceSyncWarning, drainCustomerSourceSync, pendingCustomerSourceSlugs } from "./customer-source-sync.ts";
 import { recordActivity } from "@/lib/activity-log";
 import {
   type BridgePost,
@@ -40,6 +41,7 @@ export async function syncFromJavisLocalDir(): Promise<{
   customersSynced: number;
   contentSynced: number;
   error?: string;
+  syncWarning?: string;
 }> {
   const fanpagesDir = getJavisFanpagesDir();
   if (!fanpagesDir) {
@@ -47,6 +49,7 @@ export async function syncFromJavisLocalDir(): Promise<{
   }
 
   const db = getSqliteDb();
+  flushCustomerSourceChanges(db);
   const now = new Date().toISOString();
   let customersSynced = 0;
   let contentSynced = 0;
@@ -55,9 +58,15 @@ export async function syncFromJavisLocalDir(): Promise<{
   const nameToSlug = new Map<string, string>();
   const slugToCustomerId = new Map<string, string>();
 
-  if (existsSync(customersFile)) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const pendingSlugs = pendingCustomerSourceSlugs(db);
+    if (existsSync(customersFile)) {
     const parsedCustomers = parseCustomersMarkdown(readFileSync(customersFile, "utf8"));
     for (const item of parsedCustomers) {
+      // Pending SQL changes win until the source receipt is durable. This also
+      // keeps an unsuccessful source deletion from recreating the customer.
+      if (pendingSlugs.has(item.slug)) continue;
       nameToSlug.set(item.businessName.toLowerCase(), item.slug);
       const existing = db
         .prepare("SELECT id, code FROM customers WHERE javis_client_slug = ? LIMIT 1")
@@ -107,6 +116,11 @@ export async function syncFromJavisLocalDir(): Promise<{
       }
       customersSynced++;
     }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   const allDbCustomers = db
@@ -145,7 +159,7 @@ export async function syncFromJavisLocalDir(): Promise<{
     const mediaUrlsJson = JSON.stringify(post.images.map(mediaUrlFor));
     const scheduledAt = engineTimeToIso(post.publish_at || post.scheduled_at);
     const publishedAt = engineTimeToIso(post.published_at);
-    const feedback = post.feedback || post.schedule_error || null;
+    const feedback = post.schedule_error || post.feedback || null;
 
     const existingItem = db
       .prepare("SELECT id FROM content_items WHERE javis_item_id = ? LIMIT 1")
@@ -189,7 +203,7 @@ export async function syncFromJavisLocalDir(): Promise<{
 
   syncBrandAssetsFromJavis(db, fanpagesDir, slugToCustomerId, logoBySlug, now);
 
-  return { enabled: true, customersSynced, contentSynced };
+  return { enabled: true, customersSynced, contentSynced, syncWarning: customerSourceSyncWarning(db) };
 }
 
 const BRAND_KEYWORDS = [
@@ -379,7 +393,7 @@ export function upsertCustomerToJavisMarkdown(customer: {
   const raw = readFileSync(customersFile, "utf8");
   const result = upsertCustomerRowInMarkdown(raw, customer);
   if (result.updated) {
-    writeFileSync(customersFile, result.content, "utf8");
+    replaceCustomerRegistry(customersFile, result.content);
   }
   return result.updated;
 }
@@ -394,7 +408,23 @@ export function removeCustomerFromJavisMarkdown(slug: string): boolean {
   const raw = readFileSync(customersFile, "utf8");
   const result = removeCustomerRowInMarkdown(raw, slug);
   if (result.removed) {
-    writeFileSync(customersFile, result.content, "utf8");
+    replaceCustomerRegistry(customersFile, result.content);
   }
-  return result.removed;
+  // An already-absent row is a successful replay of the same removal intent.
+  return true;
+}
+
+function replaceCustomerRegistry(filename: string, contents: string) {
+  const temporary = filename + ".web-sync-" + crypto.randomUUID() + ".tmp";
+  try {
+    writeFileSync(temporary, contents, { encoding: "utf8", flag: "wx" });
+    renameSync(temporary, filename);
+  } finally {
+    try { unlinkSync(temporary); } catch { /* Own temporary may already have been renamed. */ }
+  }
+}
+
+export function flushCustomerSourceChanges(db = getSqliteDb()) {
+  return drainCustomerSourceSync(db, (change) => change.action === "upsert"
+    ? upsertCustomerToJavisMarkdown(change.customer) : removeCustomerFromJavisMarkdown(change.slug));
 }

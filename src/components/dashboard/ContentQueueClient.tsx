@@ -14,7 +14,7 @@ import { brandAvatar } from "@/lib/brand-avatar";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
 import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
-import { calendarMonthDays, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
+import { calendarMonthDays, calendarScheduleForDate, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
 import { formatVietnamSchedule } from "@/lib/auto-schedule";
 import { formatCycleDate, parseCycleDate } from "@/lib/cycle-dates";
 import type { PostContentEdit } from "@/lib/approval-bridge";
@@ -48,7 +48,7 @@ const BATCH_SIZE = 6;
 const statusLabel: Record<string, string> = {
   pending_review: "Chờ duyệt (Nội bộ)",
   pending_client: "Chờ khách duyệt",
-  approved: "Đã duyệt",
+  approved: "Cần đặt giờ",
   changes_requested: "Đang sửa lại",
   scheduled: "Chờ đăng",
   published: "Đã đăng",
@@ -59,7 +59,7 @@ const connectedTabs = [
   { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
   { value: "pending_client", label: "Chờ khách duyệt" },
   { value: "changes_requested", label: "Đang sửa lại" },
-  { value: "approved", label: "Đã duyệt" },
+  { value: "approved", label: "Cần đặt giờ" },
   { value: "scheduled", label: "Chờ đăng" },
   { value: "published", label: "Đã đăng" },
 ];
@@ -69,7 +69,7 @@ const demoTabs = [
   { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
   { value: "pending_client", label: "Chờ khách duyệt" },
   { value: "changes_requested", label: "Đang sửa lại" },
-  { value: "approved", label: "Đã duyệt" },
+  { value: "approved", label: "Cần đặt giờ" },
 ];
 
 const pickerWeekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -434,6 +434,10 @@ export function ContentQueueClient({
       );
     });
   }, [scopedItems, effectiveBrandFilter, search]);
+  const calendarItems = useMemo(() => brandAndSearchFiltered.map((item) => ({
+    ...item,
+    canSchedule: canEdit && !isDemo && item.editable && item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status),
+  })), [brandAndSearchFiltered, canEdit, isDemo]);
 
   const filtered = useMemo(
     () =>
@@ -495,7 +499,7 @@ export function ContentQueueClient({
   }
 
   async function decide(item: ContentRow, action: ReviewAction, feedback?: string) {
-    if (item.fanpageConnected !== false && (action === "approve" || action === "retry_schedule")) {
+    if (item.fanpageConnected !== false && action === "retry_schedule") {
       const issue = scheduleError(item.scheduledAt);
       if (issue) return { ok: false, message: issue };
     }
@@ -540,6 +544,35 @@ export function ContentQueueClient({
     finally { setScheduling(false); }
   }
 
+  async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
+    const item = brandAndSearchFiltered.find((row) => row.id === itemId);
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || !["approved", "scheduled"].includes(item.status))
+      return { ok: false, message: "Chỉ xếp lịch được bài đã duyệt và được cấp quyền thao tác." };
+    if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
+    const tid = toast.loading("Đang lưu lịch đăng…");
+    try {
+      const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt }),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) {
+        const message = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: message });
+        return { ok: false, message };
+      }
+      const message = result.message ?? "Đã cập nhật lịch đăng.";
+      setNotice(message);
+      await loadContent(true);
+      toast.update(tid, { type: "success", title: message });
+      return { ok: true, message };
+    } catch {
+      const message = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      toast.update(tid, { type: "error", title: "Lỗi kết nối", description: message });
+      return { ok: false, message };
+    }
+  }
+
   async function saveContent(item: ContentRow, edit: PostContentEdit): Promise<ActionResult> {
     const res = await fetch(`/api/admin/content/${item.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit),
@@ -555,19 +588,20 @@ export function ContentQueueClient({
   function renderReview(item: ContentRow, inline: boolean) {
     const editable = canEdit && item.editable;
     const overdue = isPostOverdue(item, now);
-    const invalidSchedule = item.fanpageConnected !== false ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
+    const invalidSchedule = item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status)
+      ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.rawStatus || statusLabel[item.status] || item.status}
+      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.status === "approved" ? "Đã duyệt · Cần đặt giờ" : item.rawStatus || statusLabel[item.status] || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
-      approveLabel="Duyệt bài" approveDisabledReason={invalidSchedule}
+      approveLabel="Duyệt bài" scheduleDisabledReason={invalidSchedule}
       approveHint={isDemo
         ? "Duyệt bài demo để khách xem mẫu. Chưa hẹn đăng Facebook khi chưa gắn Fanpage."
-        : "Nếu Fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn đăng theo lịch đã lưu."}
-      scheduleControl={item.fanpageConnected !== false && editable && ["pending_review", "pending_client", "changes_requested", "approved", "scheduled"].includes(item.status)
+        : "Duyệt bài trước, sau đó đặt thời điểm đăng để chuyển bài sang hàng chờ xuất bản."}
+      scheduleControl={item.fanpageConnected !== false && editable && ["approved", "scheduled"].includes(item.status)
         ? <PostScheduleEditor key={`${item.id}-${item.scheduledAt}`} item={item} onSaved={async (message) => { setNotice(message); await loadContent(true); }} /> : undefined}
       readOnlyNote={editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
       onAction={(action, feedback) => decide(item, action, feedback)}
@@ -616,7 +650,7 @@ export function ContentQueueClient({
         {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
           onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3.5 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
-          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang xếp…" : "Xếp lịch"}
+          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang phân bổ…" : "Phân bổ giờ"}
         </button>}
         <button
           type="button"
@@ -800,7 +834,7 @@ export function ContentQueueClient({
         </div>
       </div>
 
-      <ContentCalendar items={brandAndSearchFiltered} onSelect={setSelectedId} loading={loading} />
+      <ContentCalendar items={calendarItems} onSelect={setSelectedId} onSchedule={scheduleFromCalendar} loading={loading} />
       {canEdit && !isDemo && !loading && !activeBrand && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
 
       {loading ? (

@@ -22,10 +22,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   return (
-    <PinGateOverlay initialHasPin={user.hasPin} username={user.username} portalLabel="Bảng điều khiển quản trị">
-      <DashboardShell username={user.username} role={user.role} studioEnabled={studioEnabledFor(user.role)}>
+    <PinGateOverlay initialHasPin={user.hasPin} initialPinVerifiedUntil={user.pinVerifiedUntil} username={user.username} portalLabel="Bảng điều khiển quản trị">
+      {user.pinVerifiedUntil && <DashboardShell username={user.username} role={user.role} studioEnabled={studioEnabledFor(user.role)}>
         {children}
-      </DashboardShell>
+      </DashboardShell>}
     </PinGateOverlay>
   );
 }

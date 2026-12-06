@@ -26,12 +26,12 @@ class UpdatePostTests(unittest.TestCase):
         self.db = self.root / "web.sqlite"
         with closing(sqlite3.connect(self.db)) as db, db:
             db.executescript("""CREATE TABLE users(id TEXT, username TEXT, role TEXT, is_active INTEGER);
-                CREATE TABLE sessions(id TEXT, user_id TEXT, expires_at TEXT);
+                CREATE TABLE sessions(id TEXT, user_id TEXT, expires_at TEXT, pin_verified_until TEXT);
                 CREATE TABLE customers(id TEXT, javis_client_slug TEXT);
                 CREATE TABLE user_fanpage_access(user_id TEXT, customer_id TEXT);
                 INSERT INTO users VALUES('u','editor','ADMIN',1);
                 INSERT INTO customers VALUES('c','brand');""")
-            db.execute("INSERT INTO sessions VALUES(?, 'u', '2099-01-01T00:00:00.000Z')",
+            db.execute("INSERT INTO sessions VALUES(?, 'u', '2099-01-01T00:00:00.000Z', '2098-01-01T00:00:00.000Z')",
                        (engine.hashlib.sha256(b'session').hexdigest(),))
         for p in [patch.object(engine, "FANPAGES_DIR", self.root),
                   patch.object(engine, "DATA_DIR", self.root / "data"),
@@ -49,14 +49,14 @@ class UpdatePostTests(unittest.TestCase):
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         engine.write_post(self.post, {**meta, **fields}, body)
 
-    def test_updates_canonical_caption_and_title_preserving_history_media_schedule_and_customer_review(self):
+    def test_updates_canonical_caption_and_title_preserving_history_and_media_but_clearing_preapproval_schedule(self):
         self.assertTrue(self.update()["ok"])
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         self.assertEqual(meta["title"], "Tiêu đề mới")
         self.assertEqual(engine.split_post_body(body), ("Nội dung mới\nDòng hai", "- Giữ nguyên ảnh"))
         self.assertIn("## Ghi chú\nThông tin nội bộ", body)
         self.assertEqual(meta["images"], ["anh.jpg"])
-        self.assertEqual(meta["scheduled_at"], "2027-01-01 14:00")
+        self.assertFalse(meta.get("scheduled_at"))
         self.assertEqual(meta["status"], "Chờ khách duyệt")
         self.assertEqual(meta["admin_approved_by"], "editor")
         self.assertEqual(meta["approval_digest"], engine.approval_digest(meta, body))

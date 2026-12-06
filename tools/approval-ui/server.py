@@ -565,6 +565,8 @@ def schedule_conflicts(target, allow_inflight=False, excluded_targets=()):
     times = []
     for other, meta in page_post_metadata(target):
         status = normalize_status(str(meta.get("status") or ""))
+        if meta.get("publish_cancel_pending") or meta.get("publish_uncertain"):
+            raise ValueError("Fanpage có lịch/kết quả chưa xác định. Cần đối soát trước khi đăng tiếp.")
         if meta.get("publishing_started_at") and not meta.get("published_at"):
             if meta.get("publish_uncertain") or not allow_inflight:
                 raise ValueError("Fanpage đang có bài đăng dở/chưa xác định kết quả. Kiểm tra Post ID trước khi đăng tiếp.")
@@ -652,9 +654,9 @@ def _post_javis(url: str, payload: dict[str, Any] | None = None, form: dict[str,
         text = resp.read().decode("utf-8", errors="replace").strip()
     try:
         parsed = json.loads(text) if text else {}
-        return parsed if isinstance(parsed, dict) else {"raw": parsed}
+        return parsed if isinstance(parsed, dict) else {"ok": False, "outcome": "unknown", "error": "Phản hồi Javis không hợp lệ."}
     except json.JSONDecodeError:
-        return {"ok": False, "error": text[:200]}
+        return {"ok": False, "outcome": "unknown", "error": "Phản hồi Javis không phải JSON hợp lệ."}
 
 
 def create_javis_job(text: str, label: str, agent: str, when: datetime | None, chat_id: str) -> dict[str, Any]:
@@ -674,14 +676,20 @@ def create_javis_job(text: str, label: str, agent: str, when: datetime | None, c
         payload["at"] = when.strftime("%Y-%m-%d %H:%M")
     try:
         resp = _post_javis(JAVIS_REMINDERS_URL, payload)
-        if not resp.get("ok") and resp.get("can_force"):
+        if resp.get("ok") is False and resp.get("outcome") != "unknown" and resp.get("can_force") is True:
             payload["allow_no_channel"] = True
             resp = _post_javis(JAVIS_REMINDERS_URL, payload)
     except urllib.error.HTTPError as exc:
-        return {"ok": False, "error": f"HTTP {exc.code}"}
+        outcome = "rejected" if 400 <= exc.code < 500 and exc.code not in (408, 409, 429) else "unknown"
+        return {"ok": False, "outcome": outcome, "error": f"HTTP {exc.code}"}
     except Exception as exc:
-        return {"ok": False, "error": (str(exc) or exc.__class__.__name__)[:180]}
-    return resp
+        return {"ok": False, "outcome": "unknown", "error": (str(exc) or exc.__class__.__name__)[:180]}
+    if isinstance(resp, dict) and resp.get("ok") is True and type(resp.get("id")) in (str, int) and str(resp["id"]).strip():
+        return {**resp, "ok": True, "outcome": "accepted"}
+    if isinstance(resp, dict) and resp.get("ok") is False and resp.get("outcome") != "unknown":
+        return {**resp, "ok": False, "outcome": "rejected"}
+    return {**(resp if isinstance(resp, dict) else {}), "ok": False, "outcome": "unknown",
+            "error": str(resp.get("error") or "Javis chưa xác nhận mã công việc.") if isinstance(resp, dict) else "Phản hồi Javis không hợp lệ."}
 
 
 def cancel_javis_job(job_id: str) -> bool:
@@ -689,10 +697,54 @@ def cancel_javis_job(job_id: str) -> bool:
         return False
     try:
         resp = _post_javis(JAVIS_REMINDERS_URL + "/cancel", form={"id": job_id, "brain": str(BRAIN_ROOT)})
-        return bool(resp.get("ok"))
+        return resp.get("ok") is True
     except Exception as exc:
         log(f"Không huỷ được lịch {job_id}: {exc}")
         return False
+
+
+def mirror_publish_checkpoint(target, meta, pending=False):
+    file = os.environ.get("PK_WEB_DB_PATH", "")
+    if not file:
+        return
+    rel = target.relative_to(FANPAGES_DIR).as_posix()
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    with closing(sqlite3.connect(Path(file).resolve().as_uri()+"?mode=rw", uri=True, timeout=5)) as db, db:
+        if pending:
+            count = db.execute('UPDATE content_items SET client_feedback=?,updated_at=? WHERE javis_item_id=?',
+                               (meta['schedule_error'], now, rel)).rowcount
+        else:
+            state = {STATUS_CHO_DUYET:'pending_review', STATUS_CHO_KHACH:'pending_client', STATUS_DA_DUYET:'approved', STATUS_SUA_LAI:'changes_requested'}[normalize_status(str(meta['status']))]
+            when = parse_dt(str(meta.get('scheduled_at') or ''))
+            iso = when.replace(tzinfo=timezone(timedelta(hours=7))).astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z') if when else None
+            count = db.execute('UPDATE content_items SET status=?,scheduled_at=?,client_feedback=?,updated_at=? WHERE javis_item_id=?',
+                               (state, iso, meta.get('schedule_error') or meta.get('feedback') or None, now, rel)).rowcount
+        if count != 1:
+            raise ValueError('Chưa khớp bài với bản sao web. Cần đối soát trước khi huỷ/hẹn lịch.')
+
+
+def cancel_publish_job(target, meta, body):
+    """Intent is durable before RPC; a lost receipt stays blocked for reconciliation."""
+    if any(meta.get(key) for key in ('publish_cancel_pending', 'publish_uncertain', 'publishing_started_at')):
+        raise ValueError('Lịch/kết quả đăng chưa xác định. Cần đối soát trước khi huỷ hoặc thử lại.')
+    job_id = str(meta.get('publish_job_id') or '')
+    if not job_id:
+        raise ValueError('Thiếu mã lịch cũ. Cần đối soát trước khi thử lại.')
+    intent = dict(meta)
+    intent.update(publish_cancel_pending=job_id, schedule_error='Cần đối soát lịch Javis: đã bắt đầu yêu cầu huỷ; chưa xác nhận kết quả.')
+    write_post(target, intent, body)
+    mirror_publish_checkpoint(target, intent, pending=True)
+    if not cancel_javis_job(job_id):
+        raise ValueError('Chưa huỷ được lịch đăng cũ. Cần đối soát Javis trước khi thử lại.')
+    changed = dict(meta)
+    changed.update(publish_job_id='', publish_token='', publish_at='', publish_force_now='', publish_cancel_pending='', schedule_error='')
+    if normalize_status(str(meta.get('status') or '')) == STATUS_CHO_DANG:
+        changed['status'] = STATUS_DA_DUYET
+        if approval_error(meta, body, target.parent.parent.name):
+            changed.update(status=STATUS_CHO_DUYET, approval_digest='', admin_approved_at='', admin_approved_by='', customer_approved_at='', customer_approved_by='')
+    write_post(target, changed, body)
+    mirror_publish_checkpoint(target, changed)
+    return changed
 
 
 def chat_id_from_sop() -> str:
@@ -767,7 +819,7 @@ def schedule_publish(target: Path, actor: str) -> dict[str, Any]:
     meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
     page_info = get_page_info(target.parent.parent)
     rel_file = target.relative_to(FANPAGES_DIR).as_posix()
-    if normalize_status(str(meta.get("status") or "")) != STATUS_DA_DUYET or meta.get("post_id") or meta.get("publishing_started_at"):
+    if normalize_status(str(meta.get("status") or "")) != STATUS_DA_DUYET or any(meta.get(key) for key in ('post_id', 'publishing_started_at', 'publish_cancel_pending', 'publish_uncertain')):
         return {"ok": False, "error": "Chỉ được hẹn bài Đã duyệt, chưa đăng và không có phiên đăng dở."}
     if not page_info.get("connected"):
         err = "Brand chưa gắn Fanpage thật. Vào tab 'Kết nối Fanpage' để gắn rồi bấm hẹn đăng lại."
@@ -812,19 +864,24 @@ def publish_now_admin(target: Path, actor: str) -> dict[str, Any]:
     meta, body = parse_frontmatter(target.read_text(encoding="utf-8"))
     page_info = get_page_info(target.parent.parent)
     rel_file = target.relative_to(FANPAGES_DIR).as_posix()
-    if normalize_status(str(meta.get("status") or "")) != STATUS_CHO_DANG or meta.get("post_id") or meta.get("publishing_started_at"):
+    if normalize_status(str(meta.get("status") or "")) != STATUS_CHO_DANG or any(meta.get(key) for key in ('post_id', 'publishing_started_at', 'publish_cancel_pending', 'publish_uncertain')):
         return {"ok": False, "error": "Chỉ được đăng ngay bài đang Chờ đăng, chưa đăng và không có phiên đăng dở."}
     if not page_info.get("connected"):
         return {"ok": False, "error": "Brand chưa gắn Fanpage thật. Vào tab 'Kết nối Fanpage' để gắn rồi thử lại."}
     err = approval_error(meta, body, page_info["slug"])
     if err:
         return {"ok": False, "error": err}
-    if meta.get("publish_job_id"):
-        cancel_javis_job(str(meta["publish_job_id"]))
+    try:
+        previous = parse_dt(str(meta.get('last_published_at') or ''))
+        if (previous and publish_now()-previous < MIN_POST_GAP) or any(abs(publish_now()-other)<MIN_POST_GAP for other in schedule_conflicts(target)):
+            raise ValueError('Mỗi Fanpage phải cách nhau ít nhất 4 giờ. Chọn lịch khác.')
+        meta = cancel_publish_job(target, meta, body)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        return {'ok':False, 'error':str(exc)}
     token = secrets.token_hex(16)
     title = str(meta.get("title") or target.stem)
     label = f"Đăng ngay {target.stem[:40]} ({page_info['name']})"
-    now_str = now_vn().strftime("%Y-%m-%d %H:%M")
+    now_str = publish_now().strftime("%Y-%m-%d %H:%M")
     resp = create_javis_job(build_publish_text(rel_file, page_info, title, token), label,
                             PUBLISH_AGENT, None, chat_id_from_sop())
     if resp.get("ok") and resp.get("id"):
@@ -832,11 +889,11 @@ def publish_now_admin(target: Path, actor: str) -> dict[str, Any]:
         meta["publish_job_id"] = str(resp["id"])
         meta["publish_token"] = token
         meta["publish_at"] = now_str
-        meta["publish_force_now"] = "1"
+        meta["publish_force_now"] = ""
         meta["schedule_error"] = ""
         write_post(target, meta, body)
-        audit(actor, "publish_now", f"{rel_file} -> {now_str} job {resp['id']} (skip 4h gap)")
-        return {"ok": True, "publish_at": now_str, "job_id": resp["id"], "message": "Đã gửi lệnh đăng ngay (bỏ qua giãn cách 4 giờ)."}
+        audit(actor, "publish_now", f"{rel_file} -> {now_str} job {resp['id']}")
+        return {"ok": True, "publish_at": now_str, "job_id": resp["id"], "message": "Đã gửi lệnh đăng ngay, giữ giãn cách tối thiểu 4 giờ."}
     err = str(resp.get("error") or "Javis không trả mã lịch")
     meta["schedule_error"] = err[:200]
     write_post(target, meta, body)
@@ -1608,7 +1665,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             else:
                 meta["status"] = STATUS_DA_DUYET
                 write_post(target, meta, body)
-                result["message"] = "Đã duyệt. Bài đang chờ Admin/Mod xếp lịch đăng."
+                result["message"] = "Đã duyệt. Bài cần được đặt giờ đăng trong danh sách nội dung."
             audit(user["username"], "admin_approve", rel)
 
         elif action == "approve":
@@ -1621,7 +1678,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["schedule_error"] = ""
             write_post(target, meta, body)
             audit(user["username"], "customer_approve", rel)
-            result["message"] = "Cảm ơn Anh/Chị đã duyệt. Bài đang chờ Admin/Mod xếp lịch đăng."
+            result["message"] = "Cảm ơn Anh/Chị đã duyệt. Nhóm vận hành sẽ chọn thời điểm đăng sau khi hoàn tất kiểm duyệt."
 
         elif action == "retry_schedule":
             sched = schedule_publish(target, user["username"])
@@ -1643,8 +1700,8 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
                 raise ValueError("Vui lòng ghi rõ chỗ cần chỉnh sửa.")
             cancelled = ""
             if meta.get("publish_job_id"):
-                cancel_javis_job(str(meta["publish_job_id"]))
                 cancelled = str(meta["publish_job_id"])
+                meta = cancel_publish_job(target, meta, body)
             meta["status"] = STATUS_SUA_LAI
             meta["feedback"] = feedback
             meta["reviewed_at"] = ts
@@ -1704,47 +1761,47 @@ def _prepare_publish_locked(rel_file: str, token: str) -> dict[str, Any]:
     error = approval_error(meta, body, page_dir.name)
     if error:
         return {"ok": False, "error": error}
+    if meta.get("publish_cancel_pending") or meta.get("publish_uncertain"):
+        return {"ok": False, "error": "Lịch/kết quả đăng chưa xác định. Cần đối soát trước khi đăng."}
     if meta.get("publishing_started_at"):
         return {"ok": False, "error": "Bài đã được một worker nhận đăng. Không đăng lặp; cần đối soát nếu worker lỗi."}
     due = parse_dt(str(meta.get("publish_at") or ""))
     now = publish_now()
     if due is None or due > now:
         return {"ok": False, "error": "Chưa tới giờ đăng hoặc thiếu lịch hợp lệ."}
-    force_now = str(meta.get("publish_force_now") or "").strip().lower() in ("1", "true", "yes")
-    if not force_now:
-        try:
-            # Actual publication time, not old scheduled time, controls catch-up after outages.
-            previous = parse_dt(str(meta.get("last_published_at") or ""))
-            blockers = [previous] if previous else []
-            for _, other in page_post_metadata(target):
-                previous = parse_dt(str(other.get("last_published_at") or ""))
-                if previous: blockers.append(previous)
-                if other.get("publishing_started_at") and not other.get("published_at"):
-                    if other.get("publish_uncertain"):
-                        raise ValueError("Fanpage có bài chưa rõ kết quả. Cần đối soát trước khi đăng tiếp.")
-                    blockers.append(now)  # Still running: defer and re-check at the next attempt.
+    try:
+        # Actual publication time, not old scheduled time, controls catch-up after outages.
+        previous = parse_dt(str(meta.get("last_published_at") or ""))
+        blockers = [previous] if previous else []
+        for _, other in page_post_metadata(target):
+            previous = parse_dt(str(other.get("last_published_at") or ""))
+            if previous: blockers.append(previous)
+            if other.get("publish_cancel_pending") or other.get("publish_uncertain"):
+                raise ValueError("Fanpage có lịch/kết quả chưa xác định. Cần đối soát trước khi đăng tiếp.")
+            if other.get("publishing_started_at") and not other.get("published_at"):
+                blockers.append(now)  # Still running: defer and re-check at the next attempt.
 
-                if normalize_status(str(other.get("status") or "")) == STATUS_DA_DANG:
-                    dt = parse_dt(str(other.get("published_at") or ""))
-                    if dt is None: raise ValueError("Bài đã đăng thiếu giờ thực tế. Cần đối soát.")
-                    blockers.append(dt)
-            earliest = max([now] + [dt + MIN_POST_GAP for dt in blockers])
-            if earliest > now:
-                # Reserve a future slot for this late job; next workers see that reservation.
-                times = schedule_conflicts(target, allow_inflight=True)
-                candidate = pick_auto_slot(page_info, times, earliest)
-                new_token = secrets.token_hex(16)
-                job = create_javis_job(build_publish_text(rel_file, page_info, str(meta.get("title") or target.stem), new_token),
-                                       f"Giãn cách 4 giờ: {target.stem[:40]}", PUBLISH_AGENT, candidate, chat_id_from_sop())
-                if not job.get("ok") or not job.get("id"):
-                    return {"ok": False, "error": "Chưa xếp lại được lịch giãn cách. Không đăng; cần hẹn lại."}
-                meta.update(publish_token=new_token, publish_job_id=str(job["id"]), publish_at=candidate.strftime("%Y-%m-%d %H:%M"),
-                            scheduled_at=candidate.strftime("%Y-%m-%d %H:%M"))
-                write_post(target, meta, body)
-                audit("publisher", "publish_deferred", f"{rel_file} -> {meta['publish_at']}; tối thiểu 4 giờ")
-                return {"ok": False, "deferred": True, "publish_at": meta["publish_at"], "error": "Đã giãn lịch tối thiểu 4 giờ. Dừng job cũ, không đăng."}
-        except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            if normalize_status(str(other.get("status") or "")) == STATUS_DA_DANG:
+                dt = parse_dt(str(other.get("published_at") or ""))
+                if dt is None: raise ValueError("Bài đã đăng thiếu giờ thực tế. Cần đối soát.")
+                blockers.append(dt)
+        earliest = max([now] + [dt + MIN_POST_GAP for dt in blockers])
+        if earliest > now:
+            # Reserve a future slot for this late job; next workers see that reservation.
+            times = schedule_conflicts(target, allow_inflight=True)
+            candidate = pick_auto_slot(page_info, times, earliest)
+            new_token = secrets.token_hex(16)
+            job = create_javis_job(build_publish_text(rel_file, page_info, str(meta.get("title") or target.stem), new_token),
+                                   f"Giãn cách 4 giờ: {target.stem[:40]}", PUBLISH_AGENT, candidate, chat_id_from_sop())
+            if not job.get("ok") or not job.get("id"):
+                return {"ok": False, "error": "Chưa xếp lại được lịch giãn cách. Không đăng; cần hẹn lại."}
+            meta.update(publish_token=new_token, publish_job_id=str(job["id"]), publish_at=candidate.strftime("%Y-%m-%d %H:%M"),
+                        scheduled_at=candidate.strftime("%Y-%m-%d %H:%M"))
+            write_post(target, meta, body)
+            audit("publisher", "publish_deferred", f"{rel_file} -> {meta['publish_at']}; tối thiểu 4 giờ")
+            return {"ok": False, "deferred": True, "publish_at": meta["publish_at"], "error": "Đã giãn lịch tối thiểu 4 giờ. Dừng job cũ, không đăng."}
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     # Persist before releasing the process lock. Never automatically expire an ambiguous attempt.
     meta["publishing_started_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
     write_post(target, meta, body)
@@ -1783,6 +1840,8 @@ def require_web_admin(username):
     if not token or not db_path:
         raise PermissionError("Cần đăng nhập bằng tài khoản Admin để quản lý kết nối Fanpage.")
     with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        from web_session import require_verified_pin
+        require_verified_pin(db, hashlib.sha256(token.encode()).hexdigest())
         row = db.execute("SELECT u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.is_active=1 AND u.role='ADMIN'",
             (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
         if not row or row[0] != username:
@@ -1799,6 +1858,8 @@ def require_web_actor(rel_file, username, role=None, allowed_roles=("ADMIN", "DI
     if target is None: raise ValueError("Không tìm thấy bài.")
     with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
+        from web_session import require_verified_pin
+        require_verified_pin(db, hashlib.sha256(token.encode()).hexdigest())
         row = db.execute("SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.is_active = 1",
                          (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
         if not row or row['username'] != username or row['role'] not in allowed_roles:
@@ -1875,6 +1936,12 @@ def audit_publishing():
             except ValueError as exc: problems.append(str(exc))
         if meta.get("publishing_started_at") and not meta.get("published_at"):
             problems.append("Đã nhận đăng nhưng chưa có kết quả; cần đối soát Facebook/Javis.")
+        if meta.get("publish_cancel_pending"):
+            problems.append("Yêu cầu huỷ lịch chưa rõ kết quả; cần đối soát Javis trước khi thử lại.")
+        if meta.get("publish_uncertain"):
+            problems.append("Kết quả đăng chưa xác định; cần đối soát Facebook/Javis.")
+        if meta.get("schedule_error"):
+            problems.append("Nguồn bài có cảnh báo lịch đăng; cần đối soát trước khi hẹn hoặc đăng lại.")
         if status == STATUS_DA_DANG and (not meta.get("post_id") or not parse_dt(str(meta.get("published_at") or ""))):
             problems.append("Bài Đã đăng thiếu Post ID/giờ đăng thực tế.")
         records.append({"file": target.relative_to(FANPAGES_DIR).as_posix(), "brand": target.parent.parent.name,

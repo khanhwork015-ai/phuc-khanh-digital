@@ -37,10 +37,11 @@ class HistorySourceTests(unittest.TestCase):
             engine.resolve_post_file.return_value = target
             engine.parse_frontmatter.return_value = ({}, "body")
             self.assertEqual(read_posts(engine), [])
-            engine.parse_frontmatter.return_value = ({"generated_by": "cs-content-humanizer"}, "body")
+            engine.parse_frontmatter.return_value = ({"generated_by": "cs-content-humanizer", "generation_request_id": "batch-123"}, "body")
             post = read_posts(engine)[0]
             self.assertTrue(post["isAi"])
             self.assertEqual(post["createdAt"], "")
+            self.assertEqual(post.get("generationRequestId"), "batch-123")
             self.assertNotIn("body", post)
 
 

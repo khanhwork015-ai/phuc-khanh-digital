@@ -7,6 +7,7 @@ export type CalendarPost = {
   publishedAt?: string | null;
   customerName?: string;
   locked?: boolean;
+  canSchedule?: boolean;
 };
 
 export type CalendarTone = "internal" | "client" | "ready" | "published" | "overdue";
@@ -45,6 +46,16 @@ export function shiftCalendarMonth(month: string, amount: number): string {
   const date = new Date(`${month}-01T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() + amount);
   return date.toISOString().slice(0, 7);
+}
+
+export function calendarScheduleForDate(dateKey: string, scheduledAt: string | null | undefined): string | null {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateKey) return null;
+  const scheduledTime = scheduledAt ? Date.parse(scheduledAt) : Number.NaN;
+  const time = Number.isFinite(scheduledTime)
+    ? new Date(scheduledTime + 7 * 3600000).toISOString().slice(11, 16)
+    : "08:00";
+  return `${dateKey}T${time}`;
 }
 
 export function groupCalendarPosts(items: CalendarPost[]) {

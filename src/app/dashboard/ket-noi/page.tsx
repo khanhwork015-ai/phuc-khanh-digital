@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 
 export default async function DashboardConnectionsPage() {
   const user = await getSessionUser();
+  if (!user?.pinVerifiedUntil) return null;
   if (!user || user.role !== "ADMIN") {
     redirect("/dashboard/content");
   }
