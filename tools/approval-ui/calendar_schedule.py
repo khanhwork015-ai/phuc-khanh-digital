@@ -84,8 +84,8 @@ def set_schedules(e, files, actor, manual=None):
                 if target in selected: raise ValueError('Danh sách bài bị trùng.')
                 meta, body = e.parse_frontmatter(target.read_text(encoding='utf-8-sig'))
                 status = e.normalize_status(str(meta.get('status') or ''))
-                if status not in (e.STATUS_DA_DUYET, e.STATUS_CHO_DANG):
-                    raise ValueError('Chỉ xếp lịch được bài đã duyệt. Hãy chờ đủ các bước duyệt trước khi chọn giờ đăng.')
+                if status not in (e.STATUS_CHO_DUYET, e.STATUS_CHO_KHACH, e.STATUS_DA_DUYET, e.STATUS_SUA_LAI, e.STATUS_CHO_DANG):
+                    raise ValueError('Bài đã đăng không thể đổi lịch.')
                 if any(meta.get(key) for key in ('publishing_started_at','publish_uncertain','publish_cancel_pending','post_id','published_at')):
                     raise ValueError('Bài đang đăng, chưa rõ kết quả hoặc đã đăng. Cần đối soát trước khi đổi lịch.')
                 if status != e.STATUS_CHO_DANG and any(meta.get(key) for key in ('publish_job_id','publish_token')):

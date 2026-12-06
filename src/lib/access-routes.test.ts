@@ -380,7 +380,7 @@ test("Mod chỉ sửa được Brand Kit khi Admin gán quyền Brand", async ()
   } finally { db.close(); }
 });
 
-test("Duyệt không cần lịch; chỉ bài đã duyệt mới được xếp lịch", async () => {
+test("Duyệt được bài quá hạn hoặc chưa có lịch; cho phép sửa lịch trước khi duyệt và kiểm tra giãn cách", async () => {
   const { db, call, state } = fixture();
   try {
     db.prepare("UPDATE content_items SET status = 'pending_review', scheduled_at = ? WHERE id = 'page-a'")
@@ -396,7 +396,7 @@ test("Duyệt không cần lịch; chỉ bài đã duyệt mới được xếp 
     const valid = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
     assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: valid }, "page-a")).status, 200);
     db.prepare("UPDATE content_items SET status = 'pending_client' WHERE id = 'page-a'").run();
-    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+24*3600000).toISOString() }, "page-a")).status, 409);
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+24*3600000).toISOString() }, "page-a")).status, 200);
   } finally { db.close(); }
 });
 
@@ -404,10 +404,10 @@ test("Lịch thủ công ghi nguồn khi chỉ có engine, không phụ thuộc 
   const { db, call, state } = fixture();
   try {
     state.engineEnabled = true;
-    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+24*3600000).toISOString() }, "page-a")).status, 409);
-    db.prepare("UPDATE content_items SET status = 'approved' WHERE id = 'page-a'").run();
     assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+24*3600000).toISOString() }, "page-a")).status, 200);
-    assert.equal(state.schedules.length, 1);
+    db.prepare("UPDATE content_items SET status = 'approved' WHERE id = 'page-a'").run();
+    assert.equal((await call("admin/content/[id]/schedule", "POST", { scheduledAt: new Date(Date.now()+48*3600000).toISOString() }, "page-a")).status, 200);
+    assert.equal(state.schedules.length, 2);
   } finally { db.close(); }
 });
 
@@ -500,7 +500,7 @@ test("Calendar: bài xám đang sửa luôn khóa popup khách, vẫn giữ lị
     assert.equal(data.calendarItems[0].locked, true);
   } finally { db.close(); }
 });
-test("Chu kỳ chỉ xếp bài đã duyệt, giữ 10 chỗ và không gắn lịch cho bài chờ duyệt", async () => {
+test("Chu kỳ sắp đều được cả bài chờ duyệt và đã duyệt, giữ đủ chỗ", async () => {
   const { db, call, state } = fixture();
   try {
     db.prepare("UPDATE content_items SET status = 'pending_review', scheduled_at = ?").run(new Date(Date.now()-86400000).toISOString());
@@ -515,22 +515,13 @@ test("Chu kỳ chỉ xếp bài đã duyệt, giữ 10 chỗ và không gắn l�
     assert.equal(cycle.slots.length,10);assert.equal(cycle.assigned,0);
     const result=await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id});
     assert.equal(result.status,200);const applied=(await result.json()).cycle;
-    assert.equal(applied.assigned,1);assert.equal(applied.slots.filter((s:{contentItemId:string|null})=>!s.contentItemId).length,9);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM content_items WHERE customer_id=? AND status='pending_review' AND scheduled_at IS NOT NULL").get(pageA)!.n,0);
-    db.prepare("UPDATE content_items SET status='approved' WHERE id LIKE 'extra-%'").run();
-    const approved=await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id});
-    assert.equal(approved.status,200);const approvedCycle=(await approved.json()).cycle;
-    assert.equal(approvedCycle.assigned,5);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM content_items WHERE customer_id=? AND status='pending_review' AND scheduled_at IS NOT NULL").get(pageA)!.n,0);
-    const times=approvedCycle.slots.filter((s:{contentItemId:string|null})=>s.contentItemId).map((s:{scheduledAt:string})=>s.scheduledAt);
+    assert.equal(applied.assigned,5);assert.equal(applied.slots.filter((s:{contentItemId:string|null})=>!s.contentItemId).length,5);
+    const times=applied.slots.filter((s:{contentItemId:string|null})=>s.contentItemId).map((s:{scheduledAt:string})=>s.scheduledAt);
     assert.ok(Date.parse(times[4])-Date.parse(times[0])>10*86400000);
-    const first=approvedCycle.slots.find((s:{contentItemId:string})=>s.contentItemId==='page-a').scheduledAt;
+    const first=applied.slots.find((s:{contentItemId:string})=>s.contentItemId==='page-a').scheduledAt;
     for(let i=4;i<6;i++)db.prepare("INSERT INTO content_items (id,customer_id,javis_item_id,title,status) VALUES (?,?,?,?,'pending_review')").run('extra-'+i,pageA,'extra-'+i+'.md','Extra '+i);
     const again=await (await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id})).json();
-    assert.equal(again.cycle.assigned,5);assert.equal(again.cycle.slots.find((s:{contentItemId:string})=>s.contentItemId==='page-a').scheduledAt,first);
-    db.prepare("UPDATE content_items SET status='approved' WHERE id IN ('extra-4','extra-5')").run();
-    const more=await call('review/cycles','POST',{action:'apply',customerId:pageA,id:cycle.id});
-    assert.equal((await more.json()).cycle.assigned,7);
+    assert.equal(again.cycle.assigned,7);assert.equal(again.cycle.slots.find((s:{contentItemId:string})=>s.contentItemId==='page-a').scheduledAt,first);
     assert.equal((await call('admin/content/schedule-all','POST',{ids:['page-a','page-b']})).status,400);
     assert.equal((await call('admin/content/[id]/schedule','POST',{auto:true},'page-a')).status,200);
     state.actorId='client';assert.equal((await call('review/cycles','GET',undefined,undefined,'?customerId='+pageA)).status,403);
@@ -538,7 +529,7 @@ test("Chu kỳ chỉ xếp bài đã duyệt, giữ 10 chỗ và không gắn l�
   } finally {db.close();}
 });
 
-test("API chu kỳ chỉ hoán đổi bài đã duyệt, đồng thời kiểm tra Brand, vai trò và version", async () => {
+test("API chu kỳ hoán đổi bài chưa đăng/chưa chờ đăng, đồng thời kiểm tra Brand, vai trò và version", async () => {
   const { db, call, state } = fixture();
   try {
     const saved = await (await call("review/cycles", "POST", { action:"save", customerId:pageA, startsOn:"2099-01-01", endsOn:"2099-01-31", targetCount:3 })).json();
@@ -548,14 +539,12 @@ test("API chu kỳ chỉ hoán đổi bài đã duyệt, đồng thời kiểm t
       db.prepare("UPDATE publishing_slots SET content_item_id=? WHERE id=?").run(id,cycle.slots[index].id);
       db.prepare("UPDATE content_items SET scheduled_at=? WHERE id=?").run(cycle.slots[index].scheduledAt,id);
     }
-    assert.equal((await call("review/cycles", "POST", { action:"move",customerId:pageA,id:cycle.id,contentItemId:"page-a",scheduledAt:cycle.slots[1].scheduledAt,version:1 })).status,409);
-    db.prepare("UPDATE content_items SET status='approved' WHERE id IN ('page-a','second')").run();
     const response = await call("review/cycles", "POST", { action:"move",customerId:pageA,id:cycle.id,contentItemId:"page-a",scheduledAt:cycle.slots[1].scheduledAt,version:1 });
     const swap = await response.json();
     assert.equal(response.status,200,JSON.stringify(swap));
     assert.equal(swap.items.length,2);
     assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id=?").get(cycle.slots[0].id)!.content_item_id,"second");
-    assert.equal(db.prepare("SELECT status FROM content_items WHERE id='second'").get()!.status,"approved");
+    assert.equal(db.prepare("SELECT status FROM content_items WHERE id='second'").get()!.status,"pending_client");
     const body = { action:"move", customerId:pageA, id:cycle.id, contentItemId:"page-a", scheduledAt:cycle.slots[2].scheduledAt, version:2 };
     state.actorId="missing"; assert.equal((await call("review/cycles","POST",body)).status,401);
     state.actorId="client"; assert.equal((await call("review/cycles","POST",body)).status,403);

@@ -62,13 +62,14 @@ class CalendarScheduleTests(unittest.TestCase):
             self.assertIsNone(db.execute('SELECT content_item_id FROM publishing_slots').fetchone()[0])
             self.assertEqual(db.execute('SELECT version FROM publishing_cycles').fetchone()[0],2)
 
-    def test_preapproval_posts_cannot_be_scheduled(self):
-        for status in ('Chờ duyệt','Chờ khách duyệt','Sửa lại'):
+    def test_preapproval_posts_can_be_scheduled(self):
+        for offset, status in enumerate(('Chờ duyệt','Chờ khách duyệt','Sửa lại'), start=2):
             pid=status.replace(' ','-')
             self.add_post(pid,status=status)
-            result=e.set_post_schedule(f'brand/bai-nhap/{pid}.md',self.fmt(self.now+timedelta(days=2)),'Admin')
-            self.assertFalse(result['ok'],status)
-            self.assertFalse(self.read(pid).get('scheduled_at'),status)
+            when=self.fmt(self.now+timedelta(days=offset))
+            result=e.set_post_schedule(f'brand/bai-nhap/{pid}.md',when,'Admin')
+            self.assertTrue(result['ok'],status)
+            self.assertEqual(self.read(pid).get('scheduled_at'),when,status)
 
     def test_auto_preserves_future_schedule_and_spreads_daily(self):
         self.add_post('one',scheduled_at=self.fmt(self.now-timedelta(days=1)))

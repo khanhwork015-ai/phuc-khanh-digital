@@ -1656,16 +1656,24 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["admin_approved_by"] = who
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
-            meta["scheduled_at"] = ""
-            meta["schedule_error"] = ""
             if needs_customer_approval(page_slug):
                 meta["status"] = STATUS_CHO_KHACH
                 write_post(target, meta, body)
-                result["message"] = "Đã duyệt nội bộ. Bài chuyển sang Chờ khách duyệt; chưa xếp lịch đăng."
+                result["message"] = "Đã duyệt. Bài chuyển sang Chờ khách duyệt."
             else:
                 meta["status"] = STATUS_DA_DUYET
                 write_post(target, meta, body)
-                result["message"] = "Đã duyệt. Bài cần được đặt giờ đăng trong danh sách nội dung."
+                sched = schedule_publish(target, user["username"])
+                result["schedule"] = sched
+                reason = (
+                    "Khách đã giao quyền duyệt"
+                    if page_slug in customer_fanpages()
+                    else "Fanpage chưa có tài khoản khách"
+                )
+                result["message"] = (
+                    f"{reason} nên bài được duyệt luôn và hẹn đăng lúc {sched['publish_at']}."
+                    if sched.get("ok") else f"Đã duyệt nhưng chưa hẹn được giờ đăng: {sched.get('error')}"
+                )
             audit(user["username"], "admin_approve", rel)
 
         elif action == "approve":
@@ -1674,11 +1682,14 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
             meta["status"] = STATUS_DA_DUYET
-            meta["scheduled_at"] = ""
-            meta["schedule_error"] = ""
             write_post(target, meta, body)
             audit(user["username"], "customer_approve", rel)
-            result["message"] = "Cảm ơn Anh/Chị đã duyệt. Nhóm vận hành sẽ chọn thời điểm đăng sau khi hoàn tất kiểm duyệt."
+            sched = schedule_publish(target, user["username"])
+            result["schedule"] = sched
+            result["message"] = (
+                f"Cảm ơn Anh/Chị đã duyệt. Bài sẽ tự đăng lúc {sched['publish_at']}."
+                if sched.get("ok") else "Đã ghi nhận duyệt. Bài cần được xếp lại lịch đăng trước khi chuyển sang Chờ đăng."
+            )
 
         elif action == "retry_schedule":
             sched = schedule_publish(target, user["username"])
@@ -1907,7 +1918,6 @@ def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[s
                          if any(m.group(1).strip().lower().startswith(p) for p in INTERNAL_SECTION_PREFIXES)), len(body))
         body = caption + ("\n\n" + body[internal:].strip() if internal < len(body) else "")
         meta.update(title=title, content_edited_at=now_str(), content_edited_by=actor["username"])
-        meta.update(scheduled_at="", publish_at="", schedule_error="")
         if status == STATUS_CHO_KHACH:
             if actor["role"] == "admin":
                 meta.update(admin_approved_at=now_str(), admin_approved_by=actor["username"])
@@ -1929,9 +1939,7 @@ def audit_publishing():
         if status in (STATUS_DA_DUYET, STATUS_CHO_DANG, STATUS_DA_DANG, STATUS_CHO_KHACH):
             error = approval_error(meta, body, target.parent.parent.name)
             if error: problems.append(error)
-        if status in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_SUA_LAI) and meta.get("scheduled_at"):
-            problems.append("Bài chưa duyệt còn scheduled_at; cần gỡ giờ trước khi hoàn tất duyệt.")
-        if status == STATUS_DA_DUYET and meta.get("scheduled_at"):
+        if status in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET) and meta.get("scheduled_at"):
             try: validate_review_schedule(target, meta)
             except ValueError as exc: problems.append(str(exc))
         if meta.get("publishing_started_at") and not meta.get("published_at"):

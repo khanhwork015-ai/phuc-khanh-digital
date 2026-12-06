@@ -436,7 +436,7 @@ export function ContentQueueClient({
   }, [scopedItems, effectiveBrandFilter, search]);
   const calendarItems = useMemo(() => brandAndSearchFiltered.map((item) => ({
     ...item,
-    canSchedule: canEdit && !isDemo && item.editable && item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status),
+    canSchedule: canEdit && !isDemo && item.editable && item.fanpageConnected !== false && item.status !== "published",
   })), [brandAndSearchFiltered, canEdit, isDemo]);
 
   const filtered = useMemo(
@@ -547,8 +547,8 @@ export function ContentQueueClient({
   async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
     const item = brandAndSearchFiltered.find((row) => row.id === itemId);
     const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
-    if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || !["approved", "scheduled"].includes(item.status))
-      return { ok: false, message: "Chỉ xếp lịch được bài đã duyệt và được cấp quyền thao tác." };
+    if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || item.status === "published")
+      return { ok: false, message: "Chỉ xếp lịch được bài chưa đăng và được cấp quyền thao tác." };
     if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
     const tid = toast.loading("Đang lưu lịch đăng…");
     try {
@@ -601,7 +601,7 @@ export function ContentQueueClient({
       approveHint={isDemo
         ? "Duyệt bài demo để khách xem mẫu. Chưa hẹn đăng Facebook khi chưa gắn Fanpage."
         : "Duyệt bài trước, sau đó đặt thời điểm đăng để chuyển bài sang hàng chờ xuất bản."}
-      scheduleControl={item.fanpageConnected !== false && editable && ["approved", "scheduled"].includes(item.status)
+      scheduleControl={item.fanpageConnected !== false && editable && item.status !== "published"
         ? <PostScheduleEditor key={`${item.id}-${item.scheduledAt}`} item={item} onSaved={async (message) => { setNotice(message); await loadContent(true); }} /> : undefined}
       readOnlyNote={editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
       onAction={(action, feedback) => decide(item, action, feedback)}
@@ -609,7 +609,7 @@ export function ContentQueueClient({
       editStatus={item.rawStatus} onReload={() => loadContent(true)} onClose={inline ? undefined : () => setSelectedId(null)}
       notes={<>
         {overdue && <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
-          Lịch đăng đã qua. Lưu lịch tương lai bên dưới trước khi duyệt hoặc hẹn đăng lại.
+          Lịch đăng đã qua. Vẫn có thể duyệt bài, nhưng cần sửa lại lịch tương lai trước khi xếp lịch chờ đăng.
         </div>}
         {!inline && editable && item.status !== "published" && <button type="button" onClick={() => {
           const index = brandAndSearchFiltered.findIndex((entry) => entry.id === item.id);

@@ -42,9 +42,12 @@ test("Chuyển sang slot trống giải phóng chỗ cũ", () => fixture((db) =>
   assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s3'").get()!.content_item_id, "p1");
 }));
 
-test("Danh sách bài có thể xếp lịch chỉ chứa bài đã duyệt", () => fixture((db) => {
+test("Danh sách bài có thể xếp lịch gồm bài chờ duyệt, chờ khách duyệt và đã duyệt", () => fixture((db) => {
   db.exec("INSERT INTO content_items VALUES ('pending','brand','pending_review',NULL,NULL,'Pending',NULL),('approved','brand','approved',NULL,NULL,'Approved',NULL)");
-  assert.deepEqual(cycles.getCycleAvailablePosts(db, "brand").map((post) => ({ ...post })), [{ id:"approved", title:"Approved", status:"approved" }]);
+  assert.deepEqual(cycles.getCycleAvailablePosts(db, "brand").map((post) => ({ ...post })), [
+    { id:"approved", title:"Approved", status:"approved" },
+    { id:"pending", title:"Pending", status:"pending_review" },
+  ]);
 }));
 
 test("Giờ thủ công đổi chính slot hiện tại, lưu lại cùng giờ không tăng phiên bản", () => fixture((db) => {
@@ -74,12 +77,11 @@ test("Không đổi bài nguồn hoặc đích đã đăng/chờ đăng", () => 
   });
 });
 
-test("Bài chưa duyệt không được gắn hoặc chuyển vào chỗ chu kỳ", () => {
-  for (const id of ["p1","p2"]) for (const status of ["pending_review","pending_client","changes_requested"]) fixture((db) => {
-    db.prepare("UPDATE content_items SET status=? WHERE id=?").run(status,id);
-    assert.throws(() => cycles.moveCyclePostSqlite(db, "brand", "p1", "2099-01-05T05:00:00.000Z", 1), /đã duyệt/);
-    assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 1);
-    assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s1'").get()!.content_item_id, "p1");
+test("Cho phép đổi lịch trong chu kỳ đối với bài trước duyệt và đã duyệt", () => {
+  for (const status of ["pending_review","pending_client","changes_requested","approved"]) fixture((db) => {
+    db.prepare("UPDATE content_items SET status=? WHERE id='p1'").run(status);
+    cycles.moveCyclePostSqlite(db, "brand", "p1", "2099-01-05T05:00:00.000Z", 1);
+    assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 2);
   });
 });
 

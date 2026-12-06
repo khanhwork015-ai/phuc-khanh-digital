@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!canEditCustomer(auth.user, customerId) || !getSqliteDb().prepare("SELECT 1 FROM customers WHERE id=?").get(customerId))
     return NextResponse.json({ ok:false, message:"Không tìm thấy Brand được cấp quyền." }, { status:404 });
   await syncFromJavisLocalDir();
-  const rows = getSqliteDb().prepare(`SELECT id FROM content_items WHERE customer_id=? AND status IN ('approved','scheduled') ORDER BY coalesce(scheduled_at,'9999'),id`).all(customerId) as Array<{ id:string }>;
+  const rows = getSqliteDb().prepare(`SELECT id FROM content_items WHERE customer_id=? AND status IN ('pending_review','pending_client','changes_requested','approved','scheduled') ORDER BY coalesce(scheduled_at,'9999'),id`).all(customerId) as Array<{ id:string }>;
   const result = await scheduleContent(rows.map((row) => row.id),auth.user);
   return NextResponse.json(result, { status:result.ok ? 200 : result.status });
 }
