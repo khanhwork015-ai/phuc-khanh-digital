@@ -18,7 +18,7 @@ def read_web_actor(db, customer_id, actor):
 
 
 def cycle_date_error(e, target, when):
-    """Approval/manual changes must consume an existing reservation when a Brand has cycles."""
+    """Validate a manual schedule against existing reservations for a Brand."""
     file=os.environ.get('PK_WEB_DB_PATH','')
     if not file:return ''
     with closing(sqlite3.connect(Path(file).resolve().as_uri()+'?mode=ro',uri=True)) as db:
@@ -28,7 +28,7 @@ def cycle_date_error(e, target, when):
         if not customer:return ''
         if not db.execute('SELECT 1 FROM publishing_cycles WHERE customer_id=? LIMIT 1',(customer['id'],)).fetchone():return ''
         row=db.execute('SELECT s.id,s.scheduled_at,c.starts_on,c.ends_on FROM publishing_slots s JOIN publishing_cycles c ON c.id=s.cycle_id JOIN content_items p ON p.id=s.content_item_id WHERE p.javis_item_id=?',(target.relative_to(e.FANPAGES_DIR).as_posix(),)).fetchone()
-        if not row:return 'Bài chưa có chỗ trong kế hoạch. Chọn Brand và Sắp đều trong chu kỳ trước khi duyệt/đổi lịch.'
+        if not row:return 'Bài chưa có chỗ trong kế hoạch. Chỉ xếp lịch cho bài đã duyệt.'
         start=e.parse_dt(row['starts_on']+' 00:00');end=e.parse_dt(row['ends_on']+' 00:00')+timedelta(days=1)
         if not start<=when<end:return 'Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.'
         for other in db.execute('SELECT s.scheduled_at FROM publishing_slots s JOIN publishing_cycles c ON c.id=s.cycle_id WHERE c.customer_id=? AND s.id!=?',(customer['id'],row['id'])):
@@ -62,15 +62,15 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
             if not candidate:raise ValueError('Không tìm thấy bài dự bị trong Brand này. Tải lại danh sách bài.')
             if db.execute('SELECT 1 FROM publishing_slots WHERE content_item_id=? LIMIT 1',(content_item_id,)).fetchone():
                 raise ValueError('Bài này đã được gắn vào một chỗ khác.')
-            if candidate['status'] not in ('pending_review','pending_client','approved'):
-                raise ValueError('Chỉ chọn được bài chưa đăng và chưa có lịch đăng.')
+            if candidate['status'] != 'approved':
+                raise ValueError('Chỉ chọn được bài đã duyệt để xếp lịch đăng.')
             candidate_target=e.resolve_post_file(candidate['javis_item_id'])
             if not candidate_target or candidate_target.parent.parent.name!=slug:
                 raise ValueError('Không tìm thấy bài dự bị trong nguồn Javis của Brand này.')
             candidate_meta,candidate_body=e.parse_frontmatter(candidate_target.read_text(encoding='utf-8-sig'))
             mapping={'Chờ duyệt':'pending_review','Chờ khách duyệt':'pending_client','Đã duyệt':'approved','Chờ đăng':'scheduled','Đã đăng':'published','Sửa lại':'changes_requested'}
             candidate_state=mapping.get(e.normalize_status(str(candidate_meta.get('status') or '')),candidate['status'])
-            if candidate_state!=candidate['status'] or candidate_state not in ('pending_review','pending_client','approved'):
+            if candidate_state!=candidate['status'] or candidate_state != 'approved':
                 raise ValueError('Trạng thái bài dự bị vừa thay đổi. Tải lại danh sách bài.')
             if candidate_meta.get('publishing_started_at') or candidate_meta.get('post_id') or candidate_meta.get('published_at'):
                 raise ValueError('Bài dự bị đã bắt đầu đăng hoặc đã đăng; không thể chọn.')
@@ -85,7 +85,7 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
                 old_meta,old_body=e.parse_frontmatter(old_target.read_text(encoding='utf-8-sig'))
                 old_state=mapping.get(e.normalize_status(str(old_meta.get('status') or '')),old['status'])
                 if old['status']=='published' or old_state=='published':raise ValueError('Bài đã đăng không thể đổi khỏi kế hoạch.')
-                if old_state not in ('pending_review','pending_client','approved','scheduled'):
+                if old_state not in ('approved','scheduled'):
                     raise ValueError('Trạng thái bài hiện tại không cho phép đổi khỏi kế hoạch.')
                 if old_meta.get('publishing_started_at') or old_meta.get('post_id') or old_meta.get('published_at'):
                     raise ValueError('Bài hiện tại đang đăng hoặc đã đăng; không thể đổi.')
@@ -183,19 +183,19 @@ def move_cycle_post(e, content_item_id, scheduled_at, version, actor):
             changes=[]
             for post_id,new_time in moves:
                 post=db.execute('SELECT * FROM content_items WHERE id=? AND customer_id=?',(post_id,cycle['customer_id'])).fetchone()
-                if not post or post['status'] not in mapping.values() or post['published_at']:
-                    raise ValueError('Chỉ đổi lịch bài chưa đăng và chưa có job chờ đăng.')
+                if not post or post['status']!='approved' or post['published_at']:
+                    raise ValueError('Chỉ đổi lịch bài đã duyệt. Bài chưa duyệt không thể chiếm chỗ trong kế hoạch.')
                 path=e.resolve_post_file(post['javis_item_id'])
                 if not path or path.parent.parent.name!=slug:raise ValueError('Không tìm thấy nguồn bài trong Brand này.')
                 raw=path.read_bytes();meta,body=e.parse_frontmatter(raw.decode('utf-8-sig'))
-                if mapping.get(e.normalize_status(str(meta.get('status') or '')))!=post['status']:
-                    raise ValueError('Trạng thái nguồn vừa thay đổi. Tải lại trước khi đổi lịch.')
+                if mapping.get(e.normalize_status(str(meta.get('status') or '')))!='approved':
+                    raise ValueError('Chỉ đổi lịch bài đã duyệt. Bài chưa duyệt không thể chiếm chỗ trong kế hoạch.')
                 if any(meta.get(key) for key in ('publish_job_id','publish_token','publishing_started_at','publish_uncertain','post_id','published_at')):
                     raise ValueError('Bài đang có job đăng hoặc đã bắt đầu đăng; không thể đổi lịch.')
                 changes.append((path,raw,dict(meta),body,post_id,new_time))
             ids={post_id for post_id,_ in moves}
             reserved=[local_time(slot['scheduled_at']) for slot in slots if slot['id']!=source['id'] and (not target or slot['id']!=target['id'])]
-            for post in db.execute("SELECT id,status,scheduled_at,published_at FROM content_items WHERE customer_id=? AND status IN ('pending_review','pending_client','changes_requested','approved','scheduled','published')",(cycle['customer_id'],)):
+            for post in db.execute("SELECT id,status,scheduled_at,published_at FROM content_items WHERE customer_id=? AND status IN ('approved','scheduled','published')",(cycle['customer_id'],)):
                 if post['id'] in ids:continue
                 raw_time=post['published_at'] if post['status']=='published' else post['scheduled_at']
                 if raw_time:reserved.append(local_time(raw_time))
@@ -258,7 +258,7 @@ def apply_cycle(e, cycle_id, actor):
                 except ValueError:return None
             def iso(dt):return dt.replace(tzinfo=timezone(timedelta(hours=7))).astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
             start=e.parse_dt(cycle['starts_on']+' 00:00');end=e.parse_dt(cycle['ends_on']+' 00:00')+timedelta(days=1)
-            anchors=[];candidates=[];facts=[]
+            anchors=[];candidates=[];facts=[];cleanup=[]
             mapping={'Chờ duyệt':'pending_review','Chờ khách duyệt':'pending_client','Đã duyệt':'approved','Chờ đăng':'scheduled','Đã đăng':'published','Sửa lại':'changes_requested'}
             for row in rows:
                 target=e.resolve_post_file(row['javis_item_id'])
@@ -279,6 +279,16 @@ def apply_cycle(e, cycle_id, actor):
                         slot.update(content_item_id=row['id'],scheduled_at=iso(actual))
                         facts.append((row['id'],state,iso(actual)))
                     continue
+                if state in ('pending_review','pending_client','changes_requested'):
+                    if actual or row['assigned_cycle']:
+                        if any(meta.get(key) for key in ('publish_job_id','publish_token','publishing_started_at')):
+                            raise ValueError(f"Bài {row['title']} chưa duyệt nhưng còn thông tin job đăng. Đối soát trước khi sắp chu kỳ.")
+                        if not target:raise ValueError(f"Không tìm thấy nguồn bài {row['title']} để gỡ lịch trước duyệt.")
+                        changed=dict(meta);changed.update(scheduled_at='',publish_at='',schedule_error='')
+                        cleanup.append((row,target,changed,body,state,None))
+                        own=next((s for s in slots if s['content_item_id']==row['id']),None)
+                        if own:own['content_item_id']=None
+                    continue
                 if row['assigned_cycle'] and row['assigned_cycle']!=cycle_id and local(row['slot_time'])>now:
                     if actual:anchors.append(actual)
                     continue
@@ -286,7 +296,7 @@ def apply_cycle(e, cycle_id, actor):
                 if own and local(own['scheduled_at'])>now+timedelta(minutes=2) and actual and actual>now+timedelta(minutes=2):
                     if actual and abs(local(own['scheduled_at'])-actual)>timedelta(minutes=1):raise ValueError(f"Lịch {row['title']} lệch kế hoạch. Kiểm tra trước khi sắp lại.")
                     anchors.append(local(own['scheduled_at']));continue
-                if state not in ('pending_review','pending_client','approved','scheduled'):continue
+                if state not in ('approved','scheduled'):continue
                 if not target:raise ValueError(f"Không tìm thấy nguồn bài {row['title']}.")
                 if not e.get_page_info(target.parent.parent).get('connected'):raise ValueError('Brand chưa kết nối Fanpage; có thể lập kế hoạch nhưng chưa gắn lịch đăng.')
                 if own:own['content_item_id']=None
@@ -294,6 +304,7 @@ def apply_cycle(e, cycle_id, actor):
             available=[slot for slot in slots if not slot['content_item_id'] and local(slot['scheduled_at'])>=lead]
             assignments=[];backlog=[];expired=0
             for row,target,meta,body,state,actual in candidates:
+                own=next((s for s in slots if s['content_item_id']==row['id']),None)
                 slot=next((slot for slot in available if all(abs(local(slot['scheduled_at'])-dt)>=e.MIN_POST_GAP for dt in anchors)),None)
                 changed=dict(meta)
                 if state!='scheduled':changed['publish_at']=''
@@ -302,7 +313,10 @@ def apply_cycle(e, cycle_id, actor):
                         raise ValueError(f"Chưa xác nhận huỷ lịch cũ của {row['title']}. Không tự đăng lại; cần đối soát job.")
                     changed.update(status=e.STATUS_DA_DUYET,publish_job_id='',publish_token='',publish_at='');state='approved';expired+=1
                     if e.approval_error(meta,body,target.parent.parent.name):
-                        changed.update(status=e.STATUS_CHO_DUYET,approval_digest='',admin_approved_at='',admin_approved_by='',customer_approved_at='',customer_approved_by='');state='pending_review'
+                        changed.update(status=e.STATUS_CHO_DUYET,approval_digest='',admin_approved_at='',admin_approved_by='',customer_approved_at='',customer_approved_by='',scheduled_at='');state='pending_review'
+                        if own:own['content_item_id']=None
+                        cleanup.append((row,target,changed,body,state,None))
+                        continue
                 if slot:
                     when=local(slot['scheduled_at']);changed['scheduled_at']=when.strftime('%Y-%m-%d %H:%M');available.remove(slot);anchors.append(when)
                     slot['content_item_id']=row['id'];assignments.append((row,target,changed,body,state,slot))
@@ -311,7 +325,7 @@ def apply_cycle(e, cycle_id, actor):
             db.execute('BEGIN IMMEDIATE');transaction=True
             current=db.execute('SELECT version FROM publishing_cycles WHERE id=?',(cycle_id,)).fetchone()
             if not current or current['version']!=cycle['version']:raise ValueError('Kế hoạch vừa thay đổi. Tải lại để sắp đúng chu kỳ.')
-            changed_items=assignments+backlog
+            changed_items=assignments+backlog+cleanup
             for row,target,meta,body,state,slot in changed_items:
                 originals.append((target,target.read_bytes()));e.write_post(target,meta,body)
                 db.execute('UPDATE publishing_slots SET content_item_id=NULL WHERE content_item_id=?',(row['id'],))

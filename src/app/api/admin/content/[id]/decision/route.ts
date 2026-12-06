@@ -73,9 +73,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết." }, { status: 404 });
   }
 
-  if (["approve", "retry_schedule"].includes(parsed.data.action)) {
+  if (parsed.data.action === "retry_schedule") {
     const error = scheduleError(existing.scheduledAt);
-    if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
+    if (error) return NextResponse.json({ ok:false, message:error }, { status:409 });
   }
 
   // The post goes to the customer only when the fanpage enables customer approval and has an active customer account.

@@ -58,7 +58,7 @@ export function PostReviewModal({
   actions,
   approveLabel,
   approveHint,
-  approveDisabledReason,
+  scheduleDisabledReason,
   readOnlyNote,
   onAction,
   onSave,
@@ -80,7 +80,7 @@ export function PostReviewModal({
   actions: ReviewAction[];
   approveLabel: string;
   approveHint: string;
-  approveDisabledReason?: string;
+  scheduleDisabledReason?: string;
   readOnlyNote?: string;
   onAction: (action: ReviewAction, feedback?: string) => Promise<ActionResult>;
   onSave?: (edit: PostContentEdit) => Promise<ActionResult>;
@@ -148,7 +148,7 @@ export function PostReviewModal({
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
-  }, [inline, lightbox, busy, dialog, onClose]);
+  }, [inline, lightbox, busy, dialog, draft, onClose]);
 
   function openDialog(next: "edit" | "approve" | "delete" | "recall") {
     setError(null);
@@ -157,15 +157,15 @@ export function PostReviewModal({
 
   async function run(action: ReviewAction, feedback?: string) {
     if (busy) return;
-    if (approveDisabledReason && (action === "approve" || action === "retry_schedule")) {
-      setError(approveDisabledReason);
-      toast.error("Chưa thể duyệt bài", approveDisabledReason);
+    if (scheduleDisabledReason && action === "retry_schedule") {
+      setError(scheduleDisabledReason);
+      toast.error("Chưa thể xếp lịch đăng", scheduleDisabledReason);
       return;
     }
     const loadingText: Record<ReviewAction, string> = {
       approve: "Đang duyệt bài…",
       request_edit: "Đang gửi yêu cầu sửa…",
-      retry_schedule: "Đang hẹn đăng lại…",
+      retry_schedule: "Đang xếp lịch đăng…",
       publish_now: "Đang đăng bài ngay…",
       delete: "Đang xóa bài…",
       recall: "Đang thu hồi bài…",
@@ -173,7 +173,7 @@ export function PostReviewModal({
     const successText: Record<ReviewAction, string> = {
       approve: "Đã duyệt bài.",
       request_edit: "Đã gửi yêu cầu sửa.",
-      retry_schedule: "Đã cập nhật hẹn đăng.",
+      retry_schedule: "Đã xếp lịch đăng.",
       publish_now: "Đã gửi lệnh đăng bài.",
       delete: "Đã xóa bài.",
       recall: "Đã thu hồi bài.",
@@ -335,12 +335,12 @@ export function PostReviewModal({
             {canRetry && (
               <button
                 type="button"
-                disabled={busy || Boolean(approveDisabledReason)}
+                disabled={busy || Boolean(scheduleDisabledReason)}
                 onClick={() => void run("retry_schedule")}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-fg-2 hover:text-fg sm:px-4"
               >
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
-                Hẹn đăng lại
+                Xếp lịch đăng
               </button>
             )}
             {canEdit && (
@@ -357,8 +357,7 @@ export function PostReviewModal({
             {canApprove && (
               <button
                 type="button"
-                disabled={busy || Boolean(approveDisabledReason)}
-                title={approveDisabledReason}
+                disabled={busy}
                 onClick={() => openDialog("approve")}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
               >
@@ -370,9 +369,9 @@ export function PostReviewModal({
         )}
         </>}
       </div>
-      {canApprove && approveDisabledReason && (
+      {canRetry && scheduleDisabledReason && (
         <div className="border-t border-line bg-amber-500/5 px-4 py-2 text-right text-[11px] text-amber-300 sm:px-5">
-          {approveDisabledReason}
+          {scheduleDisabledReason}
         </div>
       )}
     </div>
@@ -462,7 +461,7 @@ export function PostReviewModal({
               </p>
             )}
 
-            {dialog === "approve" && approveDisabledReason && <p role="alert" className="mt-3 text-xs text-red-300">{approveDisabledReason}</p>}
+            {dialog === "approve" && scheduleDisabledReason && <p role="alert" className="mt-3 text-xs text-red-300">{scheduleDisabledReason}</p>}
             {error && (
               <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
                 {error}
@@ -512,7 +511,7 @@ export function PostReviewModal({
               ) : (
                 <button
                   type="button"
-                  disabled={busy || Boolean(approveDisabledReason)}
+                  disabled={busy}
                   onClick={() => void run("approve")}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-accent px-5 text-xs font-bold text-canvas hover:bg-accent-hover disabled:opacity-60"
                 >

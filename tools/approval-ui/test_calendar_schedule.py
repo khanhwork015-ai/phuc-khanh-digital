@@ -28,9 +28,10 @@ class CalendarScheduleTests(unittest.TestCase):
             p.start(); self.addCleanup(p.stop)
 
     def add_post(self, pid, **fields):
-        meta={'title':pid,'status':'Chờ duyệt',**fields}; e.write_post(self.posts/f'{pid}.md',meta,'Caption')
+        meta={'title':pid,'status':'Đã duyệt',**fields}; e.write_post(self.posts/f'{pid}.md',meta,'Caption')
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute('INSERT INTO content_items VALUES(?,?,?,?,?,NULL)',(pid,'c',f'brand/bai-nhap/{pid}.md','scheduled' if meta['status']=='Chờ đăng' else 'pending_review',None))
+            state={'Đã duyệt':'approved','Chờ đăng':'scheduled','Chờ duyệt':'pending_review','Chờ khách duyệt':'pending_client','Sửa lại':'changes_requested'}.get(meta['status'],'pending_review')
+            db.execute('INSERT INTO content_items VALUES(?,?,?,?,?,NULL)',(pid,'c',f'brand/bai-nhap/{pid}.md',state,None))
 
     def read(self,pid):return e.parse_frontmatter((self.posts/f'{pid}.md').read_text(encoding='utf-8'))[0]
     def fmt(self,time):return time.strftime('%Y-%m-%d %H:%M')
@@ -61,10 +62,18 @@ class CalendarScheduleTests(unittest.TestCase):
             self.assertIsNone(db.execute('SELECT content_item_id FROM publishing_slots').fetchone()[0])
             self.assertEqual(db.execute('SELECT version FROM publishing_cycles').fetchone()[0],2)
 
+    def test_preapproval_posts_cannot_be_scheduled(self):
+        for status in ('Chờ duyệt','Chờ khách duyệt','Sửa lại'):
+            pid=status.replace(' ','-')
+            self.add_post(pid,status=status)
+            result=e.set_post_schedule(f'brand/bai-nhap/{pid}.md',self.fmt(self.now+timedelta(days=2)),'Admin')
+            self.assertFalse(result['ok'],status)
+            self.assertFalse(self.read(pid).get('scheduled_at'),status)
+
     def test_auto_preserves_future_schedule_and_spreads_daily(self):
         self.add_post('one',scheduled_at=self.fmt(self.now-timedelta(days=1)))
         fixed=self.fmt(self.now+timedelta(hours=5)); self.add_post('fixed',scheduled_at=fixed)
-        self.add_post('two',status='Sửa lại')
+        self.add_post('two')
         data=e.set_post_schedules([f'brand/bai-nhap/{pid}.md' for pid in ['one','fixed','two']],'Admin')
         self.assertTrue(data['ok'],data); self.assertEqual(len(data['items']),2); self.assertEqual(self.read('fixed')['scheduled_at'],fixed)
         times=[e.parse_dt(item['scheduledAt'].replace('T',' ')[:16]) for item in data['items']]
