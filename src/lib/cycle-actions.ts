@@ -84,17 +84,12 @@ export async function applyCycle(db: DatabaseSync, customerId: string, cycleId: 
       if (rows.some((row) => row.status === "scheduled" && (!row.scheduledAt || Date.parse(row.scheduledAt) <= now))) throw new Error("Bài Chờ đăng quá hạn cần engine xác nhận huỷ job cũ trước khi xếp lại.");
       const anchors = rows.filter((row) => ["published", "scheduled"].includes(row.status)).map((row) => row.status === "published" ? row.publishedAt : row.scheduledAt);
       if (anchors.some((time) => !time || !Number.isFinite(Date.parse(time)))) throw new Error("Có bài đã/chờ đăng thiếu giờ thực tế hợp lệ.");
-      const preapproval = rows.filter((row) => ["pending_review", "pending_client", "changes_requested"].includes(row.status) && (row.scheduledAt || row.slotId));
-      for (const row of preapproval) {
-        if (row.slotId) db.prepare("UPDATE publishing_slots SET content_item_id=NULL WHERE id=?").run(row.slotId);
-        db.prepare("UPDATE content_items SET scheduled_at=NULL,updated_at=? WHERE id=?").run(new Date().toISOString(), row.id);
-      }
-      const candidates = rows.filter((row) => row.status === "approved" &&
+      const candidates = rows.filter((row) => ["pending_review", "pending_client", "changes_requested", "approved"].includes(row.status) &&
         !(row.slotId && Date.parse(row.slotTime!) > now + 2 * 60000 && row.scheduledAt && Date.parse(row.scheduledAt) > now + 2 * 60000));
       for (const row of candidates) if (row.slotId) db.prepare("UPDATE publishing_slots SET content_item_id = NULL WHERE id = ?").run(row.slotId);
       const slots = db.prepare("SELECT id, scheduled_at AS time FROM publishing_slots WHERE cycle_id = ? AND content_item_id IS NULL ORDER BY scheduled_at,position")
         .all(cycleId) as Array<{ id: string; time: string }>;
-      const occupied = [...anchors.filter((time): time is string => Boolean(time)), ...current.slots.filter((slot) => slot.contentItemId && !candidates.some((row) => row.id === slot.contentItemId) && !preapproval.some((row) => row.id === slot.contentItemId)).map((slot) => slot.scheduledAt)];
+      const occupied = [...anchors.filter((time): time is string => Boolean(time)), ...current.slots.filter((slot) => slot.contentItemId && !candidates.some((row) => row.id === slot.contentItemId)).map((slot) => slot.scheduledAt)];
       for (const row of candidates) {
         const slot = slots.find((item) => Date.parse(item.time) >= lead && !scheduleError(item.time, occupied));
         if (!slot) {
@@ -130,7 +125,7 @@ export async function replaceCyclePost(db: DatabaseSync, customerId: string, cyc
   const replacement = db.prepare(`SELECT id, title, status FROM content_items WHERE id = ? AND customer_id = ?`).get(contentItemId, customerId) as
     { id: string; title: string; status: string } | undefined;
   if (!replacement) throw new Error("Không tìm thấy bài dự bị trong Brand này. Tải lại danh sách bài.");
-  if (replacement.status !== "approved") throw new Error("Chỉ chọn được bài đã duyệt để xếp lịch đăng.");
+  if (!["pending_review", "pending_client", "approved"].includes(replacement.status)) throw new Error("Chỉ chọn được bài chưa đăng và chưa có lịch đăng.");
   if (db.prepare("SELECT 1 FROM publishing_slots WHERE content_item_id = ? LIMIT 1").get(contentItemId)) throw new Error("Bài này đã được gắn vào một chỗ khác.");
   const currentItem = slot.contentItemId ? db.prepare("SELECT id, title, status FROM content_items WHERE id = ? AND customer_id = ?").get(slot.contentItemId, customerId) as
     { id: string; title: string; status: string } | undefined : undefined;

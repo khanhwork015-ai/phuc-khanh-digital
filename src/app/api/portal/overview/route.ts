@@ -104,7 +104,7 @@ export async function GET(req: Request) {
         status: mapBridgeStatus(p.status) ?? "pending_review",
         rawStatus: p.status,
         clientFeedback: p.edit_requested_by_role === "customer" ? p.feedback || null : null,
-        scheduledAt: ["Đã duyệt", "Chờ đăng", "Đã đăng"].includes(p.status) ? engineTimeToIso(p.publish_at || p.scheduled_at) : null,
+        scheduledAt: engineTimeToIso(p.publish_at || p.scheduled_at),
         publishedAt: engineTimeToIso(p.published_at),
         publishedUrl: p.post_id ? `https://www.facebook.com/${p.post_id}` : null,
         fanpageName: p.fanpage_name,

@@ -9,7 +9,7 @@ import { scheduleError } from "@/lib/publish-policy";
 type Row = { id: string; title: string; customerId: string; file: string; status: string; scheduledAt: string | null; brandName: string; brandSlug: string | null };
 type Item = { id: string; scheduledAt: string };
 type Result = { ok: true; items: Item[]; message: string } | { ok: false; status: number; message: string };
-const eligible = ["approved", "scheduled"];
+const eligible = ["pending_review", "pending_client", "changes_requested", "approved", "scheduled"];
 
 /** Canonical source changes and the SQLite mirror are serialized by the publishing lock. */
 export async function scheduleContent(ids: string[], actor: SessionUser, manual?: string): Promise<Result> {
@@ -21,7 +21,7 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
       const row = db.prepare(`SELECT ci.id, ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.status, ci.scheduled_at AS scheduledAt,
         c.business_name AS brandName, c.javis_client_slug AS brandSlug FROM content_items ci JOIN customers c ON c.id = ci.customer_id WHERE ci.id = ?`).get(id) as Row | undefined;
       if (!row || !canEditCustomer(actor, row.customerId)) throw Object.assign(new Error("Không tìm thấy bài viết được cấp quyền."), { status:404 });
-      if (!eligible.includes(row.status)) throw new Error("Chỉ xếp lịch được bài đã duyệt. Hãy chờ đủ các bước duyệt trước khi chọn giờ đăng.");
+      if (!eligible.includes(row.status)) throw new Error("Bài đã đăng không thể đổi lịch.");
       return row;
     }).filter((row) => manual || !row.scheduledAt || !Number.isFinite(Date.parse(row.scheduledAt)) || Date.parse(row.scheduledAt) <= Date.now() + 2 * 60000);
   }
@@ -73,7 +73,7 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
       const current = loadRows();
       if (current.some((row) => row.status === "scheduled")) throw new Error("Cần kết nối engine để xác nhận huỷ job cũ an toàn trước khi đổi lịch bài Chờ đăng.");
       const anchors = db.prepare(`SELECT id,status,CASE WHEN status='published' THEN published_at ELSE scheduled_at END AS time FROM content_items
-        WHERE customer_id=? AND status IN ('approved','scheduled','published')`).all(rows[0].customerId) as Array<{ id:string; status:string; time:string|null }>;
+        WHERE customer_id=? AND status IN ('pending_review','pending_client','changes_requested','approved','scheduled','published')`).all(rows[0].customerId) as Array<{ id:string; status:string; time:string|null }>;
       const occupied: string[] = [];
       for (const anchor of anchors) {
         if (current.some((row) => row.id === anchor.id)) continue;

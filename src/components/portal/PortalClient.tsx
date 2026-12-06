@@ -184,7 +184,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
     if (!res.ok || !json.ok) return { ok: false, message: json.message ?? "Thao tác thất bại." };
     setNotice(
       action === "approve"
-        ? "Cảm ơn bạn đã duyệt. Bài viết đang chờ đội ngũ xếp lịch đăng."
+        ? "Cảm ơn bạn đã duyệt. Bài viết đã được ghi nhận."
         : "Đã gửi yêu cầu chỉnh sửa. Đội ngũ sẽ sửa theo góp ý của bạn và gửi lại để duyệt.",
     );
     await loadOverview(true);
@@ -207,7 +207,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
       mediaUrls={item.mediaUrls}
       actions={item.actions}
       approveLabel="Duyệt bài này"
-      approveHint="Sau khi bạn duyệt, đội ngũ sẽ chọn thời điểm đăng khi các bước kiểm duyệt đã hoàn tất."
+      approveHint="Sau khi bạn duyệt, bài có lịch hợp lệ sẽ vào hàng chờ đăng; bài quá hạn hoặc chưa có lịch sẽ chờ đặt lại giờ."
       readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
       onAction={(action, feedback) => decide(item.id, action, feedback)}
       editStatus={item.rawStatus}

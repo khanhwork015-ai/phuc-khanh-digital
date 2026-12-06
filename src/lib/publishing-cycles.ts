@@ -40,7 +40,7 @@ export function getCycles(db: DatabaseSync, customerId: string) {
 export function getCycleAvailablePosts(db: DatabaseSync, customerId: string): CycleAvailablePost[] {
   migratePublishingCycles(db);
   return db.prepare(`SELECT p.id, p.title, p.status FROM content_items p
-    WHERE p.customer_id = ? AND p.status = 'approved'
+    WHERE p.customer_id = ? AND p.status IN ('pending_review','pending_client','approved')
       AND NOT EXISTS (SELECT 1 FROM publishing_slots s WHERE s.content_item_id = p.id)
     ORDER BY p.updated_at DESC, p.title COLLATE NOCASE`).all(customerId) as CycleAvailablePost[];
 }
@@ -92,7 +92,7 @@ export function cycleDateError(db: DatabaseSync, customerId: string, postId: str
   const cycles = getCycles(db, customerId);
   if (!cycles.length) return null;
   const own = cycles.flatMap((cycle) => cycle.slots.map((slot) => ({ cycle, slot }))).find(({ slot }) => slot.contentItemId === postId);
-  if (!own) return "Bài chưa có chỗ trong kế hoạch. Chỉ xếp lịch cho bài đã duyệt.";
+  if (!own) return "Bài chưa có chỗ trong kế hoạch. Chọn Brand và Sắp đều trong chu kỳ trước khi đổi lịch/duyệt.";
   const day = new Date(Date.parse(time) + 7 * 3600000).toISOString().slice(0, 10);
   if (day < own.cycle.startsOn || day > own.cycle.endsOn) return "Lịch phải nằm trong chu kỳ của bài. Chọn chu kỳ kế tiếp nếu cần chuyển kỳ.";
   if (cycles.flatMap((cycle) => cycle.slots).some((slot) => slot.id !== own.slot.id && Math.abs(Date.parse(slot.scheduledAt) - Date.parse(time)) < 4 * 3600000)) return "Lịch cách một chỗ đã giữ trong kế hoạch dưới 4 giờ.";
@@ -115,13 +115,13 @@ export function planCyclePostMove(db: DatabaseSync, customerId: string, postId: 
   const ids = [postId, ...(target?.contentItemId && target.id !== source.id ? [target.contentItemId] : [])];
   for (const id of ids) {
     const post = db.prepare("SELECT status,published_at AS publishedAt FROM content_items WHERE id=? AND customer_id=?").get(id, customerId) as { status: string; publishedAt: string | null } | undefined;
-    if (!post || post.publishedAt || post.status !== "approved")
-      throw new Error("Chỉ đổi lịch bài đã duyệt. Bài chưa duyệt không thể chiếm chỗ trong kế hoạch.");
+    if (!post || post.publishedAt || !["pending_review","pending_client","changes_requested","approved"].includes(post.status))
+      throw new Error("Chỉ đổi lịch bài chưa đăng và chưa có job chờ đăng. Tải lại kế hoạch.");
   }
   const items = [{ id: postId, scheduledAt }, ...(ids.length === 2 ? [{ id: ids[1], scheduledAt: source.scheduledAt }] : [])];
   const reserved = cycles.flatMap((entry) => entry.slots).filter((slot) => slot.id !== source.id && slot.id !== target?.id).map((slot) => slot.scheduledAt);
   const posts = db.prepare(`SELECT id,status,CASE WHEN status='published' THEN published_at ELSE scheduled_at END AS time
-    FROM content_items WHERE customer_id=? AND status IN ('approved','scheduled','published')`).all(customerId) as Array<{ id: string; status: string; time: string | null }>;
+    FROM content_items WHERE customer_id=? AND status IN ('pending_review','pending_client','changes_requested','approved','scheduled','published')`).all(customerId) as Array<{ id: string; status: string; time: string | null }>;
   for (const post of posts) {
     if (ids.includes(post.id)) continue;
     if (!post.time && !["scheduled","published"].includes(post.status)) continue;

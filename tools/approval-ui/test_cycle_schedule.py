@@ -60,17 +60,14 @@ class CycleEngineTests(unittest.TestCase):
         result=self.apply();self.assertEqual(result['assigned'],10);self.assertEqual(result['unassigned'],3)
         with closing(sqlite3.connect(self.db_path)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM content_items WHERE scheduled_at IS NULL').fetchone()[0],3)
-    def test_cycle_does_not_schedule_unapproved_posts_and_clears_legacy_times(self):
+    def test_cycle_schedules_unapproved_posts_without_granting_approval(self):
         self.post.write_text('---\nstatus: "Chờ duyệt"\ntitle: "One"\nscheduled_at: "2000-01-01 12:00"\n---\nCaption\n',encoding='utf-8')
         with closing(sqlite3.connect(self.db_path)) as db,db:
             db.execute("UPDATE content_items SET status='pending_review',scheduled_at='2000-01-01T05:00:00Z' WHERE id='p1'")
             db.execute("UPDATE publishing_slots SET content_item_id='p1' WHERE id='s0'")
         result=self.apply()
-        self.assertEqual(result['assigned'],4);self.assertEqual(result['changed'],4)
-        meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8'));self.assertEqual(meta['status'],'Chờ duyệt');self.assertFalse(meta.get('scheduled_at'))
-        with closing(sqlite3.connect(self.db_path)) as db:
-            self.assertIsNone(db.execute("SELECT content_item_id FROM publishing_slots WHERE content_item_id='p1'").fetchone())
-            self.assertIsNone(db.execute("SELECT scheduled_at FROM content_items WHERE id='p1'").fetchone()[0])
+        self.assertEqual(result['assigned'],5);self.assertEqual(result['changed'],5)
+        meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8'));self.assertEqual(meta['status'],'Chờ duyệt');self.assertTrue(meta.get('scheduled_at'))
     def test_old_pending_job_is_cancelled_without_granting_missing_approval(self):
         self.post.write_text('---\nstatus: "Chờ đăng"\ntitle: "One"\npublish_at: "2000-01-01 12:00"\npublish_job_id: "old"\npublish_token: "old-token"\n---\nCaption\n',encoding='utf-8')
         script="import importlib.util,sys,json;sys.path.insert(0,str(__import__('pathlib').Path(sys.argv[1]).parent));s=importlib.util.spec_from_file_location('e',sys.argv[1]);e=importlib.util.module_from_spec(s);s.loader.exec_module(e);e.cancel_javis_job=lambda job: True;from cycle_schedule import apply_cycle;print(json.dumps(apply_cycle(e,'cycle','admin')))"

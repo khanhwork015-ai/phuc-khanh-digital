@@ -36,32 +36,30 @@ class PublishSafetyTests(unittest.TestCase):
             self.assertFalse(e.schedule_publish(self.post,'test')['ok']); create.assert_not_called()
     def test_missing_token_rejected(self):
         self.assertFalse(e.cli_prepare_publish('brand/bai-nhap/one.md','')['ok'])
-    def test_audit_allows_approved_backlog_and_flags_preapproval_schedule(self):
+    def test_audit_allows_approved_backlog_and_preapproval_schedule(self):
         self.write(status='Đã duyệt', scheduled_at='', admin_approved_by='Admin', admin_approved_at=self.fmt(self.now))
         result=e.audit_publishing()
         self.assertEqual(result['problem_count'],0)
         self.write(status='Chờ duyệt', scheduled_at=self.fmt(self.now+timedelta(days=1)))
         result=e.audit_publishing()
-        self.assertIn('Bài chưa duyệt còn scheduled_at',result['posts'][0]['problems'][0])
+        self.assertEqual(result['problem_count'],0)
 
-    def test_admin_approval_does_not_schedule_and_clears_preapproval_time(self):
+    def test_admin_approves_overdue_post_and_requires_reschedule_before_queued(self):
         self.write(status='Chờ duyệt',scheduled_at=self.fmt(self.now-timedelta(hours=1)))
-        with patch.object(e,'schedule_publish') as schedule:
-            result=e.apply_decision({'username':'admin','role':'admin'},'brand/bai-nhap/one.md','approve','')
-        self.assertTrue(result['ok']);schedule.assert_not_called()
+        result=e.apply_decision({'username':'admin','role':'admin'},'brand/bai-nhap/one.md','approve','')
+        self.assertTrue(result['ok']);self.assertFalse(result['schedule']['ok'])
         meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
-        self.assertEqual(meta['status'],'Đã duyệt');self.assertFalse(meta.get('scheduled_at'))
-        self.assertIn('đặt giờ đăng',result['message'])
+        self.assertEqual(meta['status'],'Đã duyệt');self.assertTrue(meta.get('scheduled_at'))
+        self.assertIn('chưa hẹn được giờ đăng',result['message'])
 
-    def test_customer_approval_waits_for_admin_scheduling(self):
-        self.write(status='Chờ khách duyệt',scheduled_at=self.fmt(self.now+timedelta(days=1)),
+    def test_customer_approval_schedules_valid_post_and_holds_overdue_at_approved(self):
+        self.write(status='Chờ khách duyệt',scheduled_at=self.fmt(self.now-timedelta(hours=1)),
             admin_approved_by='Admin',admin_approved_at=self.fmt(self.now-timedelta(days=1)))
-        with patch.object(e,'schedule_publish') as schedule:
-            result=e.apply_decision({'username':'client','role':'customer','fanpages':['brand']},'brand/bai-nhap/one.md','approve','')
-        self.assertTrue(result['ok']);schedule.assert_not_called()
+        result=e.apply_decision({'username':'client','role':'customer','fanpages':['brand']},'brand/bai-nhap/one.md','approve','')
+        self.assertTrue(result['ok']);self.assertFalse(result['schedule']['ok'])
         meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
-        self.assertEqual(meta['status'],'Đã duyệt');self.assertFalse(meta.get('scheduled_at'))
-        self.assertIn('chọn thời điểm đăng',result['message'])
+        self.assertEqual(meta['status'],'Đã duyệt')
+        self.assertIn('xếp lại lịch đăng',result['message'])
 
     def test_schedule_job_requires_manual_date_after_approval(self):
         self.write(status='Đã duyệt',scheduled_at='')
@@ -142,11 +140,13 @@ class PublishSafetyTests(unittest.TestCase):
                 with patch.object(e.subprocess,'run',side_effect=self.clean) as cleaner,patch.object(e,'create_javis_job') as create:
                     self.assertFalse(e.cli_prepare_publish('brand/bai-nhap/one.md','valid')['ok']);cleaner.assert_not_called();create.assert_not_called()
 
-    def test_schedule_change_is_blocked_until_customer_review_finishes(self):
+    def test_schedule_change_allowed_before_customer_review_finishes(self):
         self.write(status='Chờ khách duyệt', scheduled_at=self.fmt(self.now-timedelta(hours=1)))
         self.assertFalse(e.set_post_schedule('brand/bai-nhap/one.md', self.fmt(self.now-timedelta(hours=1)), 'Admin')['ok'])
-        self.assertFalse(e.set_post_schedule('brand/bai-nhap/one.md', self.fmt(self.now+timedelta(days=1)), 'Admin')['ok'])
-        meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8')); self.assertEqual(meta['status'],'Chờ khách duyệt')
+        future=self.fmt(self.now+timedelta(days=1))
+        self.assertTrue(e.set_post_schedule('brand/bai-nhap/one.md', future, 'Admin')['ok'])
+        meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
+        self.assertEqual(meta['status'],'Chờ khách duyệt'); self.assertEqual(meta['scheduled_at'], future)
     def test_two_concurrent_workers_only_one_receives_payload(self):
         from concurrent.futures import ThreadPoolExecutor
         with patch.object(e.subprocess,'run',side_effect=self.clean):
@@ -196,18 +196,17 @@ class PublishSafetyTests(unittest.TestCase):
             with closing(sqlite3.connect(db_path)) as db, db: db.execute("INSERT INTO user_fanpage_access VALUES ('u','c')")
             self.assertEqual(e.require_web_actor('brand/bai-nhap/one.md','mod','admin')['username'],'mod')
             with self.assertRaises(PermissionError): e.require_web_actor('brand/bai-nhap/one.md','fake','admin')
-    def test_admin_then_customer_approval_waits_for_admin_scheduling(self):
+    def test_admin_then_customer_approval_schedules_once_valid(self):
         self.write(status='Chờ duyệt',scheduled_at=self.fmt(self.now+timedelta(days=1)))
         with patch.object(e,'needs_customer_approval',return_value=True), patch.object(e,'create_javis_job',return_value={'ok':True,'id':'job'}), patch.object(e,'chat_id_from_sop',return_value='test'):
             result=e.apply_decision({'role':'admin','username':'admin'},'brand/bai-nhap/one.md','approve','')
             self.assertTrue(result['ok']); self.assertNotIn('schedule',result)
             meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8')); self.assertEqual(meta['status'],'Chờ khách duyệt')
             result=e.apply_decision({'role':'customer','username':'client','fanpages':['brand']},'brand/bai-nhap/one.md','approve','')
-            self.assertTrue(result['ok']); self.assertNotIn('schedule',result)
-            meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8')); self.assertEqual(meta['status'],'Đã duyệt')
-            self.assertFalse(meta.get('scheduled_at'))
+            self.assertTrue(result['ok']); self.assertTrue(result['schedule']['ok'])
+            meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf-8')); self.assertEqual(meta['status'],'Chờ đăng')
             self.assertTrue(meta['admin_approved_by']); self.assertTrue(meta['customer_approved_by'])
-            e.create_javis_job.assert_not_called()
+            e.create_javis_job.assert_called_once()
 
     def test_process_lock_serializes_independent_cli_processes(self):
         import subprocess, sys
