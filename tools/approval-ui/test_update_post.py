@@ -49,14 +49,14 @@ class UpdatePostTests(unittest.TestCase):
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         engine.write_post(self.post, {**meta, **fields}, body)
 
-    def test_updates_canonical_caption_and_title_preserving_history_media_schedule_and_customer_review(self):
+    def test_updates_canonical_caption_and_title_preserving_history_and_media_but_clearing_preapproval_schedule(self):
         self.assertTrue(self.update()["ok"])
         meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
         self.assertEqual(meta["title"], "Tiêu đề mới")
         self.assertEqual(engine.split_post_body(body), ("Nội dung mới\nDòng hai", "- Giữ nguyên ảnh"))
         self.assertIn("## Ghi chú\nThông tin nội bộ", body)
         self.assertEqual(meta["images"], ["anh.jpg"])
-        self.assertEqual(meta["scheduled_at"], "2027-01-01 14:00")
+        self.assertFalse(meta.get("scheduled_at"))
         self.assertEqual(meta["status"], "Chờ khách duyệt")
         self.assertEqual(meta["admin_approved_by"], "editor")
         self.assertEqual(meta["approval_digest"], engine.approval_digest(meta, body))

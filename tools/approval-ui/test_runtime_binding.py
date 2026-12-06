@@ -16,7 +16,8 @@ class RuntimeBindingTests(unittest.TestCase):
         self.legacy=self.root/'tools'/'approval-ui'/'server.py';self.legacy.parent.mkdir(parents=True)
         self.legacy.write_text('raise RuntimeError("Legacy engine must not execute")\n',encoding='utf-8')
         self.post=self.root/'fanpages'/'brand'/'bai-nhap'/'one.md';self.post.parent.mkdir(parents=True)
-        self.post.write_text('---\nstatus: "Chờ duyệt"\ntitle: "QA"\n---\nCaption\n',encoding='utf-8')
+        approval_digest=hashlib.sha256(json.dumps(['Caption','QA',None],ensure_ascii=False,sort_keys=True).encode('utf-8')).hexdigest()
+        self.post.write_text(f'---\nstatus: "Đã duyệt"\ntitle: "QA"\nadmin_approved_by: "Admin"\nadmin_approved_at: "2026-11-01 12:00"\napproval_digest: "{approval_digest}"\n---\nCaption\n',encoding='utf-8')
         (self.post.parent.parent/'ket-noi.md').write_text('---\npage_id: "123456"\n---\n',encoding='utf-8')
         self.db_path=self.root/'web.sqlite'
         with closing(sqlite3.connect(self.db_path)) as db, db:
