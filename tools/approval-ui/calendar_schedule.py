@@ -86,7 +86,7 @@ def set_schedules(e, files, actor, manual=None):
                 status = e.normalize_status(str(meta.get('status') or ''))
                 if status not in (e.STATUS_DA_DUYET, e.STATUS_CHO_DANG):
                     raise ValueError('Chỉ xếp lịch được bài đã duyệt. Hãy chờ đủ các bước duyệt trước khi chọn giờ đăng.')
-                if any(meta.get(key) for key in ('publishing_started_at','publish_uncertain','post_id','published_at')):
+                if any(meta.get(key) for key in ('publishing_started_at','publish_uncertain','publish_cancel_pending','post_id','published_at')):
                     raise ValueError('Bài đang đăng, chưa rõ kết quả hoặc đã đăng. Cần đối soát trước khi đổi lịch.')
                 if status != e.STATUS_CHO_DANG and any(meta.get(key) for key in ('publish_job_id','publish_token')):
                     raise ValueError('Trạng thái bài không khớp job đăng hiện tại. Cần đối soát trước khi đổi lịch.')
@@ -121,13 +121,9 @@ def set_schedules(e, files, actor, manual=None):
             for target,rel,meta,body,when in planned:
                 changed = prepared_meta(e,target,meta,body)
                 if e.normalize_status(str(meta.get('status') or '')) == e.STATUS_CHO_DANG:
-                    # Persist each irreversible cancellation before proceeding to another job.
+                    changed = e.cancel_publish_job(target,meta,body)
                     safe_raw = (e.dump_frontmatter(changed)+'\n\n'+body.strip()+'\n').encode('utf-8')
-                    if not meta.get('publish_job_id') or not e.cancel_javis_job(str(meta['publish_job_id'])):
-                        raise ValueError('Chưa xác nhận huỷ job cũ. Cần đối soát trước khi thử lại.')
                     cancelled[target] = (rel,dict(changed),safe_raw)
-                    write_atomic(e,target,safe_raw)
-                    mirror_cancellations(e,{target:cancelled[target]})
                     audit_safely(e,actor,'schedule_cancelled',f'{rel}: đã huỷ job cũ; cần lưu/hẹn lịch mới')
                 changes.append((target,rel,changed,body,when))
             mapping = {e.STATUS_CHO_DUYET:'pending_review',e.STATUS_CHO_KHACH:'pending_client',e.STATUS_DA_DUYET:'approved',e.STATUS_SUA_LAI:'changes_requested'}

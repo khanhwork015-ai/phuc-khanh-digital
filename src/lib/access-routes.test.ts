@@ -24,7 +24,7 @@ function fixture() {
       contract_status TEXT DEFAULT 'active', fanpage_url TEXT);
     CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, role TEXT, is_active INTEGER,
       customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, created_at TEXT, updated_at TEXT, last_login_at TEXT);
-    CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, pin_verified_until TEXT);
     CREATE TABLE content_items (id TEXT PRIMARY KEY, customer_id TEXT, javis_item_id TEXT, title TEXT,
       caption TEXT DEFAULT '', media_urls TEXT DEFAULT '[]', status TEXT DEFAULT 'pending_review', scheduled_at TEXT, published_at TEXT, updated_at TEXT);
     CREATE TABLE brand_assets (id TEXT, customer_id TEXT, title TEXT, asset_type TEXT, file_url TEXT, metadata TEXT, updated_at TEXT);
@@ -52,7 +52,7 @@ function fixture() {
         const row = db.prepare("SELECT * FROM users WHERE id = ? AND is_active = 1").get(state.actorId) as
           { id: string; username: string; role: string; customer_id: string | null } | undefined;
         return row ? { id: row.id, username: row.username, role: row.role, customerId: row.customer_id,
-          customerIds: getUserCustomerIds(db, row.id), hasPin: true } : null;
+          customerIds: getUserCustomerIds(db, row.id), hasPin: true, pinVerifiedUntil: new Date(Date.now()+600_000).toISOString() } : null;
       },
       hashPassword: () => "test-hash", verifyPassword: () => true,
     },
@@ -173,6 +173,18 @@ test("Chỉ Admin có thể đọc, tạo hoặc đổi quyền tài khoản qua
   } finally { db.close(); }
 });
 
+test("Đặt lại PIN thu hồi xác nhận ở mọi phiên của đúng tài khoản", async () => {
+  const { db, call } = fixture();
+  try {
+    db.exec(`UPDATE users SET pin_hash='old-pin' WHERE id='mod';
+      INSERT INTO sessions VALUES('mod-one','mod','2099-01-01T00:00:00.000Z'),('mod-two','mod','2099-01-01T00:00:00.000Z'),('admin-one','admin','2099-01-01T00:00:00.000Z');`);
+    assert.equal((await call("admin/accounts/[id]", "PATCH", { resetPin: true }, "mod")).status, 200);
+    assert.equal(db.prepare("SELECT pin_hash FROM users WHERE id='mod'").get()!.pin_hash, null);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sessions WHERE user_id='mod' AND pin_verified_until IS NULL").get()!.n, 2);
+    assert.equal(db.prepare("SELECT pin_verified_until FROM sessions WHERE id='admin-one'").get()!.pin_verified_until, "2099-01-01T00:00:00.000Z");
+  } finally { db.close(); }
+});
+
 test("Lịch sử và chi tiết chỉ Admin xem được, thao tác thành công được ghi đúng người và Brand", async () => {
   const { db, state, call } = fixture();
   try {
@@ -232,7 +244,7 @@ test("Xoá bài vẫn giữ được tên bài và Brand trong lịch sử Admin
 test("Admin gán nhiều page và cấp quyền riêng, thay đổi sẽ thu hồi phiên cũ", async () => {
   const { db, call } = fixture();
   try {
-    db.prepare("INSERT INTO sessions VALUES ('old-session', 'mod')").run();
+    db.prepare("INSERT INTO sessions(id,user_id) VALUES ('old-session', 'mod')").run();
     assert.equal((await call("admin/accounts/[id]", "PATCH", { role: "MODERATOR", customerIds: [pageA, pageB] }, "mod")).status, 200);
     assert.deepEqual(getUserCustomerIds(db, "mod"), [pageA, pageB]);
     assert.equal(db.prepare("SELECT 1 FROM sessions WHERE user_id = 'mod'").get(), undefined);

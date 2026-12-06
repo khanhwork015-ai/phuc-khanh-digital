@@ -5,6 +5,7 @@ import type { UserRole } from "@/db/types";
 import { SESSION_COOKIE_NAME } from "@/lib/auth-constants";
 import { hashPassword, hashSessionToken, verifyPassword } from "@/lib/password";
 import { getUserCustomerIds } from "@/lib/fanpage-access";
+import { sessionPinDeadline } from "@/lib/pin-session";
 
 export { SESSION_COOKIE_NAME, hashPassword, hashSessionToken, verifyPassword };
 
@@ -17,6 +18,7 @@ export type SessionUser = {
   customerId: string | null;
   customerIds: string[];
   hasPin: boolean;
+  pinVerifiedUntil: string | null;
 };
 
 export function createSession(userId: string): { token: string; expiresAt: Date } {
@@ -53,7 +55,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.role, u.is_active, u.customer_id, u.pin_hash
+      `SELECT u.id, u.username, u.role, u.is_active, u.customer_id, u.pin_hash,
+              s.expires_at, s.pin_verified_until
        FROM sessions s
        INNER JOIN users u ON s.user_id = u.id
        WHERE s.id = ? AND s.expires_at > ?
@@ -67,6 +70,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
         is_active: number;
         customer_id: string | null;
         pin_hash: string | null;
+        expires_at: string;
+        pin_verified_until: string | null;
       }
     | undefined;
 
@@ -79,6 +84,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     customerId: row.customer_id,
     customerIds: getUserCustomerIds(db, row.id),
     hasPin: Boolean(row.pin_hash),
+    pinVerifiedUntil: row.pin_hash ? sessionPinDeadline(row.pin_verified_until, row.expires_at) : null,
   };
 }
 

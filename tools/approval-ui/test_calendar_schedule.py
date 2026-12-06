@@ -19,7 +19,7 @@ class CalendarScheduleTests(unittest.TestCase):
         self.db = self.root / 'web.sqlite'
         self.now = e.publish_now().replace(hour=7, minute=0, second=0, microsecond=0)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.executescript('CREATE TABLE customers(id TEXT,javis_client_slug TEXT); CREATE TABLE content_items(id TEXT,customer_id TEXT,javis_item_id TEXT,status TEXT,scheduled_at TEXT,updated_at TEXT); CREATE TABLE publishing_cycles(id TEXT,customer_id TEXT,starts_on TEXT,ends_on TEXT,target_count INTEGER,version INTEGER,updated_at TEXT); CREATE TABLE publishing_slots(id TEXT,cycle_id TEXT,content_item_id TEXT,scheduled_at TEXT); INSERT INTO customers VALUES("c","brand");')
+            db.executescript('CREATE TABLE customers(id TEXT,javis_client_slug TEXT); CREATE TABLE content_items(id TEXT,customer_id TEXT,javis_item_id TEXT,status TEXT,scheduled_at TEXT,updated_at TEXT,client_feedback TEXT); CREATE TABLE publishing_cycles(id TEXT,customer_id TEXT,starts_on TEXT,ends_on TEXT,target_count INTEGER,version INTEGER,updated_at TEXT); CREATE TABLE publishing_slots(id TEXT,cycle_id TEXT,content_item_id TEXT,scheduled_at TEXT); INSERT INTO customers VALUES("c","brand");')
         for p in [patch.object(e,'FANPAGES_DIR',self.root), patch.object(e,'DATA_DIR',self.root/'data'),
                   patch.object(e,'audit'), patch.object(e,'sync_pending_queue_file'),
                   patch.object(e,'publish_now',lambda:self.now), patch.object(e,'needs_customer_approval',lambda _:False),
@@ -31,7 +31,7 @@ class CalendarScheduleTests(unittest.TestCase):
         meta={'title':pid,'status':'Đã duyệt',**fields}; e.write_post(self.posts/f'{pid}.md',meta,'Caption')
         with closing(sqlite3.connect(self.db)) as db, db:
             state={'Đã duyệt':'approved','Chờ đăng':'scheduled','Chờ duyệt':'pending_review','Chờ khách duyệt':'pending_client','Sửa lại':'changes_requested'}.get(meta['status'],'pending_review')
-            db.execute('INSERT INTO content_items VALUES(?,?,?,?,?,NULL)',(pid,'c',f'brand/bai-nhap/{pid}.md',state,None))
+            db.execute('INSERT INTO content_items VALUES(?,?,?,?,?,NULL,NULL)',(pid,'c',f'brand/bai-nhap/{pid}.md',state,None))
 
     def read(self,pid):return e.parse_frontmatter((self.posts/f'{pid}.md').read_text(encoding='utf-8'))[0]
     def fmt(self,time):return time.strftime('%Y-%m-%d %H:%M')
@@ -93,10 +93,6 @@ class CalendarScheduleTests(unittest.TestCase):
     def test_scheduled_post_requires_confirmed_cancellation_and_preserves_valid_approval(self):
         self.add_post('one',status='Chờ đăng',scheduled_at=self.fmt(self.now-timedelta(hours=1)),publish_at=self.fmt(self.now-timedelta(hours=1)),publish_token='old',publish_job_id='job',admin_approved_by='Admin',admin_approved_at=self.fmt(self.now-timedelta(days=1)))
         meta=self.read('one');meta['approval_digest']=e.approval_digest(meta,'Caption');e.write_post(self.posts/'one.md',meta,'Caption')
-        before=(self.posts/'one.md').read_bytes()
-        with patch.object(e,'cancel_javis_job',return_value=False):
-            self.assertFalse(e.set_post_schedule('brand/bai-nhap/one.md',self.fmt(self.now+timedelta(days=1)),'Admin')['ok'])
-        self.assertEqual((self.posts/'one.md').read_bytes(),before)
         with patch.object(e,'cancel_javis_job',return_value=True), patch.object(e,'create_javis_job') as create:
             data=e.set_post_schedule('brand/bai-nhap/one.md',self.fmt(self.now+timedelta(days=1)),'Admin')
             self.assertTrue(data['ok'],data);create.assert_not_called()
@@ -110,11 +106,12 @@ class CalendarScheduleTests(unittest.TestCase):
 
     def test_second_cancellation_failure_keeps_first_post_safely_cancelled_in_source_and_mirror(self):
         self.queued_post('one');self.queued_post('two')
-        second=(self.posts/'two.md').read_bytes()
         with patch.object(e,'cancel_javis_job',side_effect=[True,False]):
             result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'Admin')
         self.assertFalse(result['ok']);self.assert_cancelled_state('one')
-        self.assertEqual((self.posts/'two.md').read_bytes(),second)
+        self.assertEqual(self.read('two').get('publish_cancel_pending'),'job-two')
+        with patch.object(e,'cancel_javis_job') as cancel:
+            self.assertFalse(e.set_post_schedules(['brand/bai-nhap/two.md'],'Admin')['ok']);cancel.assert_not_called()
         self.assertIn('1',result['error'])
 
     def test_mirror_failure_does_not_restore_cancelled_job_identity(self):
@@ -125,9 +122,25 @@ class CalendarScheduleTests(unittest.TestCase):
 
     def test_source_write_failure_does_not_restore_cancelled_job_identity(self):
         self.queued_post('one')
-        with patch.object(e,'cancel_javis_job',return_value=True),patch.object(e,'write_post',side_effect=OSError('source write failed')):
+        original=e.write_post
+        def write(target,meta,body):
+            if meta.get('scheduled_at')!=self.fmt(self.now-timedelta(hours=1)):raise OSError('source write failed')
+            return original(target,meta,body)
+        with patch.object(e,'cancel_javis_job',return_value=True),patch.object(e,'write_post',side_effect=write):
             result=e.set_post_schedule('brand/bai-nhap/one.md',self.fmt(self.now+timedelta(days=1)),'Admin')
         self.assertFalse(result['ok']);self.assert_cancelled_state('one')
+
+    def test_lost_cancellation_receipt_is_visible_and_blocks_followup(self):
+        self.queued_post('one')
+        def crash(job):
+            self.assertEqual(self.read('one').get('publish_cancel_pending'),'job-one')
+            with closing(sqlite3.connect(self.db)) as db:
+                self.assertIn('đối soát',db.execute('SELECT client_feedback FROM content_items WHERE id="one"').fetchone()[0])
+            raise SystemExit('lost receipt')
+        with patch.object(e,'cancel_javis_job',side_effect=crash):
+            with self.assertRaises(SystemExit):e.set_post_schedules(['brand/bai-nhap/one.md'],'Admin')
+        with patch.object(e,'cancel_javis_job') as cancel:
+            self.assertFalse(e.set_post_schedules(['brand/bai-nhap/one.md'],'Admin')['ok']);cancel.assert_not_called()
 
     def test_audit_failure_after_commit_does_not_rollback_only_the_source(self):
         self.add_post('one')

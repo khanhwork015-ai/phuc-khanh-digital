@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Loader2, ShieldCheck, X } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
+import { m } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -46,38 +46,23 @@ export function ConfirmDialog({
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
-      setTypedText("");
-      const timer = setTimeout(() => {
-        if (variant === "danger") {
-          cancelBtnRef.current?.focus();
-        } else {
-          confirmBtnRef.current?.focus();
-        }
-      }, 20);
-      return () => clearTimeout(timer);
-    }
-
-    if (previousFocusRef.current) {
-      previousFocusRef.current.focus();
-      previousFocusRef.current = null;
-    }
-  }, [open, variant]);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputId = useId();
 
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) {
-        e.preventDefault();
-        onClose();
-      }
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    setTypedText("");
+    dialog.showModal();
+    (variant === "danger" ? cancelBtnRef.current : confirmBtnRef.current)?.focus();
+    return () => {
+      dialog.close();
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, submitting, onClose]);
+  }, [open, variant]);
 
   const isTextMatched = !requireText || typedText.trim() === requireText;
 
@@ -91,30 +76,37 @@ export function ConfirmDialog({
     }
   }
 
-  return (
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-4">
+  return open ? (
+        <dialog
+          ref={dialogRef}
+          role="alertdialog"
+          aria-labelledby={titleId}
+          aria-describedby={descId}
+          aria-modal="true"
+          onKeyDown={(event) => {
+            if (event.key !== "Tab") return;
+            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
+            )).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (!first) { event.preventDefault(); event.currentTarget.focus(); return; }
+            if ((event.shiftKey && document.activeElement === first) ||
+                (!event.shiftKey && document.activeElement === last)) {
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
+            }
+          }}
+          onCancel={(event) => { event.preventDefault(); if (!submitting) onClose(); }}
+          onClick={(event) => { if (event.target === event.currentTarget && !submitting) onClose(); }}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto overscroll-contain border-0 bg-transparent p-0 text-fg backdrop:bg-black/70 backdrop:backdrop-blur-sm open:flex open:items-end open:justify-center sm:p-4 sm:open:items-center"
+        >
           <m.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={() => !submitting && onClose()}
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
-            aria-hidden="true"
-          />
-
-          <m.div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            aria-describedby={descId}
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.24, ease: easeOutExpo }}
-            className="relative z-10 w-full max-w-md rounded-t-2xl border border-line bg-surface p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+            className="relative z-10 max-h-dvh w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-surface p-5 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl sm:p-6"
           >
             <div className="flex items-start gap-3.5">
               <div
@@ -169,11 +161,16 @@ export function ConfirmDialog({
 
             {requireText && (
               <div className="mt-4">
-                <label className="mb-1.5 block text-xs font-medium text-fg-2">
+                <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium text-fg-2">
                   Nhập <span className="font-mono font-semibold text-fg">{requireText}</span> để xác nhận:
                 </label>
                 <input
+                  id={inputId}
+                  name="confirmation"
+                  autoComplete="off"
+                  spellCheck={false}
                   type="text"
+                  disabled={submitting}
                   value={typedText}
                   onChange={(e) => setTypedText(e.target.value)}
                   placeholder={requireText}
@@ -218,8 +215,6 @@ export function ConfirmDialog({
               </button>
             </div>
           </m.div>
-        </div>
-      )}
-    </AnimatePresence>
-  );
+        </dialog>
+  ) : null;
 }

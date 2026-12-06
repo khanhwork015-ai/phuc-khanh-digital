@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { getSqliteDb } from "@/db/sqlite";
-import { getSessionUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { getSessionUser, hashPassword, hashSessionToken, SESSION_COOKIE_NAME, verifyPassword } from "@/lib/auth";
 import { pinActionSchema } from "@/lib/auth-schema";
 import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
+import { newPinDeadline } from "@/lib/pin-session";
 
 const isPinRateLimited = createRateLimiter(15 * 60 * 1000, 10);
 
@@ -36,35 +38,42 @@ export async function POST(req: Request) {
   }
 
   const db = getSqliteDb();
-  const row = db
-    .prepare("SELECT id, pin_hash FROM users WHERE id = ? LIMIT 1")
-    .get(sessionUser.id) as { id: string; pin_hash: string | null } | undefined;
+  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return NextResponse.json({ ok: false, message: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db
+      .prepare(`SELECT u.id, u.pin_hash, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id
+        WHERE s.id=? AND u.id=? AND u.is_active=1 LIMIT 1`)
+      .get(hashSessionToken(token), sessionUser.id) as { id: string; pin_hash: string | null; expires_at: string } | undefined;
 
-  if (!row) {
-    return NextResponse.json({ ok: false, message: "Không tìm thấy tài khoản." }, { status: 404 });
-  }
+    const pinVerifiedUntil = row && newPinDeadline(row.expires_at);
+    if (!row || !pinVerifiedUntil) return NextResponse.json({ ok: false, message: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
 
-  if (!row.pin_hash) {
-    if (!parsed.data.confirmPin || parsed.data.confirmPin !== parsed.data.pin) {
-      return NextResponse.json(
-        { ok: false, message: "Mã PIN xác nhận không khớp." },
-        { status: 400 },
+    if (!row.pin_hash) {
+      if (!parsed.data.confirmPin || parsed.data.confirmPin !== parsed.data.pin) {
+        return NextResponse.json(
+          { ok: false, message: "Mã PIN xác nhận không khớp." },
+          { status: 400 },
+        );
+      }
+
+      const now = new Date().toISOString();
+      db.prepare("UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?").run(
+        hashPassword(parsed.data.pin),
+        now,
+        row.id,
       );
+
+    } else if (!verifyPassword(parsed.data.pin, row.pin_hash)) {
+      return NextResponse.json({ ok: false, message: "Mã PIN không chính xác." }, { status: 401 });
     }
 
-    const now = new Date().toISOString();
-    db.prepare("UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?").run(
-      hashPassword(parsed.data.pin),
-      now,
-      row.id,
-    );
-
-    return NextResponse.json({ ok: true, hasPin: true });
+    db.prepare("UPDATE sessions SET pin_verified_until=? WHERE id=? AND user_id=?")
+      .run(pinVerifiedUntil, hashSessionToken(token), row.id);
+    db.exec("COMMIT");
+    return NextResponse.json({ ok: true, hasPin: true, pinVerifiedUntil });
+  } finally {
+    if (db.isTransaction) db.exec("ROLLBACK");
   }
-
-  if (!verifyPassword(parsed.data.pin, row.pin_hash)) {
-    return NextResponse.json({ ok: false, message: "Mã PIN không chính xác." }, { status: 401 });
-  }
-
-  return NextResponse.json({ ok: true, hasPin: true });
 }

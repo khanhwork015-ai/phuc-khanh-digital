@@ -3,7 +3,16 @@ import { getSqliteDb } from "@/db/sqlite";
 import type { ContractStatus } from "@/db/types";
 import { updateCustomerSchema } from "@/lib/admin-schemas";
 import { requireCustomerManageApi } from "@/lib/api-auth";
-import { removeCustomerFromJavisMarkdown, upsertCustomerToJavisMarkdown } from "@/lib/javis-fs";
+import { flushCustomerSourceChanges } from "@/lib/javis-fs";
+import { customerSourceSyncWarning, queueCustomerSourceRemoval, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
+
+type CustomerRow = {
+  full_name: string; business_name: string; phone: string; email: string | null; fanpage_url: string | null;
+  plan: string; source: string; contract_status: string; monthly_fee: number; javis_client_slug: string | null; notes: string | null;
+};
+type SavedCustomer = {
+  javisClientSlug: string | null; pageId: string | null; businessName: string; contractStatus: ContractStatus; notes: string | null;
+};
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireCustomerManageApi();
@@ -26,27 +35,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const db = getSqliteDb();
-  const current = db.prepare("SELECT * FROM customers WHERE id = ?").get(id) as
-    | {
-        full_name: string;
-        business_name: string;
-        phone: string;
-        email: string | null;
-        fanpage_url: string | null;
-        plan: string;
-        source: string;
-        contract_status: string;
-        monthly_fee: number;
-        javis_client_slug: string | null;
-        notes: string | null;
-      }
-    | undefined;
-  if (!current) {
-    return NextResponse.json({ ok: false, message: "Không tìm thấy khách hàng." }, { status: 404 });
-  }
-
   const now = new Date().toISOString();
+  let transaction = false;
+  let updated: SavedCustomer;
   try {
+    db.exec("BEGIN IMMEDIATE"); transaction = true;
+    const current = db.prepare("SELECT * FROM customers WHERE id = ?").get(id) as CustomerRow | undefined;
+    if (!current) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Không tìm thấy khách hàng." }, { status: 404 });
+    }
+    if (current.javis_client_slug && parsed.data.javisClientSlug !== undefined && parsed.data.javisClientSlug !== current.javis_client_slug) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Slug Javis đã liên kết không thể đổi hoặc xóa ở đây. Cần đối soát nguồn bài và quyền trước khi chuyển định danh Brand." }, { status: 409 });
+    }
     db.prepare(
       `UPDATE customers
        SET full_name = ?, business_name = ?, phone = ?, email = ?, fanpage_url = ?,
@@ -68,23 +70,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       id,
     );
 
-    const updated = db
+    updated = db
       .prepare(
         `SELECT id, code, javis_client_slug AS javisClientSlug, page_id AS pageId,
          full_name AS fullName, business_name AS businessName, phone, email, fanpage_url AS fanpageUrl,
          plan, source, contract_status AS contractStatus, monthly_fee AS monthlyFee, notes
          FROM customers WHERE id = ?`,
       )
-      .get(id) as {
-      javisClientSlug: string | null;
-      pageId: string | null;
-      businessName: string;
-      contractStatus: ContractStatus;
-      notes: string | null;
-    };
+      .get(id) as SavedCustomer;
 
     if (updated.javisClientSlug) {
-      upsertCustomerToJavisMarkdown({
+      queueCustomerSourceUpsert(db, {
         slug: updated.javisClientSlug,
         businessName: updated.businessName,
         pageId: updated.pageId,
@@ -93,13 +89,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       });
     }
 
-    return NextResponse.json({ ok: true, customer: updated });
+    db.exec("COMMIT"); transaction = false;
   } catch {
+    if (transaction) db.exec("ROLLBACK");
     return NextResponse.json(
       { ok: false, message: "Cập nhật thất bại. Kiểm tra lại slug Javis có bị trùng không." },
       { status: 400 },
     );
   }
+  flushCustomerSourceChanges(db);
+  return NextResponse.json({ ok: true, customer: updated, syncWarning: customerSourceSyncWarning(db, updated.javisClientSlug) });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -108,16 +107,23 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
   const { id } = await params;
   const db = getSqliteDb();
-  const existing = db
-    .prepare("SELECT javis_client_slug AS slug FROM customers WHERE id = ?")
-    .get(id) as { slug: string | null } | undefined;
-
-  const res = db.prepare("DELETE FROM customers WHERE id = ?").run(id);
-  if (res.changes === 0) {
-    return NextResponse.json({ ok: false, message: "Không tìm thấy khách hàng." }, { status: 404 });
+  let transaction = false;
+  let slug: string | null = null;
+  try {
+    db.exec("BEGIN IMMEDIATE"); transaction = true;
+    const existing = db.prepare("SELECT javis_client_slug AS slug FROM customers WHERE id = ?").get(id) as { slug: string | null } | undefined;
+    if (!existing) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Không tìm thấy khách hàng." }, { status: 404 });
+    }
+    slug = existing.slug;
+    if (slug) queueCustomerSourceRemoval(db, slug);
+    db.prepare("DELETE FROM customers WHERE id = ?").run(id);
+    db.exec("COMMIT"); transaction = false;
+  } catch {
+    if (transaction) db.exec("ROLLBACK");
+    return NextResponse.json({ ok: false, message: "Không thể xóa khách hàng lúc này. Dữ liệu chưa thay đổi." }, { status: 400 });
   }
-  if (existing?.slug) {
-    removeCustomerFromJavisMarkdown(existing.slug);
-  }
-  return NextResponse.json({ ok: true });
+  flushCustomerSourceChanges(db);
+  return NextResponse.json({ ok: true, syncWarning: slug ? customerSourceSyncWarning(db, slug) : undefined });
 }

@@ -87,11 +87,11 @@ class CycleEngineTests(unittest.TestCase):
     def test_moderator_cannot_apply_other_brand_cycle_in_engine(self):
         with closing(sqlite3.connect(self.db_path)) as db,db:db.execute("UPDATE users SET role='MODERATOR'")
         self.assertFalse(self.apply(False)['ok'])
-    def test_failed_cancellation_keeps_source_and_cycle_unchanged(self):
-        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_at: "2000-01-01 12:00"\npublish_job_id: "old"\n---\nCaption\n',encoding='utf-8');before=self.post.read_bytes()
+    def test_failed_cancellation_preserves_job_and_persists_reconciliation_intent(self):
+        self.post.write_text('---\nstatus: "Chờ đăng"\npublish_at: "2000-01-01 12:00"\npublish_job_id: "old"\n---\nCaption\n',encoding='utf-8')
         script="import importlib.util,sys,json;sys.path.insert(0,str(__import__('pathlib').Path(sys.argv[1]).parent));s=importlib.util.spec_from_file_location('e',sys.argv[1]);e=importlib.util.module_from_spec(s);s.loader.exec_module(e);e.cancel_javis_job=lambda job: False;from cycle_schedule import apply_cycle;print(json.dumps(apply_cycle(e,'cycle','admin')))"
         result=subprocess.run([sys.executable,'-c',script,str(self.bundled)],capture_output=True,text=True,encoding='utf-8',env=self.env,timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        self.assertFalse(json.loads(result.stdout)['ok']);self.assertEqual(before,self.post.read_bytes())
+        self.assertFalse(json.loads(result.stdout)['ok']);self.assertIn(b'publish_cancel_pending',self.post.read_bytes())
 
     def test_swap_replaces_future_slot_and_returns_old_post_to_backlog(self):
         self.apply()

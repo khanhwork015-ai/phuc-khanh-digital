@@ -80,22 +80,23 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
     };
   }, [openMenuSlug]);
 
-  const load = useCallback(async (): Promise<string> => {
+  const load = useCallback(async (): Promise<{ syncedAt: string; pageCount: number }> => {
     try {
       const res = await fetch("/api/admin/fanpages/links", { cache: "no-store" });
       const json = (await res.json()) as LinksResponse;
       if (!res.ok || !json.ok) {
         setNotice({ type: "error", text: json.message ?? "Không tải được danh sách Fanpage Meta." });
-        return "";
+        return { syncedAt: "", pageCount: 0 };
       }
+      const nextPages = json.pages ?? [];
       setBrands(json.brands ?? []);
       setLoaded(true);
-      setPages(json.pages ?? []);
+      setPages(nextPages);
       setSyncedAt(json.syncedAt ?? "");
-      return json.syncedAt ?? "";
+      return { syncedAt: json.syncedAt ?? "", pageCount: nextPages.length };
     } catch {
       setNotice({ type: "error", text: "Lỗi kết nối khi tải danh sách Fanpage Meta." });
-      return "";
+      return { syncedAt: "", pageCount: 0 };
     } finally {
       setLoading(false);
     }
@@ -179,10 +180,13 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
     let tries = 0;
     const tick = async () => {
       tries += 1;
-      const now = await load();
-      if (now && now !== before) {
+      const result = await load();
+      if (result.syncedAt && result.syncedAt !== before) {
         setSyncing(false);
-        setNotice({ type: "success", text: "Đã cập nhật danh sách Fanpage mới nhất." });
+        setNotice({
+          type: "success",
+          text: `Đã cập nhật danh sách Fanpage mới nhất (${result.pageCount} Fanpage).`,
+        });
         return;
       }
       if (tries >= SYNC_POLL_MAX) {
@@ -232,6 +236,45 @@ export function FanpageLinksPanel({ onChanged }: { onChanged?: () => void }) {
           )}
         >
           {notice.text}
+        </div>
+      )}
+
+      {!loading && loaded && pages.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-line bg-canvas/50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-fg">Fanpage đã kết nối từ Meta ({pages.length})</h3>
+            <span className="text-[11px] text-fg-3">
+              {pages.filter((p) => !p.linked_slug).length} chưa gắn brand
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {pages.map((p) => {
+              const linkedBrand = p.linked_slug
+                ? brands.find((b) => b.slug === p.linked_slug)?.name || p.linked_slug
+                : "";
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-fg">{p.name}</p>
+                    <p className="font-mono text-[10px] text-fg-3">{p.id}</p>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                      linkedBrand
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300",
+                    )}
+                  >
+                    {linkedBrand ? `Đã gắn: ${linkedBrand}` : "Chưa gắn"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

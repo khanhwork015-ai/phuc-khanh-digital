@@ -1,9 +1,12 @@
 import importlib.util
+import hashlib
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -19,7 +22,7 @@ class RecallPostTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.post = self.root / "brand" / "bai-nhap" / "post.md"
         self.post.parent.mkdir(parents=True)
         self.post.write_text('---\nstatus: "Đã đăng"\npost_id: "123_456"\npublished_at: "2026-11-29"\n'
@@ -29,6 +32,12 @@ class RecallPostTests(unittest.TestCase):
         self.cancel = Mock(return_value=True)
         self.revision = Mock(return_value={"ok": True, "job_id": "revision-1"})
         self.sync = Mock()
+        self.db = self.root / 'web.sqlite'
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executescript("CREATE TABLE users(id TEXT,username TEXT,role TEXT,is_active INTEGER); CREATE TABLE sessions(id TEXT,user_id TEXT,expires_at TEXT,pin_verified_until TEXT); CREATE TABLE customers(id TEXT,javis_client_slug TEXT); CREATE TABLE content_items(javis_item_id TEXT,status TEXT,scheduled_at TEXT,client_feedback TEXT,updated_at TEXT); INSERT INTO users VALUES('u','tester','ADMIN',1); INSERT INTO customers VALUES('c','brand'); INSERT INTO content_items VALUES('brand/bai-nhap/post.md','published',NULL,NULL,NULL);")
+            db.execute("INSERT INTO sessions VALUES(?,'u','2099-01-01T00:00:00.000Z','2098-01-01T00:00:00.000Z')", (hashlib.sha256(b'qa-session').hexdigest(),))
+        session = patch.dict(os.environ, {'PK_WEB_DB_PATH':str(self.db),'PK_WEB_SESSION_TOKEN':'qa-session'})
+        session.start(); self.addCleanup(session.stop)
         patches = [patch.object(engine, "FANPAGES_DIR", self.root),
                    patch.object(engine, "get_page_info", return_value={"page_id": "123"}),
                    patch.object(engine, "cancel_javis_job", self.cancel),
@@ -79,6 +88,21 @@ class RecallPostTests(unittest.TestCase):
                 self.recall(reason=reason)
         self.remove.assert_not_called()
 
+    def test_missing_or_expired_pin_denies_before_external_or_source_mutation(self):
+        before = self.post.read_bytes()
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(PermissionError):self.recall()
+        for pin in (None, '2000-01-01T00:00:00.000Z'):
+            with self.subTest(pin=pin):
+                with closing(sqlite3.connect(self.db)) as db, db:db.execute('UPDATE sessions SET pin_verified_until=?', (pin,))
+                with self.assertRaises(PermissionError):self.recall()
+                self.assertEqual(self.post.read_bytes(), before)
+        self.remove.assert_not_called();self.cancel.assert_not_called();self.sync.assert_not_called()
+
+    def test_verified_session_cannot_claim_admin_role(self):
+        with closing(sqlite3.connect(self.db)) as db, db:db.execute("UPDATE users SET role='DIRECTOR'")
+        with self.assertRaises(PermissionError):self.recall()
+        self.remove.assert_not_called()
+
     def test_rejects_nonpublished_missing_or_mismatched_ids(self):
         for fields in [{"status": "Chờ duyệt"}, {"post_id": ""}, {"post_id": "999_456"}]:
             meta, body = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
@@ -94,6 +118,7 @@ class RecallPostTests(unittest.TestCase):
         def cancelled(job_id):
             meta, _ = engine.parse_frontmatter(self.post.read_text(encoding="utf-8"))
             self.assertEqual(meta["status"], "Chờ đăng")
+            self.assertEqual(meta.get('publish_cancel_pending'), 'job-1')
             self.assertEqual(job_id, "job-1")
             return True
         self.cancel.side_effect = cancelled
@@ -112,11 +137,13 @@ class RecallPostTests(unittest.TestCase):
 
     def test_failed_schedule_cancellation_preserves_post(self):
         self.post.write_text('---\nstatus: "Chờ đăng"\npublish_job_id: "job-1"\n---\nCaption\n', encoding="utf-8")
-        original = self.post.read_bytes()
         self.cancel.return_value = False
         with self.assertRaisesRegex(ValueError, "Chưa huỷ được lịch đăng"):
             self.recall()
-        self.assertEqual(self.post.read_bytes(), original)
+        self.assertEqual(self.meta().get('publish_cancel_pending'), 'job-1')
+        self.cancel.reset_mock()
+        with self.assertRaises(ValueError):self.recall()
+        self.cancel.assert_not_called()
         self.sync.assert_not_called()
 
     def test_approved_post_returns_to_review_without_external_schedule(self):
