@@ -5,7 +5,9 @@ import { CalendarDays, ChevronDown, Loader2, Save, Sparkles, Wand2 } from "lucid
 import { monthlyCycleEnd, formatCycleDate } from "@/lib/cycle-dates";
 
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
+import { useToast } from "@/components/ui/ToastProvider";
 import { CycleDateInput } from "./CycleDateInput";
+import { ReviewContentStudioButton } from "./ReviewContentStudioButton";
 
 type Slot = { id: string; position: number; scheduledAt: string; contentItemId: string | null; title: string | null; status: string | null };
 type Plan = { id: string; startsOn: string; endsOn: string; targetCount: number; version: number; months: number | null; forever: number; slots: Slot[]; assigned: number; published: number };
@@ -17,8 +19,9 @@ const stateLabel: Record<string, string> = { pending_review: "Chờ duyệt", pe
 const editableStatus = ["pending_review", "pending_client", "changes_requested", "approved"];
 const inputTime = (time: string) => new Date(Date.parse(time) + 7 * 3600000).toISOString().slice(0, 16);
 
-export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged, revision = 0 }: { customerId?: string; brandName?: string; onJumpToPost?: (id: string) => void; onChanged: (changedIds?: string[]) => Promise<void>; revision?: number }) {
+export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged, revision = 0,studioEnabled=false }: { customerId?: string; brandName?: string; onJumpToPost?: (id: string) => void; onChanged: (changedIds?: string[]) => Promise<void>; revision?: number;studioEnabled?:boolean }) {
   const [plans, setPlans] = useState<Plan[]>([]), [selected, setSelected] = useState("");
+  const toast = useToast();
   const selectedRef = useRef("");
   const [availablePosts, setAvailablePosts] = useState<AvailablePost[]>([]);
   const [startsOn, setStartsOn] = useState(today), [endsOn, setEndsOn] = useState(() => monthlyCycleEnd(today())), [target, setTarget] = useState(10);
@@ -105,16 +108,23 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
   async function submit(action: "save" | "apply") {
     if (!customerId || busy || (action === "apply" && !current)) return;
     setBusy(true); setMessage("");
+    const tid = toast.loading(action === "save" ? "Đang lưu kế hoạch…" : "Đang áp dụng kế hoạch…");
     try {
       const response = await fetch("/api/review/cycles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, customerId,
         ...(action === "save" ? { id: selected || undefined, startsOn, endsOn, months: current && current.months === null && startsOn === current.startsOn && endsOn === current.endsOn ? undefined : months, forever, targetCount: target, version: current?.version } : { id: selected }) }) });
       const data = await response.json();
-      setMessage(data.message ?? "Không xử lý được kế hoạch.");
-      if (!response.ok || !data.ok) return;
+      const msg = data.message ?? "Không xử lý được kế hoạch.";
+      setMessage(msg);
+      if (!response.ok || !data.ok) { toast.update(tid, { type: "error", title: "Thao tác thất bại", description: msg }); return; }
       setPlans((previous) => [data.cycle, ...previous.filter((plan) => plan.id !== data.cycle.id)]); select(data.cycle);
       if (Array.isArray(data.availablePosts)) setAvailablePosts(data.availablePosts);
       await onChanged();
-    } catch { setMessage("Chưa xác nhận được kết quả. Tải lại kế hoạch trước khi thử lại."); }
+      toast.update(tid, { type: "success", title: msg });
+    } catch {
+      const msg = "Chưa xác nhận được kết quả. Tải lại kế hoạch trước khi thử lại.";
+      setMessage(msg);
+      toast.update(tid, { type: "error", title: "Lỗi lưu kế hoạch", description: msg });
+    }
     finally { setBusy(false); }
   }
   async function createContent(event: React.FormEvent<HTMLFormElement>) {
@@ -137,24 +147,31 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
     event.preventDefault();
     if (!customerId || !current || !replaceSlot || !replacePostId || replaceBusy) return;
     setReplaceBusy(true); setReplaceError(""); setMessage("");
+    const tid = toast.loading("Đang cập nhật bài trong kế hoạch…");
     try {
       const response = await fetch("/api/review/cycles", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "replace", customerId, id: current.id, slotId: replaceSlot.id, contentItemId: replacePostId, version: current.version }) });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message ?? "Không đổi được bài trong kế hoạch.");
-      setMessage(data.message ?? "Đã đổi bài trong kế hoạch.");
+      const okMsg = data.message ?? "Đã đổi bài trong kế hoạch.";
+      setMessage(okMsg);
       setPlans((previous) => previous.map((plan) => plan.id === data.cycle.id ? data.cycle : plan));
       select(data.cycle);
       setAvailablePosts(Array.isArray(data.availablePosts) ? data.availablePosts : []);
       setReplaceSlot(null); setReplacePostId(""); setReplaceError("");
       await onChanged();
-    } catch (error) { setReplaceError(error instanceof Error ? error.message : "Chưa xác nhận được kết quả đổi bài."); }
-    finally { setReplaceBusy(false); }
+      toast.update(tid, { type: "success", title: okMsg });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Chưa xác nhận được kết quả đổi bài.";
+      setReplaceError(msg);
+      toast.update(tid, { type: "error", title: "Không đổi được bài", description: msg });
+    } finally { setReplaceBusy(false); }
   }
   async function moveContent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!customerId || !current || !moveSlot || !moveTime || moveBusy) return;
     setMoveBusy(true); setMoveError("");
+    const tid = toast.loading("Đang lưu lịch mới…");
     try {
       const response = await fetch("/api/review/cycles", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "move", customerId, id: current.id, slotId: moveSlot.id, contentItemId: moveSlot.contentItemId ?? undefined, scheduledAt: moveTime, version: current.version }) });
@@ -165,8 +182,12 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
       setAvailablePosts(Array.isArray(data.availablePosts) ? data.availablePosts : []);
       setMessage(data.message); setMoveSlot(null);
       await onChanged(Array.isArray(data.items) ? data.items.map((item: { id: string }) => item.id) : []);
-    } catch (error) { setMoveError(error instanceof Error ? error.message : "Chưa xác nhận được lịch mới. Đóng cửa sổ và tải lại kế hoạch trước khi thử lại."); }
-    finally { setMoveBusy(false); }
+      toast.update(tid, { type: "success", title: data.message ?? "Đã lưu lịch mới." });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Chưa xác nhận được lịch mới. Đóng cửa sổ và tải lại kế hoạch trước khi thử lại.";
+      setMoveError(msg);
+      toast.update(tid, { type: "error", title: "Không đổi được lịch", description: msg });
+    } finally { setMoveBusy(false); }
   }
   if (!customerId) return <div className="rounded-xl border border-accent/25 bg-accent/5 px-4 py-3 text-sm text-fg-2"><CalendarDays aria-hidden="true" className="mr-2 inline text-accent" size={16} />Chọn một Brand trong bộ lọc để xem kế hoạch chu kỳ.</div>;
   return <section aria-label={`Kế hoạch chu kỳ ${brandName ?? "Brand"}`} className="space-y-4 rounded-2xl border border-accent/25 bg-surface p-4 sm:p-5">
@@ -197,7 +218,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !startsOn || !endsOn || !target} onClick={() => void submit("save")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-xs font-semibold text-fg disabled:opacity-40"><Save aria-hidden="true" size={14} />Lưu kế hoạch</button>
         <button type="button" disabled={busy || !current || current.endsOn < today() || startsOn !== current.startsOn || endsOn !== current.endsOn || target !== current.targetCount || forever !== Boolean(current.forever) || (current.months !== null && months !== current.months)} onClick={() => void submit("apply")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-40"><Wand2 aria-hidden="true" size={14} />{busy ? "Đang xử lý…" : "Sắp đều trong chu kỳ"}</button>
-        <button type="button" onClick={() => { setGenerationError(""); setCreateOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-4 text-xs font-bold text-accent hover:bg-accent/15"><Sparkles aria-hidden="true" size={14} />Tạo bài</button>
+        {studioEnabled&&customerId?<ReviewContentStudioButton key={customerId} customerId={customerId} brandName={brandName} onChanged={()=>onChanged()} compact/>:<button type="button" onClick={() => { setGenerationError(""); setCreateOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-4 text-xs font-bold text-accent hover:bg-accent/15"><Sparkles aria-hidden="true" size={14} />Tạo bài</button>}
       </div>
       {generationError && <p role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{generationError}</p>}
       {message && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 p-3 text-sm text-fg"><p role="status" aria-live="polite">{message}</p><button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-lg border border-line px-3 text-xs text-fg-2">Tải lại kế hoạch</button></div>}
@@ -227,7 +248,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
     </>}
     </m.div>}
     </AnimatePresence>
-    <dialog ref={moveDialogRef} aria-label="Đổi lịch trong kế hoạch" onCancel={(event) => { event.preventDefault(); if (!moveBusy) setMoveSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !moveBusy) setMoveSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={moveDialogRef} aria-label="Đổi lịch trong kế hoạch" onCancel={(event) => { event.preventDefault(); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={moveContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-bold">Đổi lịch trong kế hoạch</h3><p className="mt-1 break-words text-sm text-fg-2">{moveSlot?.title ?? (moveSlot ? `Chỗ trống #${moveSlot.position + 1} · chưa có bài` : "")}</p></div><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} aria-label="Đóng cửa sổ đổi lịch" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-50"><span aria-hidden="true">×</span></button></div>
         {moveSlot?.contentItemId && <div><label htmlFor="cycle-target-slot" className="block text-sm font-medium">Chuyển sang chỗ có sẵn</label><SelectDropdown id="cycle-target-slot" ariaLabel="Chỗ đích trong kế hoạch" value={targetSlot?.id ?? ""} disabled={moveBusy} onChange={(id) => { const slot = current?.slots.find((slot) => slot.id === id); if (slot) setMoveTime(inputTime(slot.scheduledAt)); setMoveError(""); }}
@@ -240,7 +261,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
         <div className="flex justify-end gap-2 border-t border-line pt-4"><button type="button" disabled={moveBusy} onClick={() => setMoveSlot(null)} className="min-h-11 rounded-lg border border-line px-4 text-xs font-semibold text-fg-2 disabled:opacity-50">Hủy</button><button type="submit" disabled={moveBusy || !moveTime || Boolean(moveSlot && inputTime(moveSlot.scheduledAt) === moveTime)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-bold text-canvas disabled:opacity-50">{moveBusy && <Loader2 aria-hidden="true" size={14} className="animate-spin" />}{moveBusy ? "Đang lưu…" : targetSlot?.contentItemId ? "Xác nhận hoán đổi" : "Lưu lịch mới"}</button></div>
       </form>
     </dialog>
-    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={(event) => { event.preventDefault(); if (!createBusy) setCreateOpen(false); }} onClick={(event) => { if (event.target === event.currentTarget && !createBusy) setCreateOpen(false); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={dialogRef} aria-label="Tạo bài cho Brand" onCancel={(event) => { event.preventDefault(); }} className="m-auto w-[min(92vw,34rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={createContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Tạo bài · {brandName}</h3><p className="mt-1 text-xs leading-relaxed text-fg-2">Giao việc cho Cộng sự Sản xuất Content. Bài sẽ được đưa vào giao diện duyệt khi Javis đồng bộ xong.</p></div>
           <button type="button" disabled={createBusy} onClick={() => setCreateOpen(false)} aria-label="Đóng cửa sổ tạo bài" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 hover:text-fg disabled:opacity-40"><span aria-hidden="true">×</span></button></div>
@@ -259,7 +280,7 @@ export function CyclePlanPanel({ customerId, brandName, onJumpToPost, onChanged,
         </div>
       </form>
     </dialog>
-    <dialog ref={replaceDialogRef} aria-label={replaceSlot?.contentItemId ? "Đổi bài trong kế hoạch" : "Chọn bài vào chỗ trống"} onCancel={(event) => { event.preventDefault(); if (!replaceBusy) setReplaceSlot(null); }} onClick={(event) => { if (event.target === event.currentTarget && !replaceBusy) setReplaceSlot(null); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
+    <dialog ref={replaceDialogRef} aria-label={replaceSlot?.contentItemId ? "Đổi bài trong kế hoạch" : "Chọn bài vào chỗ trống"} onCancel={(event) => { event.preventDefault(); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={replaceContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

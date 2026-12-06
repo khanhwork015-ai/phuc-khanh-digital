@@ -2,12 +2,14 @@
 
 import { Loader2, RefreshCw, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ReviewContentStudioButton } from "./ReviewContentStudioButton";
 
-type Props = { customerId: string; brandName?: string; onChanged: () => Promise<void> };
+type Props = { customerId: string; brandName?: string; onChanged: () => Promise<void>; studioEnabled?:boolean };
 type Progress = { creating: number; created: number };
 type GenerationRequest = { requestId: string; customerId: string; count: number; note: string };
 
 export function CreateContentButton(props: Props) {
+  if(props.studioEnabled)return <ReviewContentStudioButton key={props.customerId} customerId={props.customerId} brandName={props.brandName} onChanged={props.onChanged}/>;
   return <BrandContentCreator key={props.customerId} {...props} />;
 }
 
@@ -101,8 +103,7 @@ function BrandContentCreator({ customerId, brandName, onChanged }: Props) {
       <span className="text-[10px] font-normal tabular-nums text-fg-2">Đang tạo {progress.creating} · Đã xong {progress.created}</span>
     </button>
     <dialog ref={dialogRef} aria-label={`Tạo bài cho ${brandName ?? "Brand"}`}
-      onCancel={(event) => { event.preventDefault(); if (!busy) setOpen(false); }}
-      onClick={(event) => { if (event.target === event.currentTarget && !busy) setOpen(false); }}
+      onCancel={(event) => { event.preventDefault(); }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100vw-2rem),34rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/70">
       <form onSubmit={createContent} className="space-y-4 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">

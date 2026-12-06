@@ -5,6 +5,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ActionResult, type ReviewAction } from "@/components/content/PostReviewModal";
+import { useToast } from "@/components/ui/ToastProvider";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { scheduleError } from "@/lib/publish-policy";
@@ -80,9 +81,10 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
   const [dateDraft, setDateDraft] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerMonth, setPickerMonth] = useState(() => (savedValue ? savedValue.slice(0, 7) : vietnamDateKey(Date.now())!.slice(0, 7)));
-  const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
   const invalidDate = dateDraft !== null && !parseCycleDate(dateDraft);
   const value = datePart && timePart ? `${datePart}T${timePart}` : "";
   const todayKey = vietnamDateKey(Date.now()) ?? "";
@@ -108,22 +110,34 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
     if (busy || !value) return;
     setBusy(true);
     setError(null);
+    const tid = toast.loading("Đang lưu lịch đăng…");
     try {
       const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt: value }),
       });
       const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
-      if (!response.ok || !result.ok) { setError(result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại."); return; }
-      await onSaved(result.message ?? "Đã lưu lịch đăng.");
-    } catch { setError("Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại."); }
+      if (!response.ok || !result.ok) {
+        const msg = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        setError(msg);
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: msg });
+        return;
+      }
+      const okMsg = result.message ?? "Đã lưu lịch đăng.";
+      await onSaved(okMsg);
+      toast.update(tid, { type: "success", title: okMsg });
+    } catch {
+      const msg = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      setError(msg);
+      toast.update(tid, { type: "error", title: "Lỗi lưu lịch", description: msg });
+    }
     finally { setBusy(false); }
   }
-  return <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2 rounded-xl border border-line bg-canvas/80 p-3">
+  return <form ref={pickerRef} onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2 rounded-xl border border-line bg-canvas/80 p-3">
     <label htmlFor={`schedule-${item.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
       <CalendarClock size={14} className="text-accent" aria-hidden="true" />Lịch đăng · Giờ Việt Nam
     </label>
     <div className="flex flex-wrap items-center gap-2">
-      <div ref={pickerRef} className="relative flex min-h-11 min-w-36 flex-1 items-center rounded-lg border border-line bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+      <div className="relative flex min-h-11 min-w-36 flex-1 items-center rounded-lg border border-line bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
         <input id={`schedule-${item.id}`} type="text" autoComplete="off" placeholder="dd/mm/yyyy" maxLength={10} required disabled={busy}
           aria-invalid={invalidDate || undefined}
           value={dateDraft ?? formatCycleDate(datePart)}
@@ -153,6 +167,16 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
           <CalendarDays aria-hidden="true" size={16} />
         </button>
 
+
+      </div>
+      <input type="time" aria-label="Giờ đăng" required value={timePart} disabled={busy}
+        onChange={(event) => { setTimePart(event.target.value); setError(null); }}
+        className="min-h-11 w-36 shrink-0 rounded-lg border border-line bg-surface px-2.5 text-sm tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
+      <button type="submit" disabled={busy || !value || value === savedValue}
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
+        {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Đang lưu…" : "Lưu lịch"}
+      </button>
+    </div>
         <AnimatePresence>
           {pickerOpen && (
             <m.div
@@ -160,7 +184,8 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.98 }}
               transition={{ duration: 0.16, ease: easeOutExpo }}
-              className="absolute left-0 top-full z-40 mt-1.5 w-72 rounded-xl border border-line-strong bg-surface p-3 shadow-2xl"
+              role="group" aria-label="Lịch chọn ngày đăng"
+              className="w-full max-w-72 rounded-xl border border-line-strong bg-surface p-3 shadow-xl"
             >
               <div className="mb-2.5 flex items-center justify-between gap-1">
                 <button
@@ -194,6 +219,7 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
                     <button
                       key={day.key}
                       type="button"
+                      aria-label={"Chọn ngày "+formatCycleDate(day.key)}
                       onClick={() => {
                         setDateDraft(null);
                         setDatePart(day.key);
@@ -244,15 +270,6 @@ function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (mes
             </m.div>
           )}
         </AnimatePresence>
-      </div>
-      <input type="time" aria-label="Giờ đăng" required value={timePart} disabled={busy}
-        onChange={(event) => { setTimePart(event.target.value); setError(null); }}
-        className="min-h-11 w-36 shrink-0 rounded-lg border border-line bg-surface px-2.5 text-sm tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
-      <button type="submit" disabled={busy || !value || value === savedValue}
-        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
-        {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Đang lưu…" : "Lưu lịch"}
-      </button>
-    </div>
     {invalidDate && <p role="alert" className="text-xs text-red-300">Nhập ngày hợp lệ theo dd/mm/yyyy.</p>}
     <p className="text-[11px] leading-relaxed text-fg-2">Mỗi Fanpage cách ít nhất 4 giờ giữa hai bài. Lưu lịch trước khi duyệt.</p>
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
@@ -263,14 +280,17 @@ export function ContentQueueClient({
   canEdit = false,
   mode = "connected",
   initialFilter,
+  studioEnabled=false,
 }: {
   canEdit?: boolean;
   isAdmin?: boolean;
   mode?: "connected" | "demo" | "all";
   initialFilter?: string;
+  studioEnabled?: boolean;
 }) {
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
+  const toast = useToast();
   const [items, setItems] = useState<ContentRow[]>([]);
   const requestVersion = useRef(0);
   const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string; editable?: boolean }>>([]);
@@ -496,15 +516,27 @@ export function ContentQueueClient({
     if (scheduling || !activeCustomerId || !activeBrand?.editable) return;
     setScheduling(true);
     setScheduleFailure(null);
+    const tid = toast.loading("Đang xếp lịch tự động…");
     try {
       const response = await fetch("/api/admin/content/schedule-all", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerId: activeCustomerId }),
       });
       const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
-      if (!response.ok || !result.ok) { setScheduleFailure(result.message ?? "Không xếp được lịch. Hãy làm mới và thử lại."); return; }
-      setNotice(result.message ?? "Đã xếp lịch cho Brand.");
+      if (!response.ok || !result.ok) {
+        const msg = result.message ?? "Không xếp được lịch. Hãy làm mới và thử lại.";
+        setScheduleFailure(msg);
+        toast.update(tid, { type: "error", title: "Không xếp được lịch", description: msg });
+        return;
+      }
+      const okMsg = result.message ?? "Đã xếp lịch cho Brand.";
+      setNotice(okMsg);
       await loadContent(true);
-    } catch { setScheduleFailure("Chưa xác nhận được kết quả xếp lịch. Làm mới để kiểm tra trước khi thử lại."); }
+      toast.update(tid, { type: "success", title: okMsg });
+    } catch {
+      const msg = "Chưa xác nhận được kết quả xếp lịch. Làm mới để kiểm tra trước khi thử lại.";
+      setScheduleFailure(msg);
+      toast.update(tid, { type: "error", title: "Lỗi xếp lịch tự động", description: msg });
+    }
     finally { setScheduling(false); }
   }
 
@@ -580,7 +612,7 @@ export function ContentQueueClient({
         </div>
         <div className="grid grid-cols-2 items-start gap-2 self-end rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col sm:items-stretch">
         <BrandKitButton customerId={activeCustomerId} customerSlug={effectiveBrandFilter || null} />
-        {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} />}
+        {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} studioEnabled={studioEnabled} />}
         {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
           onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3.5 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">

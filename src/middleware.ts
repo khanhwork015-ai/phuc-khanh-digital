@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth-constants";
 import { allowedSurfaceApi, appSurface, approvalUrl, removedDashboardPage } from "@/lib/app-surface";
+import { studioEnabledFor } from "@/lib/studio-flags";
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -28,7 +29,7 @@ export function middleware(req: NextRequest) {
   if (surface === "approval" && (pathname === "/" || isDashboard || pathname === "/portal")) {
     return NextResponse.redirect(new URL("/review", publicOrigin));
   }
-  if (surface === "dashboard" && (pathname === "/" || pathname === "/review" || pathname === "/portal" || removedDashboardPage(pathname))) {
+  if (surface === "dashboard" && (pathname === "/" || pathname === "/review" || pathname === "/portal" || removedDashboardPage(pathname, studioEnabledFor()))) {
     return NextResponse.redirect(new URL(pathname === "/" ? "/dashboard" : approvalUrl(), publicOrigin));
   }
 
