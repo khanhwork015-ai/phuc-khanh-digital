@@ -14,7 +14,7 @@ import { brandAvatar } from "@/lib/brand-avatar";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
 import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
-import { calendarMonthDays, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
+import { calendarMonthDays, calendarScheduleForDate, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
 import { formatVietnamSchedule } from "@/lib/auto-schedule";
 import { formatCycleDate, parseCycleDate } from "@/lib/cycle-dates";
 import type { PostContentEdit } from "@/lib/approval-bridge";
@@ -434,6 +434,10 @@ export function ContentQueueClient({
       );
     });
   }, [scopedItems, effectiveBrandFilter, search]);
+  const calendarItems = useMemo(() => brandAndSearchFiltered.map((item) => ({
+    ...item,
+    canSchedule: canEdit && !isDemo && item.editable && item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status),
+  })), [brandAndSearchFiltered, canEdit, isDemo]);
 
   const filtered = useMemo(
     () =>
@@ -538,6 +542,35 @@ export function ContentQueueClient({
       toast.update(tid, { type: "error", title: "Lỗi xếp lịch tự động", description: msg });
     }
     finally { setScheduling(false); }
+  }
+
+  async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
+    const item = brandAndSearchFiltered.find((row) => row.id === itemId);
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || !["approved", "scheduled"].includes(item.status))
+      return { ok: false, message: "Chỉ xếp lịch được bài đã duyệt và được cấp quyền thao tác." };
+    if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
+    const tid = toast.loading("Đang lưu lịch đăng…");
+    try {
+      const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt }),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) {
+        const message = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: message });
+        return { ok: false, message };
+      }
+      const message = result.message ?? "Đã cập nhật lịch đăng.";
+      setNotice(message);
+      await loadContent(true);
+      toast.update(tid, { type: "success", title: message });
+      return { ok: true, message };
+    } catch {
+      const message = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      toast.update(tid, { type: "error", title: "Lỗi kết nối", description: message });
+      return { ok: false, message };
+    }
   }
 
   async function saveContent(item: ContentRow, edit: PostContentEdit): Promise<ActionResult> {
@@ -801,7 +834,7 @@ export function ContentQueueClient({
         </div>
       </div>
 
-      <ContentCalendar items={brandAndSearchFiltered} onSelect={setSelectedId} loading={loading} />
+      <ContentCalendar items={calendarItems} onSelect={setSelectedId} onSchedule={scheduleFromCalendar} loading={loading} />
       {canEdit && !isDemo && !loading && !activeBrand && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
 
       {loading ? (
