@@ -3,7 +3,8 @@ import { getSqliteDb } from "@/db/sqlite";
 import { createCustomerSchema } from "@/lib/admin-schemas";
 import type { ContractStatus } from "@/db/types";
 import { requireCustomerManageApi, requireDashboardReadApi } from "@/lib/api-auth";
-import { syncFromJavisLocalDir, upsertCustomerToJavisMarkdown } from "@/lib/javis-fs";
+import { flushCustomerSourceChanges, syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { customerSourceSyncWarning, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
 import { leadPlanLabels } from "@/lib/lead-fields";
 import { canAccessCustomer } from "@/lib/fanpage-access";
 
@@ -28,11 +29,13 @@ export async function GET() {
   const auth = await requireDashboardReadApi();
   if (!auth.ok) return auth.response;
 
-  await syncFromJavisLocalDir();
+  let syncWarning: string | undefined;
+  try { const sync = await syncFromJavisLocalDir(); syncWarning = sync.syncWarning || sync.error; }
+  catch { syncWarning = "Không đọc được dữ liệu Javis. Danh sách đang hiển thị dữ liệu đã lưu trên hệ thống."; }
   const db = getSqliteDb();
   const rows = (db.prepare(`SELECT ${selectCols} FROM customers ORDER BY created_at DESC`).all() as Array<{ id: string }>)
     .filter((row) => canAccessCustomer(auth.user, row.id));
-  return NextResponse.json({ ok: true, customers: rows });
+  return NextResponse.json({ ok: true, customers: rows, syncWarning: syncWarning || customerSourceSyncWarning(db) });
 }
 
 export async function POST(req: Request) {
@@ -68,7 +71,9 @@ export async function POST(req: Request) {
       .replace(/^-|-$/g, "") ||
     code.toLowerCase();
 
+  let transaction = false;
   try {
+    db.exec("BEGIN IMMEDIATE"); transaction = true;
     db.prepare(
       `INSERT INTO customers
        (id, code, javis_client_slug, full_name, business_name, phone, email, fanpage_url, plan, source, contract_status, monthly_fee, notes, require_customer_approval, created_at, updated_at)
@@ -91,20 +96,22 @@ export async function POST(req: Request) {
       now,
     );
 
-    upsertCustomerToJavisMarkdown({
+    queueCustomerSourceUpsert(db, {
       slug,
       businessName: parsed.data.businessName,
       contractStatus: parsed.data.contractStatus as ContractStatus,
       contractSummary: leadPlanLabels[parsed.data.plan],
       notes: parsed.data.notes || null,
     });
-
-    const customer = db.prepare(`SELECT ${selectCols} FROM customers WHERE id = ?`).get(id);
-    return NextResponse.json({ ok: true, customer }, { status: 201 });
+    db.exec("COMMIT"); transaction = false;
   } catch {
+    if (transaction) db.exec("ROLLBACK");
     return NextResponse.json(
       { ok: false, message: "Không thể tạo khách hàng. Kiểm tra lại slug Javis có bị trùng không." },
       { status: 400 },
     );
   }
+  flushCustomerSourceChanges(db);
+  const customer = db.prepare(`SELECT ${selectCols} FROM customers WHERE id = ?`).get(id);
+  return NextResponse.json({ ok: true, customer, syncWarning: customerSourceSyncWarning(db, slug) }, { status: 201 });
 }

@@ -98,6 +98,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
     replaceUserCustomers(db, id, nextCustomerIds);
 
+    if (parsed.data.resetPin) {
+      db.prepare("UPDATE sessions SET pin_verified_until=NULL WHERE user_id=?").run(id);
+    }
+
     if (parsed.data.isActive === false || parsed.data.newPassword || parsed.data.role !== undefined || parsed.data.customerIds !== undefined) {
       db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
     }

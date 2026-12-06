@@ -33,6 +33,7 @@ export type BridgePost = {
   edit_requested_by_role: string;
   publish_at: string;
   publish_job_id: string;
+  publish_cancel_pending?: string;
   schedule_error: string;
   post_id: string;
   published_at: string;
@@ -152,7 +153,7 @@ export type EngineHistorySource = {
   ok: boolean;
   truncated?: boolean;
   events: Array<{ eventKey: string; occurredAt: string; actorName: string; action: string; file: string; detail: string }>;
-  posts: Array<{ file: string; brandSlug: string; brandName: string; title: string; creator: string; isAi: boolean; createdAt: string }>;
+  posts: Array<{ file: string; brandSlug: string; brandName: string; title: string; creator: string; isAi: boolean; createdAt: string; generationRequestId?: string }>;
 };
 
 export async function readEngineHistory(after = 0, auditOnly = false): Promise<EngineHistorySource> {
@@ -201,6 +202,7 @@ export async function decideBridgePost(input: {
           ...(input.action === "recall" ? ["--reason", input.feedback ?? ""] : [])],
         input.action === "recall" ? 120_000 : 60_000,
         path.join(process.cwd(), "tools", "approval-ui", input.action === "recall" ? "recall_post.py" : "delete_post.py"),
+        true,
       )) as BridgeDecisionResult;
     }
     const res = (await runEngine(args, 60_000, undefined, true)) as BridgeDecisionResult;
@@ -339,9 +341,9 @@ export async function moveBridgeCyclePost(input: { contentItemId: string; schedu
   finally { invalidateBridgeCache(); }
 }
 
-export type ContentGenerationJob = { ok: boolean; id?: string; error?: string };
+export type ContentGenerationJob = { ok: boolean; id?: string; error?: string; outcome: "accepted" | "rejected" | "unknown" };
 export async function queueBridgeContent(input: { requestId: string; customerId: string; brandSlug: string; brandName: string; count: number; note: string }) {
   const binding = getApprovalEngineBinding();
   return await runEngine(["--server", binding.server, "--runtime-server", binding.runtimeServer], 30_000,
-    path.join(process.cwd(), "tools", "approval-ui", "queue_content.py"), false, JSON.stringify(input)) as ContentGenerationJob;
+    path.join(process.cwd(), "tools", "approval-ui", "queue_content.py"), true, JSON.stringify(input)) as ContentGenerationJob;
 }

@@ -19,7 +19,7 @@ function fixture(audience = "admin") {
   const cache = new Map<string, { exports: Record<string, unknown> }>();
   const overrides: Record<string, unknown> = {
     "@/db/sqlite": { getSqliteDb: () => db },
-    "@/lib/auth": { getSessionUser: async () => state.session ? { username: "editor", role: state.role, customerIds: state.customerIds } : null },
+    "@/lib/auth": { getSessionUser: async () => state.session ? { username: "editor", pinVerifiedUntil: new Date(Date.now()+600_000).toISOString(), role: state.role, customerIds: state.customerIds } : null },
     "@/lib/approval-bridge": { updateBridgePost: async (...args: unknown[]) => { state.calls.push(args); return state.result; } },
     "@/lib/javis-fs": { syncFromJavisLocalDir: async () => { state.syncs++; } },
     "@/lib/activity-engine": { engineAuditOffset: () => 0, recordContentActivity: async () => {} },

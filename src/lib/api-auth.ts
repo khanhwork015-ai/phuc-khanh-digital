@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { UserRole } from "@/db/types";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
 import { canManageBrandAssets, canManageContent, canManageCustomers, isDashboardRole } from "@/lib/permissions";
+import { isPinVerifiedUntil } from "@/lib/pin-session";
 
 export async function requireSessionApi(): Promise<
   { ok: true; user: SessionUser } | { ok: false; response: NextResponse }
@@ -12,6 +13,12 @@ export async function requireSessionApi(): Promise<
     return {
       ok: false,
       response: NextResponse.json({ ok: false, message: "Vui lòng đăng nhập để tiếp tục." }, { status: 401 }),
+    };
+  }
+  if (!isPinVerifiedUntil(user.pinVerifiedUntil)) {
+    return {
+      ok: false,
+      response: NextResponse.json({ ok: false, code: "PIN_REQUIRED", message: "Vui lòng xác nhận mã PIN để tiếp tục." }, { status: 403 }),
     };
   }
   return { ok: true, user };

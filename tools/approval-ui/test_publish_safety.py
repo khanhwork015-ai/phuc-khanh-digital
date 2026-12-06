@@ -91,6 +91,30 @@ class PublishSafetyTests(unittest.TestCase):
         self.assertTrue(meta['publishing_started_at'])
         self.assertFalse(e.cli_prepare_publish('brand/bai-nhap/one.md','valid')['ok'])
 
+    def test_legacy_force_flag_cannot_bypass_recent_publish_or_uncertain_result(self):
+        meta, body=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
+        meta['publish_force_now']='1';e.write_post(self.post,meta,body)
+        self.other(status='Đã đăng',published_at=self.fmt(self.now-timedelta(hours=1)))
+        with patch.object(e,'create_javis_job',return_value={'ok':True,'id':'new'}), patch.object(e,'chat_id_from_sop',return_value='test'), patch.object(e.subprocess,'run',side_effect=self.clean):
+            self.assertTrue(e.cli_prepare_publish('brand/bai-nhap/one.md','valid').get('deferred'))
+        self.other(status='Chờ đăng',publish_at=self.fmt(self.now),publish_uncertain='1')
+        meta.update(publish_at=self.fmt(self.now-timedelta(minutes=1)),publish_token='valid');e.write_post(self.post,meta,body)
+        with patch.object(e.subprocess,'run',side_effect=self.clean) as cleaner:
+            self.assertFalse(e.cli_prepare_publish('brand/bai-nhap/one.md','valid')['ok']); cleaner.assert_not_called()
+
+    def test_publish_now_obeys_gap_before_cancelling_old_job(self):
+        self.other(status='Đã đăng',published_at=self.fmt(self.now-timedelta(hours=1)))
+        with patch.object(e,'cancel_javis_job') as cancel, patch.object(e,'create_javis_job') as create:
+            self.assertFalse(e.publish_now_admin(self.post,'admin')['ok']);cancel.assert_not_called();create.assert_not_called()
+
+    def test_valid_worker_token_cannot_bypass_pending_cancel_or_uncertain_self(self):
+        meta,body=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
+        for marker,value in [('publish_cancel_pending','old-job'),('publish_uncertain','1')]:
+            with self.subTest(marker=marker):
+                e.write_post(self.post,{**meta,'publish_force_now':'1',marker:value},body)
+                with patch.object(e.subprocess,'run',side_effect=self.clean) as cleaner,patch.object(e,'create_javis_job') as create:
+                    self.assertFalse(e.cli_prepare_publish('brand/bai-nhap/one.md','valid')['ok']);cleaner.assert_not_called();create.assert_not_called()
+
     def test_schedule_change_revalidates_and_preserves_customer_review(self):
         self.write(status='Chờ khách duyệt', scheduled_at=self.fmt(self.now-timedelta(hours=1)))
         self.assertFalse(e.set_post_schedule('brand/bai-nhap/one.md', self.fmt(self.now-timedelta(hours=1)), 'Admin')['ok'])
@@ -116,6 +140,19 @@ class PublishSafetyTests(unittest.TestCase):
         self.assertNotIn('publish_token',output); self.assertNotIn('Caption',output)
         self.assertEqual(result['minimum_gap_hours'],4)
 
+    def test_audit_reports_pending_cancel_uncertain_and_schedule_warnings_safely(self):
+        import json
+        meta,body=e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
+        for field,value in [('publish_cancel_pending','private-job'),('publish_uncertain','1'),('schedule_error','private-token response')]:
+            with self.subTest(field=field):
+                e.write_post(self.post,{**meta,field:value},body)
+                before=self.post.read_bytes();result=e.audit_publishing()
+                self.assertEqual(result['problem_count'],1)
+                self.assertTrue(any('đối soát' in warning for warning in result['posts'][0]['problems']))
+                output=json.dumps(result,ensure_ascii=False)
+                for private in ('private-job','private-token','Caption','publish_token'):self.assertNotIn(private,output)
+                self.assertEqual(self.post.read_bytes(),before)
+
     def test_cli_cannot_claim_admin_role_without_web_session(self):
         with patch.dict(e.os.environ, {}, clear=True):
             with self.assertRaises(PermissionError): e.require_web_actor('brand/bai-nhap/one.md','admin','admin')
@@ -123,9 +160,9 @@ class PublishSafetyTests(unittest.TestCase):
         import sqlite3
         db_path=self.root/'web.sqlite'
         with closing(sqlite3.connect(db_path)) as db, db:
-            db.executescript("CREATE TABLE users (id TEXT, username TEXT, role TEXT, is_active INTEGER); CREATE TABLE sessions (id TEXT, user_id TEXT, expires_at TEXT); CREATE TABLE customers (id TEXT, javis_client_slug TEXT); CREATE TABLE user_fanpage_access (user_id TEXT, customer_id TEXT);")
+            db.executescript("CREATE TABLE users (id TEXT, username TEXT, role TEXT, is_active INTEGER); CREATE TABLE sessions (id TEXT, user_id TEXT, expires_at TEXT, pin_verified_until TEXT); CREATE TABLE customers (id TEXT, javis_client_slug TEXT); CREATE TABLE user_fanpage_access (user_id TEXT, customer_id TEXT);")
             db.execute("INSERT INTO users VALUES ('u','mod','MODERATOR',1)")
-            db.execute("INSERT INTO sessions VALUES (?, 'u', '2099-01-01T00:00:00.000Z')", (e.hashlib.sha256(b'session').hexdigest(),))
+            db.execute("INSERT INTO sessions VALUES (?, 'u', '2099-01-01T00:00:00.000Z', '2098-01-01T00:00:00.000Z')", (e.hashlib.sha256(b'session').hexdigest(),))
             db.execute("INSERT INTO customers VALUES ('c','brand')")
         with patch.dict(e.os.environ, {'PK_WEB_SESSION_TOKEN':'session','PK_WEB_DB_PATH':str(db_path)}):
             with self.assertRaises(PermissionError): e.require_web_actor('brand/bai-nhap/one.md','mod','admin')

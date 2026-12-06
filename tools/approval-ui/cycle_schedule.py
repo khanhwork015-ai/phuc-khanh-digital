@@ -5,10 +5,13 @@ from pathlib import Path
 import hashlib
 import os
 import sqlite3
+from web_session import require_verified_pin
+from calendar_schedule import audit_safely
 
 
 def read_web_actor(db, customer_id, actor):
     token=os.environ.get('PK_WEB_SESSION_TOKEN','')
+    require_verified_pin(db, hashlib.sha256(token.encode()).hexdigest())
     now=datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
     user=db.execute('SELECT u.id,u.username,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.is_active=1', (hashlib.sha256(token.encode()).hexdigest(),now)).fetchone() if token else None
     if not user or user['username']!=actor or user['role'] not in ('ADMIN','DIRECTOR','MODERATOR'):
@@ -72,7 +75,7 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
             candidate_state=mapping.get(e.normalize_status(str(candidate_meta.get('status') or '')),candidate['status'])
             if candidate_state!=candidate['status'] or candidate_state not in ('pending_review','pending_client','approved'):
                 raise ValueError('Trạng thái bài dự bị vừa thay đổi. Tải lại danh sách bài.')
-            if candidate_meta.get('publishing_started_at') or candidate_meta.get('post_id') or candidate_meta.get('published_at'):
+            if any(candidate_meta.get(key) for key in ('publishing_started_at','publish_cancel_pending','publish_uncertain','post_id','published_at')):
                 raise ValueError('Bài dự bị đã bắt đầu đăng hoặc đã đăng; không thể chọn.')
 
             old=None;old_target=None;old_meta=None;old_body='';old_state=None
@@ -87,11 +90,14 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
                 if old['status']=='published' or old_state=='published':raise ValueError('Bài đã đăng không thể đổi khỏi kế hoạch.')
                 if old_state not in ('pending_review','pending_client','approved','scheduled'):
                     raise ValueError('Trạng thái bài hiện tại không cho phép đổi khỏi kế hoạch.')
-                if old_meta.get('publishing_started_at') or old_meta.get('post_id') or old_meta.get('published_at'):
+                if any(old_meta.get(key) for key in ('publishing_started_at','publish_cancel_pending','publish_uncertain','post_id','published_at')):
                     raise ValueError('Bài hiện tại đang đăng hoặc đã đăng; không thể đổi.')
                 if (old['status']=='scheduled') != (old_state=='scheduled'):
                     raise ValueError('Trạng thái lịch đăng chưa đồng bộ giữa Javis và kế hoạch. Đồng bộ lại trước khi đổi.')
 
+            if old and old_state=='scheduled':
+                old_meta=e.cancel_publish_job(old_target,old_meta,old_body)
+                old_state=mapping[e.normalize_status(str(old_meta['status']))]
             db.execute('BEGIN IMMEDIATE');transaction=True
             current=db.execute('SELECT version FROM publishing_cycles WHERE id=?',(cycle_id,)).fetchone()
             fresh_slot=db.execute('SELECT content_item_id,scheduled_at FROM publishing_slots WHERE id=? AND cycle_id=?',(slot_id,cycle_id)).fetchone()
@@ -104,15 +110,6 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
                 old_meta=dict(old_meta)
                 old_meta.update(scheduled_at='',publish_at='')
                 old_db_state=old_state
-                if old_state=='scheduled':
-                    job_id=str(old_meta.get('publish_job_id') or '')
-                    if not job_id or not e.cancel_javis_job(job_id):
-                        raise ValueError('Chưa xác nhận huỷ lịch đăng cũ. Không đổi bài; tải lại và đối soát lịch Javis.')
-                    old_meta.update(status=e.STATUS_DA_DUYET,publish_job_id='',publish_token='',publish_at='')
-                    old_db_state='approved'
-                    if e.approval_error(old_meta,old_body,slug):
-                        old_meta.update(status=e.STATUS_CHO_DUYET,approval_digest='',admin_approved_at='',admin_approved_by='',customer_approved_at='',customer_approved_by='')
-                        old_db_state='pending_review'
 
             candidate_original=candidate_target.read_bytes()
             originals.append((candidate_target,candidate_original))
@@ -128,9 +125,10 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
             version_update=db.execute('UPDATE publishing_cycles SET version=version+1,updated_at=? WHERE id=? AND version=?',(now,cycle_id,version))
             if version_update.rowcount!=1:raise ValueError('Kế hoạch vừa thay đổi. Tải lại trước khi đổi bài.')
             db.execute('COMMIT');transaction=False;originals=[]
-            if old:e.audit(actor,'schedule_changed',f"Đổi bài tại chỗ {slot['position']+1}: {old['javis_item_id']} -> {candidate['javis_item_id']}; cycle={cycle_id}")
-            else:e.audit(actor,'schedule_changed',f"Gắn bài {candidate['javis_item_id']} vào chỗ {slot['position']+1}; cycle={cycle_id}")
-            return {'ok':True,'mirrorUpdated':True,'oldTitle':old['title'] if old else None,'newTitle':candidate['title']}
+            detail=f"Đổi bài tại chỗ {slot['position']+1}: {old['javis_item_id']} -> {candidate['javis_item_id']}; cycle={cycle_id}" if old else f"Gắn bài {candidate['javis_item_id']} vào chỗ {slot['position']+1}; cycle={cycle_id}"
+            result={'ok':True,'mirrorUpdated':True,'oldTitle':old['title'] if old else None,'newTitle':candidate['title']}
+            if not audit_safely(e,actor,'schedule_changed',detail):result['warning']='Đã lưu kế hoạch; chưa ghi được nhật ký thao tác.'
+            return result
         except (ValueError,PermissionError,OSError,sqlite3.Error) as exc:
             if transaction:db.execute('ROLLBACK')
             failed=False
@@ -139,8 +137,6 @@ def swap_cycle_post(e, cycle_id, slot_id, content_item_id, version, actor):
                     temporary=target.with_name(target.name+'.rollback.'+e.secrets.token_hex(6));temporary.write_bytes(raw);os.replace(temporary,target)
                 except OSError:failed=True
             suffix=' Có lỗi hoàn tác, cần đối soát dữ liệu.' if failed else ''
-            if 'job_id' in locals() and job_id and 'Chưa xác nhận huỷ lịch đăng cũ' not in str(exc):
-                suffix+=' Lịch Javis cũ đã huỷ; cần đối soát trước khi thử lại.'
             return {'ok':False,'error':str(exc)+suffix}
 
 
@@ -190,7 +186,7 @@ def move_cycle_post(e, content_item_id, scheduled_at, version, actor):
                 raw=path.read_bytes();meta,body=e.parse_frontmatter(raw.decode('utf-8-sig'))
                 if mapping.get(e.normalize_status(str(meta.get('status') or '')))!=post['status']:
                     raise ValueError('Trạng thái nguồn vừa thay đổi. Tải lại trước khi đổi lịch.')
-                if any(meta.get(key) for key in ('publish_job_id','publish_token','publishing_started_at','publish_uncertain','post_id','published_at')):
+                if any(meta.get(key) for key in ('publish_job_id','publish_token','publishing_started_at','publish_uncertain','publish_cancel_pending','post_id','published_at')):
                     raise ValueError('Bài đang có job đăng hoặc đã bắt đầu đăng; không thể đổi lịch.')
                 changes.append((path,raw,dict(meta),body,post_id,new_time))
             ids={post_id for post_id,_ in moves}
@@ -226,8 +222,9 @@ def move_cycle_post(e, content_item_id, scheduled_at, version, actor):
             updated=db.execute('UPDATE publishing_cycles SET version=version+1,updated_at=? WHERE id=? AND version=?',(now,cycle['id'],version))
             if updated.rowcount!=1:raise ValueError('Kế hoạch vừa thay đổi. Tải lại trước khi đổi lịch.')
             db.execute('COMMIT');transaction=False;originals=[]
-            e.audit(actor,'schedule_changed',f"Đổi lịch {content_item_id}; cycle={cycle['id']}; swapped={len(moves)==2}")
-            return {'ok':True,'mirrorUpdated':True,'scheduledAt':time,'items':[{'id':post_id,'scheduledAt':new_time} for post_id,new_time in moves]}
+            result={'ok':True,'mirrorUpdated':True,'scheduledAt':time,'items':[{'id':post_id,'scheduledAt':new_time} for post_id,new_time in moves]}
+            if not audit_safely(e,actor,'schedule_changed',f"Đổi lịch {content_item_id}; cycle={cycle['id']}; swapped={len(moves)==2}"):result['warning']='Đã lưu kế hoạch; chưa ghi được nhật ký thao tác.'
+            return result
         except (ValueError,PermissionError,OSError,sqlite3.Error) as exc:
             if transaction:db.execute('ROLLBACK')
             failed=False
@@ -264,6 +261,7 @@ def apply_cycle(e, cycle_id, actor):
                 target=e.resolve_post_file(row['javis_item_id'])
                 meta,body=e.parse_frontmatter(target.read_text(encoding='utf-8-sig')) if target else ({},'')
                 state=mapping.get(e.normalize_status(str(meta.get('status') or '')),row['status'])
+                if meta.get('publish_cancel_pending') or meta.get('publish_uncertain'):raise ValueError(f"Bài {row['title']} có lịch/kết quả chưa rõ. Cần đối soát trước khi sắp lại.")
                 actual=local(meta.get('published_at') or row.get('published_at')) if state=='published' else local(meta.get('publish_at') or meta.get('scheduled_at') or row.get('scheduled_at'))
                 if meta.get('publishing_started_at') and not meta.get('published_at'):raise ValueError(f"Bài {row['title']} có phiên đăng chưa rõ kết quả. Đối soát trước khi sắp lại.")
                 if state in ('published','scheduled') and not actual:raise ValueError('Có bài đã/chờ đăng thiếu giờ hợp lệ. Cần đối soát.')
@@ -298,11 +296,8 @@ def apply_cycle(e, cycle_id, actor):
                 changed=dict(meta)
                 if state!='scheduled':changed['publish_at']=''
                 if state=='scheduled':
-                    if not meta.get('publish_job_id') or not e.cancel_javis_job(str(meta['publish_job_id'])):
-                        raise ValueError(f"Chưa xác nhận huỷ lịch cũ của {row['title']}. Không tự đăng lại; cần đối soát job.")
-                    changed.update(status=e.STATUS_DA_DUYET,publish_job_id='',publish_token='',publish_at='');state='approved';expired+=1
-                    if e.approval_error(meta,body,target.parent.parent.name):
-                        changed.update(status=e.STATUS_CHO_DUYET,approval_digest='',admin_approved_at='',admin_approved_by='',customer_approved_at='',customer_approved_by='');state='pending_review'
+                    changed=e.cancel_publish_job(target,meta,body)
+                    state=mapping[e.normalize_status(str(changed['status']))];expired+=1
                 if slot:
                     when=local(slot['scheduled_at']);changed['scheduled_at']=when.strftime('%Y-%m-%d %H:%M');available.remove(slot);anchors.append(when)
                     slot['content_item_id']=row['id'];assignments.append((row,target,changed,body,state,slot))
@@ -320,9 +315,11 @@ def apply_cycle(e, cycle_id, actor):
             for slot in slots:db.execute('UPDATE publishing_slots SET scheduled_at=?,content_item_id=? WHERE id=? AND cycle_id=?',(slot['scheduled_at'],slot['content_item_id'],slot['id'],cycle_id))
             for pid,state,time in facts:db.execute('UPDATE content_items SET status=?,scheduled_at=?,published_at=CASE WHEN ?=\'published\' THEN ? ELSE published_at END WHERE id=?',(state,time,state,time,pid))
             db.execute('COMMIT');transaction=False;originals=[]
-            for row,_,_,_,_,slot in changed_items:e.audit(actor,'schedule_changed',f"{row['javis_item_id']} -> {slot['scheduled_at'] if slot else 'Dự phòng: chu kỳ thiếu chỗ'}; cycle={cycle_id}")
-            return {'ok':True,'mirrorUpdated':True,'assigned':sum(bool(slot['content_item_id']) for slot in slots),'changed':len(assignments),'unassigned':len(backlog),'expiredQueued':expired,
+            audit_ok=all([audit_safely(e,actor,'schedule_changed',f"{row['javis_item_id']} -> {slot['scheduled_at'] if slot else 'Dự phòng: chu kỳ thiếu chỗ'}; cycle={cycle_id}") for row,_,_,_,_,slot in changed_items])
+            result={'ok':True,'mirrorUpdated':True,'assigned':sum(bool(slot['content_item_id']) for slot in slots),'changed':len(assignments),'unassigned':len(backlog),'expiredQueued':expired,
                     'items':[{'file':row['javis_item_id'],'scheduledAt':slot['scheduled_at']} for row,_,_,_,_,slot in assignments]}
+            if not audit_ok:result['warning']='Đã lưu kế hoạch; chưa ghi được đầy đủ nhật ký thao tác.'
+            return result
         except (ValueError,PermissionError,OSError,sqlite3.Error) as exc:
             if transaction:db.execute('ROLLBACK')
             failed=False

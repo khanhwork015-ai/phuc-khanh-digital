@@ -87,6 +87,7 @@ def remove_facebook_post(engine: Any, post_id: str, page_id: str) -> None:
 def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason: str) -> dict[str, Any]:
     if actor_role != "admin":
         raise PermissionError("Chỉ Admin mới được thu hồi bài.")
+    engine.require_web_actor(rel_file, actor, actor_role, allowed_roles=('ADMIN',))
     reason = reason.strip()
     if not 3 <= len(reason) <= 1500:
         raise ValueError("Vui lòng nhập lý do thu hồi từ 3 đến 1500 ký tự.")
@@ -118,11 +119,9 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
                 raise ValueError("Không tìm thấy mã lịch đăng. Bài chưa được thu hồi.")
             # Do not expose a post to review until its pending scheduler job is confirmed cancelled.
             if job_id and str(meta.get("recall_cancelled_job_id") or "") != job_id:
-                if not engine.cancel_javis_job(job_id):
-                    raise ValueError("Chưa huỷ được lịch đăng. Bài vẫn giữ nguyên trạng thái để tránh tự đăng.")
+                meta = engine.cancel_publish_job(target, meta, body)
                 meta.update(recall_cancelled_job_id=job_id, recalled_at=engine.now_str(), recalled_by=actor,
                             recall_reason=reason, recalled_from_status=status)
-                engine.write_post(target, meta, body)
             if job_id:
                 reason = str(meta.get("recall_reason") or reason)
         meta["last_published_at"] = meta.get("published_at") or meta.get("last_published_at") or ""

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 export default async function DashboardAccountsPage() {
   const user = await getSessionUser();
+  if (!user?.pinVerifiedUntil) return null;
   if (!user || !canManageAccounts(user.role)) redirect("/dashboard/content");
   return (
     <AccountsClient

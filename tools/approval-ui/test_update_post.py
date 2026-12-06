@@ -26,12 +26,12 @@ class UpdatePostTests(unittest.TestCase):
         self.db = self.root / "web.sqlite"
         with closing(sqlite3.connect(self.db)) as db, db:
             db.executescript("""CREATE TABLE users(id TEXT, username TEXT, role TEXT, is_active INTEGER);
-                CREATE TABLE sessions(id TEXT, user_id TEXT, expires_at TEXT);
+                CREATE TABLE sessions(id TEXT, user_id TEXT, expires_at TEXT, pin_verified_until TEXT);
                 CREATE TABLE customers(id TEXT, javis_client_slug TEXT);
                 CREATE TABLE user_fanpage_access(user_id TEXT, customer_id TEXT);
                 INSERT INTO users VALUES('u','editor','ADMIN',1);
                 INSERT INTO customers VALUES('c','brand');""")
-            db.execute("INSERT INTO sessions VALUES(?, 'u', '2099-01-01T00:00:00.000Z')",
+            db.execute("INSERT INTO sessions VALUES(?, 'u', '2099-01-01T00:00:00.000Z', '2098-01-01T00:00:00.000Z')",
                        (engine.hashlib.sha256(b'session').hexdigest(),))
         for p in [patch.object(engine, "FANPAGES_DIR", self.root),
                   patch.object(engine, "DATA_DIR", self.root / "data"),

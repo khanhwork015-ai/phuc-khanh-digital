@@ -66,6 +66,8 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
   const [editingCustomer, setEditingCustomer] = useState<CustomerRow | null>(null);
   const [form, setForm] = useState<CustomerFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
 
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
@@ -83,9 +85,10 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/customers");
-      const json = (await res.json()) as { ok?: boolean; customers?: CustomerRow[] };
+      const json = (await res.json()) as { ok?: boolean; customers?: CustomerRow[]; syncWarning?: string };
       if (res.ok && json.ok && json.customers) {
         setCustomers(json.customers);
+        setSyncWarning(json.syncWarning ?? null);
       }
     } finally {
       setLoading(false);
@@ -155,12 +158,14 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { ok?: boolean; message?: string; customer?: CustomerRow };
+      const data = (await res.json()) as { ok?: boolean; message?: string; customer?: CustomerRow; syncWarning?: string };
       if (!res.ok || !data.ok || !data.customer) {
         setFormError(data.message ?? "Không thể thêm khách hàng.");
         return;
       }
       setCustomers((prev) => [data.customer!, ...prev]);
+      setSavedMessage(`Đã thêm khách hàng ${data.customer.businessName}.`);
+      setSyncWarning(data.syncWarning ?? null);
       setModalMode(null);
       return;
     }
@@ -207,12 +212,14 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-          const data = (await res.json()) as { ok?: boolean; message?: string; customer?: CustomerRow };
+          const data = (await res.json()) as { ok?: boolean; message?: string; customer?: CustomerRow; syncWarning?: string };
           if (!res.ok || !data.ok || !data.customer) {
             setConfirmState((prev) => (prev ? { ...prev, errorMessage: data.message ?? "Cập nhật thất bại." } : null));
             return;
           }
           setCustomers((prev) => prev.map((c) => (c.id === target.id ? data.customer! : c)));
+          setSavedMessage(`Đã lưu thông tin ${data.customer.businessName}.`);
+          setSyncWarning(data.syncWarning ?? null);
           setModalMode(null);
           setConfirmState(null);
         },
@@ -232,12 +239,14 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
       errorMessage: null,
       action: async () => {
         const res = await fetch(`/api/admin/customers/${customer.id}`, { method: "DELETE" });
-        const data = (await res.json()) as { ok?: boolean; message?: string };
+        const data = (await res.json()) as { ok?: boolean; message?: string; syncWarning?: string };
         if (!res.ok || !data.ok) {
           setConfirmState((prev) => (prev ? { ...prev, errorMessage: data.message ?? "Xóa thất bại." } : null));
           return;
         }
         setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
+        setSavedMessage(`Đã xóa khách hàng ${customer.businessName}.`);
+        setSyncWarning(data.syncWarning ?? null);
         setConfirmState(null);
       },
     });
@@ -261,6 +270,13 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
           </button>
         )}
       </div>
+
+      {(savedMessage || syncWarning) && (
+        <div role="status" className="space-y-1 rounded-xl border border-line bg-surface px-4 py-3 text-sm break-words">
+          {savedMessage && <p className="text-fg">{savedMessage}</p>}
+          {syncWarning && <p className="text-amber-200">{syncWarning}</p>}
+        </div>
+      )}
 
       <div className="relative w-full sm:max-w-sm">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
@@ -374,12 +390,22 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Slug Javis (VD: shin-aios)</label>
+                <label htmlFor="customer-javis-slug" className="mb-1 block text-xs font-medium text-fg-2">Slug Javis (VD: shin-aios)</label>
                 <input
+                  id="customer-javis-slug"
                   value={form.javisClientSlug}
+                  readOnly={Boolean(editingCustomer?.javisClientSlug)}
+                  aria-describedby="customer-javis-slug-hint"
                   onChange={(e) => setForm({ ...form, javisClientSlug: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none read-only:text-fg-3"
                 />
+                <p id="customer-javis-slug-hint" className="mt-1 text-xs text-fg-3">
+                  {editingCustomer?.javisClientSlug
+                    ? "Slug đã liên kết, không thể đổi hoặc xóa trong chỉnh sửa thông thường."
+                    : modalMode === "create"
+                      ? "Để trống để tạo từ tên thương hiệu. Slug đã lưu không thể đổi hoặc xóa tại đây."
+                      : "Có thể gắn slug một lần. Sau khi lưu, không thể đổi hoặc xóa tại đây."}
+                </p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-fg-2">Gói dịch vụ</label>

@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import json
 import os
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
+from cycle_schedule import read_web_actor
 
 
 def build_task_text(request: dict) -> str:
@@ -20,7 +24,8 @@ def build_task_text(request: dict) -> str:
         "workspace/system/humanizer-rules.md và các hướng dẫn cs-content-humanizer, "
         "cs-image-prompt, cs-visual-director, cs-qa-approval trước khi làm.\n"
         f"Tạo bài mới trong workspace/fanpages/{request['brandSlug']}/bai-nhap/; "
-        "mỗi bài dùng tên file riêng, ghi status 'Chờ duyệt', generated_by 'cs-content-humanizer' "
+        "mỗi bài dùng tên file riêng, ghi status 'Chờ duyệt', generated_by 'cs-content-humanizer', "
+        f"generation_request_id '{request['requestId']}' "
         "và created_at theo giờ Việt Nam. Đưa bài vào đúng hàng duyệt theo SOP.\n"
         "Tạo đủ đúng số lượng yêu cầu, dùng thông tin Brand đã xác minh, không tự bịa giá/ưu đãi/số liệu. "
         "Không duyệt, không hẹn lịch và không đăng bài. Khi xong, báo mã yêu cầu, số bài đã tạo "
@@ -29,6 +34,7 @@ def build_task_text(request: dict) -> str:
 
 
 def main() -> int:
+    delivery_started = False
     try:
         raw = sys.stdin.read(12_001)
         if len(raw) > 12_000:
@@ -41,6 +47,22 @@ def main() -> int:
                 raise ValueError("Thiếu thông tin Brand hoặc mã yêu cầu.")
         if not isinstance(request.get("note", ""), str) or len(request.get("note", "")) > 2_000:
             raise ValueError("Ghi chú không hợp lệ.")
+        db_path = os.environ.get("PK_WEB_DB_PATH", "")
+        token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
+        if not db_path or not token:
+            raise PermissionError("Thiếu phiên web đã mở khóa để tạo bài.")
+        with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            actor = db.execute("SELECT u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?",
+                               (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
+            if not actor:
+                raise PermissionError("Phiên web đã hết hạn.")
+            read_web_actor(db, request["customerId"], actor["username"])
+            customer = db.execute("SELECT javis_client_slug,business_name FROM customers WHERE id=?",
+                                  (request["customerId"],)).fetchone()
+            if not customer or customer["javis_client_slug"] != request["brandSlug"]:
+                raise PermissionError("Brand không khớp nguồn Javis được cấp quyền.")
+            request["brandName"] = customer["business_name"]
         server_path = Path(sys.argv[sys.argv.index("--server") + 1]).resolve()
         runtime_path = Path(sys.argv[sys.argv.index("--runtime-server") + 1]).resolve()
         if not server_path.is_file() or not runtime_path.is_file():
@@ -51,14 +73,26 @@ def main() -> int:
             raise ValueError("Không tải được engine duyệt bài.")
         engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(engine)
+        task = build_task_text(request)
+        chat_id = engine.chat_id_from_sop()
+        agent = engine.REVISION_AGENT
+        delivery_started = True
         job = engine.create_javis_job(
-            build_task_text(request), f"Tạo {request['count']} bài · {request['brandName'][:48]}",
-            engine.REVISION_AGENT, None, engine.chat_id_from_sop(),
+            task, f"Tạo {request['count']} bài · {request['brandName'][:48]}",
+            agent, None, chat_id,
         )
-        print(json.dumps({"ok": bool(job.get("ok") and job.get("id")), "id": str(job.get("id") or ""),
+        job_id = job.get("id")
+        job_id = job_id.strip() if isinstance(job_id, str) else ""
+        outcome = job.get("outcome", "unknown")
+        if (outcome not in ("accepted", "rejected", "unknown")
+                or (outcome == "accepted" and not (job.get("ok") is True and job_id))
+                or (outcome == "rejected" and job.get("ok") is not False)):
+            outcome = "unknown"
+        print(json.dumps({"ok": outcome == "accepted", "outcome": outcome, "id": job_id,
                           "error": str(job.get("error") or "Javis chưa xác nhận mã công việc.")[:180]}, ensure_ascii=False))
     except Exception as error:
-        print(json.dumps({"ok": False, "error": str(error)[:180]}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "outcome": "unknown" if delivery_started else "rejected",
+                          "error": str(error)[:180]}, ensure_ascii=False))
     return 0
 
 

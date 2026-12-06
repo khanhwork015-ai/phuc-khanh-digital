@@ -11,16 +11,19 @@ from typing import Any
 def delete_post(engine: Any, rel_file: str, actor_role: str, actor: str) -> dict[str, Any]:
     if actor_role != "admin":
         raise PermissionError("Chỉ Admin mới được huỷ bài.")
+    engine.require_web_actor(rel_file, actor, actor_role, allowed_roles=('ADMIN',))
     with engine.publishing_lock():
         target = engine.resolve_post_file(rel_file)
         if target is None:
             raise ValueError("Không tìm thấy bài viết hoặc đường dẫn không hợp lệ.")
-        meta, _ = engine.parse_frontmatter(target.read_text(encoding="utf-8"))
+        meta, body = engine.parse_frontmatter(target.read_text(encoding="utf-8"))
         if engine.normalize_status(str(meta.get("status") or "")) != engine.STATUS_CHO_DUYET:
             raise PermissionError("Chỉ được huỷ bài đang Chờ duyệt. Bài đã đăng phải dùng Thu hồi.")
         job_id = str(meta.get("publish_job_id") or "").strip()
-        if job_id and not engine.cancel_javis_job(job_id):
-            raise ValueError("Chưa huỷ được lịch đăng. Bài chưa bị xoá, vui lòng thử lại.")
+        if meta.get('publish_cancel_pending') or meta.get('publish_uncertain') or meta.get('publishing_started_at'):
+            raise ValueError('Lịch/kết quả đăng chưa xác định. Cần đối soát trước khi xoá.')
+        if job_id:
+            engine.cancel_publish_job(target, meta, body)
         rel = target.relative_to(engine.FANPAGES_DIR.resolve()).as_posix()
         target.unlink()
         engine.audit(actor, "delete_post", rel)
