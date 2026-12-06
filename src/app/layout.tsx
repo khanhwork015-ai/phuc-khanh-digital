@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, IBM_Plex_Mono } from "next/font/google";
 import { SmoothScrollProvider } from "@/components/motion/SmoothScrollProvider";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import { siteConfig } from "@/data/site-config";
 import "./globals.css";
 
@@ -73,7 +74,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body suppressHydrationWarning>
         <SmoothScrollProvider>
-          {children}
+          <ToastProvider>{children}</ToastProvider>
         </SmoothScrollProvider>
       </body>
     </html>

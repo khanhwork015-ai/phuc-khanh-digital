@@ -10,8 +10,8 @@ function fixture(run: (db: DatabaseSync) => void) {
       CREATE TABLE customers(id TEXT PRIMARY KEY);
       CREATE TABLE content_items(id TEXT PRIMARY KEY,customer_id TEXT,status TEXT,published_at TEXT,scheduled_at TEXT,title TEXT,updated_at TEXT);
       INSERT INTO customers VALUES ('brand'),('other');
-      INSERT INTO content_items VALUES ('p1','brand','changes_requested',NULL,'2099-01-02T05:00:00.000Z','One',NULL),
-        ('p2','brand','pending_client',NULL,'2099-01-05T05:00:00.000Z','Two',NULL),
+      INSERT INTO content_items VALUES ('p1','brand','approved',NULL,'2099-01-02T05:00:00.000Z','One',NULL),
+        ('p2','brand','approved',NULL,'2099-01-05T05:00:00.000Z','Two',NULL),
         ('p3','other','pending_review',NULL,NULL,'Other',NULL);`);
     cycles.migratePublishingCycles(db);
     db.exec(`INSERT INTO publishing_cycles(id,customer_id,starts_on,ends_on,target_count,version,created_at,updated_at)
@@ -30,8 +30,8 @@ test("Đổi giờ trùng slot hoán đổi cả hai bài, giữ trạng thái v
     { id:"s3", content_item_id:null, scheduled_at:"2099-01-08T05:00:00.000Z" },
   ]);
   assert.deepEqual(db.prepare("SELECT id,status,scheduled_at FROM content_items WHERE customer_id='brand' ORDER BY id").all().map((row) => ({ ...row })), [
-    { id:"p1", status:"changes_requested", scheduled_at:"2099-01-05T05:00:00.000Z" },
-    { id:"p2", status:"pending_client", scheduled_at:"2099-01-02T05:00:00.000Z" },
+    { id:"p1", status:"approved", scheduled_at:"2099-01-05T05:00:00.000Z" },
+    { id:"p2", status:"approved", scheduled_at:"2099-01-02T05:00:00.000Z" },
   ]);
   assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 2);
 }));
@@ -40,6 +40,11 @@ test("Chuyển sang slot trống giải phóng chỗ cũ", () => fixture((db) =>
   cycles.moveCyclePostSqlite(db, "brand", "p1", "2099-01-08T05:00:00.000Z", 1);
   assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s1'").get()!.content_item_id, null);
   assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s3'").get()!.content_item_id, "p1");
+}));
+
+test("Danh sách bài có thể xếp lịch chỉ chứa bài đã duyệt", () => fixture((db) => {
+  db.exec("INSERT INTO content_items VALUES ('pending','brand','pending_review',NULL,NULL,'Pending',NULL),('approved','brand','approved',NULL,NULL,'Approved',NULL)");
+  assert.deepEqual(cycles.getCycleAvailablePosts(db, "brand").map((post) => ({ ...post })), [{ id:"approved", title:"Approved", status:"approved" }]);
 }));
 
 test("Giờ thủ công đổi chính slot hiện tại, lưu lại cùng giờ không tăng phiên bản", () => fixture((db) => {
@@ -65,6 +70,15 @@ test("Không đổi bài nguồn hoặc đích đã đăng/chờ đăng", () => 
   for (const id of ["p1","p2"]) for (const status of ["scheduled","published"]) fixture((db) => {
     db.prepare("UPDATE content_items SET status=? WHERE id=?").run(status,id);
     assert.throws(() => cycles.moveCyclePostSqlite(db, "brand", "p1", "2099-01-05T05:00:00.000Z", 1));
+    assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s1'").get()!.content_item_id, "p1");
+  });
+});
+
+test("Bài chưa duyệt không được gắn hoặc chuyển vào chỗ chu kỳ", () => {
+  for (const id of ["p1","p2"]) for (const status of ["pending_review","pending_client","changes_requested"]) fixture((db) => {
+    db.prepare("UPDATE content_items SET status=? WHERE id=?").run(status,id);
+    assert.throws(() => cycles.moveCyclePostSqlite(db, "brand", "p1", "2099-01-05T05:00:00.000Z", 1), /đã duyệt/);
+    assert.equal(db.prepare("SELECT version FROM publishing_cycles").get()!.version, 1);
     assert.equal(db.prepare("SELECT content_item_id FROM publishing_slots WHERE id='s1'").get()!.content_item_id, "p1");
   });
 });

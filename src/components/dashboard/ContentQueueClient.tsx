@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Loader2, RefreshCw, Save, Search, Wand2, X } from "lucide-react";
+import { CalendarClock, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Loader2, RefreshCw, Save, Search, Wand2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ActionResult, type ReviewAction } from "@/components/content/PostReviewModal";
+import { useToast } from "@/components/ui/ToastProvider";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { scheduleError } from "@/lib/publish-policy";
@@ -13,8 +14,9 @@ import { brandAvatar } from "@/lib/brand-avatar";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
 import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
-import { isPostOverdue } from "@/lib/content-calendar";
+import { calendarMonthDays, calendarScheduleForDate, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
 import { formatVietnamSchedule } from "@/lib/auto-schedule";
+import { formatCycleDate, parseCycleDate } from "@/lib/cycle-dates";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
 type ContentRow = {
@@ -46,7 +48,7 @@ const BATCH_SIZE = 6;
 const statusLabel: Record<string, string> = {
   pending_review: "Chờ duyệt (Nội bộ)",
   pending_client: "Chờ khách duyệt",
-  approved: "Đã duyệt",
+  approved: "Cần đặt giờ",
   changes_requested: "Đang sửa lại",
   scheduled: "Chờ đăng",
   published: "Đã đăng",
@@ -57,7 +59,7 @@ const connectedTabs = [
   { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
   { value: "pending_client", label: "Chờ khách duyệt" },
   { value: "changes_requested", label: "Đang sửa lại" },
-  { value: "approved", label: "Đã duyệt" },
+  { value: "approved", label: "Cần đặt giờ" },
   { value: "scheduled", label: "Chờ đăng" },
   { value: "published", label: "Đã đăng" },
 ];
@@ -67,41 +69,208 @@ const demoTabs = [
   { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
   { value: "pending_client", label: "Chờ khách duyệt" },
   { value: "changes_requested", label: "Đang sửa lại" },
-  { value: "approved", label: "Đã duyệt" },
+  { value: "approved", label: "Cần đặt giờ" },
 ];
+
+const pickerWeekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 function PostScheduleEditor({ item, onSaved }: { item: ContentRow; onSaved: (message: string) => Promise<void> }) {
   const savedValue = item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? formatVietnamSchedule(new Date(item.scheduledAt)).replace(" ", "T") : "";
-  const [value, setValue] = useState(savedValue);
+  const [datePart, setDatePart] = useState(savedValue ? savedValue.slice(0, 10) : "");
+  const [timePart, setTimePart] = useState(savedValue ? savedValue.slice(11, 16) : "");
+  const [dateDraft, setDateDraft] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerMonth, setPickerMonth] = useState(() => (savedValue ? savedValue.slice(0, 7) : vietnamDateKey(Date.now())!.slice(0, 7)));
+  const pickerRef = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const invalidDate = dateDraft !== null && !parseCycleDate(dateDraft);
+  const value = datePart && timePart ? `${datePart}T${timePart}` : "";
+  const todayKey = vietnamDateKey(Date.now()) ?? "";
+  const pickerDays = useMemo(() => calendarMonthDays(pickerMonth), [pickerMonth]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setPickerOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [pickerOpen]);
+
   async function save() {
     if (busy || !value) return;
     setBusy(true);
     setError(null);
+    const tid = toast.loading("Đang lưu lịch đăng…");
     try {
       const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt: value }),
       });
       const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
-      if (!response.ok || !result.ok) { setError(result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại."); return; }
-      await onSaved(result.message ?? "Đã lưu lịch đăng.");
-    } catch { setError("Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại."); }
+      if (!response.ok || !result.ok) {
+        const msg = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        setError(msg);
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: msg });
+        return;
+      }
+      const okMsg = result.message ?? "Đã lưu lịch đăng.";
+      await onSaved(okMsg);
+      toast.update(tid, { type: "success", title: okMsg });
+    } catch {
+      const msg = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      setError(msg);
+      toast.update(tid, { type: "error", title: "Lỗi lưu lịch", description: msg });
+    }
     finally { setBusy(false); }
   }
-  return <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2 rounded-xl border border-line bg-canvas/80 p-3">
+  return <form ref={pickerRef} onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-2 rounded-xl border border-line bg-canvas/80 p-3">
     <label htmlFor={`schedule-${item.id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
       <CalendarClock size={14} className="text-accent" aria-hidden="true" />Lịch đăng · Giờ Việt Nam
     </label>
     <div className="flex flex-wrap items-center gap-2">
-      <input id={`schedule-${item.id}`} type="datetime-local" required value={value} disabled={busy}
-        onChange={(event) => { setValue(event.target.value); setError(null); }}
-        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
+      <div className="relative flex min-h-11 min-w-36 flex-1 items-center rounded-lg border border-line bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+        <input id={`schedule-${item.id}`} type="text" autoComplete="off" placeholder="dd/mm/yyyy" maxLength={10} required disabled={busy}
+          aria-invalid={invalidDate || undefined}
+          value={dateDraft ?? formatCycleDate(datePart)}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDateDraft(next);
+            const parsed = parseCycleDate(next);
+            setDatePart(parsed);
+            if (parsed) {
+              setPickerMonth(parsed.slice(0, 7));
+              if (!timePart) setTimePart("07:30");
+            }
+            setError(null);
+          }}
+          className="min-h-11 w-full min-w-0 rounded-lg bg-transparent px-2.5 text-sm tabular-nums text-fg outline-none disabled:opacity-50" />
+        <button
+          type="button"
+          aria-label="Chọn ngày trên lịch"
+          aria-expanded={pickerOpen}
+          disabled={busy}
+          onClick={() => {
+            if (!pickerOpen) setPickerMonth(datePart ? datePart.slice(0, 7) : todayKey.slice(0, 7));
+            setPickerOpen((prev) => !prev);
+          }}
+          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-accent transition-colors hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+        >
+          <CalendarDays aria-hidden="true" size={16} />
+        </button>
+
+
+      </div>
+      <input type="time" aria-label="Giờ đăng" required value={timePart} disabled={busy}
+        onChange={(event) => { setTimePart(event.target.value); setError(null); }}
+        className="min-h-11 w-36 shrink-0 rounded-lg border border-line bg-surface px-2.5 text-sm tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" />
       <button type="submit" disabled={busy || !value || value === savedValue}
         className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
         {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "Đang lưu…" : "Lưu lịch"}
       </button>
     </div>
+        <AnimatePresence>
+          {pickerOpen && (
+            <m.div
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.98 }}
+              transition={{ duration: 0.16, ease: easeOutExpo }}
+              role="group" aria-label="Lịch chọn ngày đăng"
+              className="w-full max-w-72 rounded-xl border border-line-strong bg-surface p-3 shadow-xl"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  aria-label="Tháng trước"
+                  onClick={() => setPickerMonth((mth) => shiftCalendarMonth(mth, -1))}
+                  className="flex size-8 items-center justify-center rounded-lg border border-line bg-canvas text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <span className="text-xs font-semibold text-fg">
+                  Tháng {Number(pickerMonth.slice(5))}, {pickerMonth.slice(0, 4)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Tháng sau"
+                  onClick={() => setPickerMonth((mth) => shiftCalendarMonth(mth, 1))}
+                  className="flex size-8 items-center justify-center rounded-lg border border-line bg-canvas text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+              <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-semibold text-fg-3">
+                {pickerWeekdays.map((wd) => <span key={wd} className="py-1">{wd}</span>)}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {pickerDays.map((day) => {
+                  const selected = day.key === datePart;
+                  const isToday = day.key === todayKey;
+                  return (
+                    <button
+                      key={day.key}
+                      type="button"
+                      aria-label={"Chọn ngày "+formatCycleDate(day.key)}
+                      onClick={() => {
+                        setDateDraft(null);
+                        setDatePart(day.key);
+                        if (!timePart) setTimePart("07:30");
+                        setPickerOpen(false);
+                        setError(null);
+                      }}
+                      className={cn(
+                        "flex h-8 w-full items-center justify-center rounded-lg text-xs tabular-nums transition-colors",
+                        selected
+                          ? "bg-accent font-bold text-canvas"
+                          : isToday
+                            ? "border border-accent/60 bg-accent-muted font-semibold text-accent hover:bg-accent/20"
+                            : day.inMonth
+                              ? "text-fg hover:bg-elevated"
+                              : "text-fg-3/50 hover:bg-elevated/50",
+                      )}
+                    >
+                      {day.day}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!todayKey) return;
+                    setDateDraft(null);
+                    setDatePart(todayKey);
+                    setPickerMonth(todayKey.slice(0, 7));
+                    if (!timePart) setTimePart("07:30");
+                    setPickerOpen(false);
+                    setError(null);
+                  }}
+                  className="font-semibold text-accent hover:underline"
+                >
+                  Hôm nay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(false)}
+                  className="text-fg-2 hover:text-fg"
+                >
+                  Đóng
+                </button>
+              </div>
+            </m.div>
+          )}
+        </AnimatePresence>
+    {invalidDate && <p role="alert" className="text-xs text-red-300">Nhập ngày hợp lệ theo dd/mm/yyyy.</p>}
     <p className="text-[11px] leading-relaxed text-fg-2">Mỗi Fanpage cách ít nhất 4 giờ giữa hai bài. Lưu lịch trước khi duyệt.</p>
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
   </form>;
@@ -111,14 +280,17 @@ export function ContentQueueClient({
   canEdit = false,
   mode = "connected",
   initialFilter,
+  studioEnabled=false,
 }: {
   canEdit?: boolean;
   isAdmin?: boolean;
   mode?: "connected" | "demo" | "all";
   initialFilter?: string;
+  studioEnabled?: boolean;
 }) {
   const isDemo = mode === "demo";
   const tabs = isDemo ? demoTabs : connectedTabs;
+  const toast = useToast();
   const [items, setItems] = useState<ContentRow[]>([]);
   const requestVersion = useRef(0);
   const [reviewBrands, setReviewBrands] = useState<Array<{ id: string; slug: string | null; businessName: string; editable?: boolean }>>([]);
@@ -135,7 +307,7 @@ export function ContentQueueClient({
   const [filter, setFilter] = useState<string>(
     initialFilter && tabs.some((t) => t.value === initialFilter) ? initialFilter : "all",
   );
-  const [brandFilter, setBrandFilter] = useState<string>("all");
+  const [brandFilter, setBrandFilter] = useState<string>("");
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [brandSearch, setBrandSearch] = useState("");
   const brandDropdownRef = useRef<HTMLDivElement>(null);
@@ -239,11 +411,20 @@ export function ContentQueueClient({
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }, [scopedItems, reviewBrands]);
 
+  const defaultBrandKey = brands[0]?.key ?? "";
+  const effectiveBrandFilter = brands.some((b) => b.key === brandFilter) ? brandFilter : defaultBrandKey;
+
+  useEffect(() => {
+    if (defaultBrandKey && brandFilter !== effectiveBrandFilter) {
+      setBrandFilter(defaultBrandKey);
+    }
+  }, [defaultBrandKey, brandFilter, effectiveBrandFilter]);
+
   const brandAndSearchFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return scopedItems.filter((item) => {
       const key = item.customerSlug || item.customerName;
-      if (brandFilter !== "all" && key !== brandFilter) return false;
+      if (effectiveBrandFilter && key !== effectiveBrandFilter) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -252,7 +433,11 @@ export function ContentQueueClient({
         item.caption.toLowerCase().includes(q)
       );
     });
-  }, [scopedItems, brandFilter, search]);
+  }, [scopedItems, effectiveBrandFilter, search]);
+  const calendarItems = useMemo(() => brandAndSearchFiltered.map((item) => ({
+    ...item,
+    canSchedule: canEdit && !isDemo && item.editable && item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status),
+  })), [brandAndSearchFiltered, canEdit, isDemo]);
 
   const filtered = useMemo(
     () =>
@@ -270,7 +455,7 @@ export function ContentQueueClient({
     const target = document.getElementById(`review-post-${jumpTargetId}`);
     if (!target) return;
     target.scrollIntoView({ behavior: "smooth", block: "start" });
-    target.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.focus({ preventScroll: true });
+    target.querySelector<HTMLInputElement>('input[id^="schedule-"]')?.focus({ preventScroll: true });
     setJumpTargetId(null);
   }, [jumpTargetId, filtered, visibleCount]);
 
@@ -297,24 +482,24 @@ export function ContentQueueClient({
   const countOf = (v: string) =>
     v === "all" ? brandAndSearchFiltered.length : brandAndSearchFiltered.filter((i) => i.status === v).length;
 
-  const activeBrand = brands.find((b) => b.key === brandFilter) ?? null;
+  const activeBrand = brands.find((b) => b.key === effectiveBrandFilter) ?? null;
   const selectedItem = brandAndSearchFiltered.find((item) => item.id === selectedId) ?? null;
-  const activeCustomerId = reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id
-    ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === brandFilter)?.customerId;
+  const activeCustomerId = reviewBrands.find((brand) => (brand.slug || brand.businessName) === effectiveBrandFilter)?.id
+    ?? scopedItems.find((item) => (item.customerSlug || item.customerName) === effectiveBrandFilter)?.customerId;
   const brandSearchTerm = brandSearch.trim().toLocaleLowerCase("vi");
   const searchableBrands = brands.filter((brand) => brand.name.toLocaleLowerCase("vi").includes(brandSearchTerm));
 
-  const hasActiveFilter = filter !== "all" || brandFilter !== "all" || search.trim() !== "";
+  const hasActiveFilter = filter !== "all" || (defaultBrandKey !== "" && effectiveBrandFilter !== defaultBrandKey) || search.trim() !== "";
 
   function resetFilters() {
     setFilter("all");
-    setBrandFilter("all");
+    setBrandFilter(defaultBrandKey);
     setBrandSearch("");
     setSearch("");
   }
 
   async function decide(item: ContentRow, action: ReviewAction, feedback?: string) {
-    if (item.fanpageConnected !== false && (action === "approve" || action === "retry_schedule")) {
+    if (item.fanpageConnected !== false && action === "retry_schedule") {
       const issue = scheduleError(item.scheduledAt);
       if (issue) return { ok: false, message: issue };
     }
@@ -335,16 +520,57 @@ export function ContentQueueClient({
     if (scheduling || !activeCustomerId || !activeBrand?.editable) return;
     setScheduling(true);
     setScheduleFailure(null);
+    const tid = toast.loading("Đang xếp lịch tự động…");
     try {
       const response = await fetch("/api/admin/content/schedule-all", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerId: activeCustomerId }),
       });
       const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
-      if (!response.ok || !result.ok) { setScheduleFailure(result.message ?? "Không xếp được lịch. Hãy làm mới và thử lại."); return; }
-      setNotice(result.message ?? "Đã xếp lịch cho Brand.");
+      if (!response.ok || !result.ok) {
+        const msg = result.message ?? "Không xếp được lịch. Hãy làm mới và thử lại.";
+        setScheduleFailure(msg);
+        toast.update(tid, { type: "error", title: "Không xếp được lịch", description: msg });
+        return;
+      }
+      const okMsg = result.message ?? "Đã xếp lịch cho Brand.";
+      setNotice(okMsg);
       await loadContent(true);
-    } catch { setScheduleFailure("Chưa xác nhận được kết quả xếp lịch. Làm mới để kiểm tra trước khi thử lại."); }
+      toast.update(tid, { type: "success", title: okMsg });
+    } catch {
+      const msg = "Chưa xác nhận được kết quả xếp lịch. Làm mới để kiểm tra trước khi thử lại.";
+      setScheduleFailure(msg);
+      toast.update(tid, { type: "error", title: "Lỗi xếp lịch tự động", description: msg });
+    }
     finally { setScheduling(false); }
+  }
+
+  async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
+    const item = brandAndSearchFiltered.find((row) => row.id === itemId);
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || !["approved", "scheduled"].includes(item.status))
+      return { ok: false, message: "Chỉ xếp lịch được bài đã duyệt và được cấp quyền thao tác." };
+    if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
+    const tid = toast.loading("Đang lưu lịch đăng…");
+    try {
+      const response = await fetch(`/api/admin/content/${item.id}/schedule`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scheduledAt }),
+      });
+      const result = await response.json().catch(() => ({})) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) {
+        const message = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: message });
+        return { ok: false, message };
+      }
+      const message = result.message ?? "Đã cập nhật lịch đăng.";
+      setNotice(message);
+      await loadContent(true);
+      toast.update(tid, { type: "success", title: message });
+      return { ok: true, message };
+    } catch {
+      const message = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      toast.update(tid, { type: "error", title: "Lỗi kết nối", description: message });
+      return { ok: false, message };
+    }
   }
 
   async function saveContent(item: ContentRow, edit: PostContentEdit): Promise<ActionResult> {
@@ -362,19 +588,20 @@ export function ContentQueueClient({
   function renderReview(item: ContentRow, inline: boolean) {
     const editable = canEdit && item.editable;
     const overdue = isPostOverdue(item, now);
-    const invalidSchedule = item.fanpageConnected !== false ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
+    const invalidSchedule = item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status)
+      ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.rawStatus || statusLabel[item.status] || item.status}
+      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.status === "approved" ? "Đã duyệt · Cần đặt giờ" : item.rawStatus || statusLabel[item.status] || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
-      approveLabel="Duyệt bài" approveDisabledReason={invalidSchedule}
+      approveLabel="Duyệt bài" scheduleDisabledReason={invalidSchedule}
       approveHint={isDemo
         ? "Duyệt bài demo để khách xem mẫu. Chưa hẹn đăng Facebook khi chưa gắn Fanpage."
-        : "Nếu Fanpage có tài khoản khách, bài chuyển sang Chờ khách duyệt; nếu không, Javis hẹn đăng theo lịch đã lưu."}
-      scheduleControl={inline && item.fanpageConnected !== false && editable && ["pending_review", "pending_client", "changes_requested", "approved", "scheduled"].includes(item.status)
+        : "Duyệt bài trước, sau đó đặt thời điểm đăng để chuyển bài sang hàng chờ xuất bản."}
+      scheduleControl={item.fanpageConnected !== false && editable && ["approved", "scheduled"].includes(item.status)
         ? <PostScheduleEditor key={`${item.id}-${item.scheduledAt}`} item={item} onSaved={async (message) => { setNotice(message); await loadContent(true); }} /> : undefined}
       readOnlyNote={editable ? undefined : "Chế độ chỉ xem (Brand này chưa được cấp quyền thao tác)."}
       onAction={(action, feedback) => decide(item, action, feedback)}
@@ -382,7 +609,7 @@ export function ContentQueueClient({
       editStatus={item.rawStatus} onReload={() => loadContent(true)} onClose={inline ? undefined : () => setSelectedId(null)}
       notes={<>
         {overdue && <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
-          Lịch đăng đã qua. {inline ? "Lưu lịch tương lai bên dưới trước khi duyệt hoặc hẹn đăng lại." : "Đóng cửa sổ và lưu lịch mới tại bài viết bên dưới trước khi duyệt hoặc hẹn đăng lại."}
+          Lịch đăng đã qua. Lưu lịch tương lai bên dưới trước khi duyệt hoặc hẹn đăng lại.
         </div>}
         {!inline && editable && item.status !== "published" && <button type="button" onClick={() => {
           const index = brandAndSearchFiltered.findIndex((entry) => entry.id === item.id);
@@ -418,12 +645,12 @@ export function ContentQueueClient({
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
         <div className="grid grid-cols-2 items-start gap-2 self-end rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col sm:items-stretch">
-        <BrandKitButton customerId={reviewBrands.find((brand) => (brand.slug || brand.businessName) === brandFilter)?.id} customerSlug={brandFilter === "all" ? null : brandFilter} />
-        {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} />}
+        <BrandKitButton customerId={activeCustomerId} customerSlug={effectiveBrandFilter || null} />
+        {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} studioEnabled={studioEnabled} />}
         {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
           onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3.5 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
-          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang xếp…" : "Xếp lịch"}
+          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang phân bổ…" : "Phân bổ giờ"}
         </button>}
         <button
           type="button"
@@ -471,7 +698,7 @@ export function ContentQueueClient({
                 }}
                 className={cn(
                   "inline-flex h-9 w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-xs font-medium transition-colors sm:min-w-52",
-                  brandMenuOpen || brandFilter !== "all"
+                  brandMenuOpen
                     ? "border-line-accent text-fg"
                     : "border-line text-fg-2 hover:border-line-strong hover:text-fg",
                 )}
@@ -488,7 +715,7 @@ export function ContentQueueClient({
                     )
                   ) : null}
                   <span className="truncate">
-                    {activeBrand ? activeBrand.name : `Tất cả khách (${brands.length})`}
+                    {activeBrand ? activeBrand.name : loading ? "Đang tải Brand..." : "Chưa có Brand"}
                   </span>
                 </span>
                 <ChevronDown
@@ -521,24 +748,6 @@ export function ContentQueueClient({
                       </div>
                     </div>
                     <div className="max-h-[min(16rem,calc(100dvh-12rem))] overflow-y-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBrandFilter("all");
-                        setBrandMenuOpen(false);
-                        setBrandSearch("");
-                      }}
-                      className={cn(
-                        "flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
-                        brandFilter === "all"
-                          ? "bg-accent-muted text-accent"
-                          : "text-fg-2 hover:bg-elevated hover:text-fg",
-                      )}
-                    >
-                      <span>Tất cả khách</span>
-                      <span className="font-mono text-[11px] opacity-75">{brands.length}</span>
-                    </button>
-
                     {searchableBrands.map((b) => (
                       <button
                         key={b.key}
@@ -550,7 +759,7 @@ export function ContentQueueClient({
                         }}
                         className={cn(
                           "mt-0.5 flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
-                          brandFilter === b.key
+                          effectiveBrandFilter === b.key
                             ? "bg-accent-muted text-accent"
                             : "text-fg-2 hover:bg-elevated hover:text-fg",
                         )}
@@ -625,8 +834,8 @@ export function ContentQueueClient({
         </div>
       </div>
 
-      <ContentCalendar items={brandAndSearchFiltered} onSelect={setSelectedId} loading={loading} />
-      {canEdit && !isDemo && brandFilter === "all" && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
+      <ContentCalendar items={calendarItems} onSelect={setSelectedId} onSchedule={scheduleFromCalendar} loading={loading} />
+      {canEdit && !isDemo && !loading && !activeBrand && <p className="text-xs text-fg-2">Chọn một Brand trong bộ lọc để dùng Xếp lịch tự động. Bạn có thể lưu lịch riêng tại từng bài bên dưới.</p>}
 
       {loading ? (
         <div className="space-y-3">

@@ -347,3 +347,10 @@ export async function queueBridgeContent(input: { requestId: string; customerId:
   return await runEngine(["--server", binding.server, "--runtime-server", binding.runtimeServer], 30_000,
     path.join(process.cwd(), "tools", "approval-ui", "queue_content.py"), true, JSON.stringify(input)) as ContentGenerationJob;
 }
+
+export type StudioBridgeResult = {ok:boolean;id?:string;status?:string;result?:unknown;message?:string;file?:string;uncertain?:boolean};
+export async function runStudioBridge(input:Record<string,unknown>):Promise<StudioBridgeResult>{
+  const binding=getApprovalEngineBinding();
+  return await runEngine(["--server",binding.server,"--runtime-server",binding.runtimeServer],60_000,
+    path.join(process.cwd(),"tools","approval-ui","studio_bridge.py"),true,JSON.stringify(input)) as StudioBridgeResult;
+}

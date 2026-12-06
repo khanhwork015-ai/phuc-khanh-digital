@@ -13,6 +13,7 @@ from test_runtime_binding import RuntimeBindingTests
 
 _cycle_setup = CycleEngineTests.setUp
 _cycle_add_post = CycleEngineTests.add_post
+_cycle_write_approved = CycleEngineTests.write_approved
 _runtime_setup = RuntimeBindingTests.setUp
 del CycleEngineTests, RuntimeBindingTests
 
@@ -116,6 +117,7 @@ class PythonPinBoundaryTests(unittest.TestCase):
 
 class CycleCheckpointTests(unittest.TestCase):
     add_post = _cycle_add_post
+    write_approved = _cycle_write_approved
 
     def setUp(self):
         _cycle_setup(self)

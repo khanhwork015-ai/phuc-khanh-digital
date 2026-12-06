@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
 import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
-import { scheduleError } from "@/lib/publish-policy";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { CustomerContentRequests } from "@/components/review/CustomerContentRequests";
@@ -74,7 +73,7 @@ type PortalOverview = {
 const contentStatusLabel: Record<string, string> = {
   pending_review: "Chờ nội bộ duyệt",
   pending_client: "Chờ bạn duyệt",
-  approved: "Đã duyệt",
+  approved: "Đã duyệt · Cần đặt giờ",
   changes_requested: "Đang chỉnh sửa theo góp ý",
   scheduled: "Đã lên lịch đăng",
   published: "Đã đăng",
@@ -176,10 +175,6 @@ export function PortalClient({ username, embedded = false }: { username: string;
   async function decide(itemId: string, action: ReviewAction, feedback?: string) {
     const post = data?.contentItems.find((item) => item.id === itemId);
     if (!post || post.status === "pending_review" || calendarItems.find((item) => item.id === itemId)?.locked) return { ok: false, message: "Bài chưa được nội bộ duyệt hoặc không còn được phép thao tác. Hãy làm mới danh sách." };
-    if (action === "approve" || action === "retry_schedule") {
-      const issue = scheduleError(post.scheduledAt);
-      if (issue) return { ok: false, message: issue };
-    }
     const res = await fetch(`/api/portal/content/${itemId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -189,7 +184,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
     if (!res.ok || !json.ok) return { ok: false, message: json.message ?? "Thao tác thất bại." };
     setNotice(
       action === "approve"
-        ? "Cảm ơn bạn đã duyệt. Bài viết đã được đưa vào lịch đăng."
+        ? "Cảm ơn bạn đã duyệt. Bài viết đang chờ đội ngũ xếp lịch đăng."
         : "Đã gửi yêu cầu chỉnh sửa. Đội ngũ sẽ sửa theo góp ý của bạn và gửi lại để duyệt.",
     );
     await loadOverview(true);
@@ -197,7 +192,6 @@ export function PortalClient({ username, embedded = false }: { username: string;
   }
 
   function renderPost(item: PortalOverview["contentItems"][number], inline = true) {
-    const issue = item.status !== "published" ? scheduleError(item.scheduledAt, [], now) : null;
     const overdue = isPostOverdue(item, now);
     return <PostReviewModal
       key={`${inline ? "list" : "calendar"}-${item.id}`}
@@ -207,13 +201,13 @@ export function PortalClient({ username, embedded = false }: { username: string;
       statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : data?.fanpageConnected === false && item.status === "pending_client" ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
       pageName={item.fanpageName || data?.customer.businessName || "Fanpage"}
       logoUrl={brandAvatar(item.fanpageName || data?.customer.businessName || "Fanpage", item.logoUrl)}
-      approveDisabledReason={item.actions.includes("approve") ? issue ?? undefined : undefined}
+      scheduleDisabledReason={undefined}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
       caption={item.caption}
       mediaUrls={item.mediaUrls}
-      actions={issue ? item.actions.filter((action) => action !== "retry_schedule") : item.actions}
+      actions={item.actions}
       approveLabel="Duyệt bài này"
-      approveHint="Sau khi bạn duyệt, Javis sẽ đưa bài vào lịch đăng chính thức trên Fanpage."
+      approveHint="Sau khi bạn duyệt, đội ngũ sẽ chọn thời điểm đăng khi các bước kiểm duyệt đã hoàn tất."
       readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
       onAction={(action, feedback) => decide(item.id, action, feedback)}
       editStatus={item.rawStatus}

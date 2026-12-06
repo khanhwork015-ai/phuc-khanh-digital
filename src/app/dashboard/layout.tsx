@@ -5,6 +5,7 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { getSessionUser } from "@/lib/auth";
 import { isDashboardRole } from "@/lib/permissions";
 import { approvalUrl } from "@/lib/app-surface";
+import { studioEnabledFor } from "@/lib/studio-flags";
 
 export const metadata: Metadata = {
   title: "Quản trị hệ thống",
@@ -22,7 +23,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <PinGateOverlay initialHasPin={user.hasPin} initialPinVerifiedUntil={user.pinVerifiedUntil} username={user.username} portalLabel="Bảng điều khiển quản trị">
-      {user.pinVerifiedUntil && <DashboardShell username={user.username} role={user.role}>
+      {user.pinVerifiedUntil && <DashboardShell username={user.username} role={user.role} studioEnabled={studioEnabledFor(user.role)}>
         {children}
       </DashboardShell>}
     </PinGateOverlay>

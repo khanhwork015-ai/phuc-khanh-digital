@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calendarMonthDays, calendarPostState, groupCalendarPosts, isPostOverdue, shiftCalendarMonth, vietnamDateKey, type CalendarPost } from "./content-calendar.ts";
+import { calendarMonthDays, calendarPostState, calendarScheduleForDate, groupCalendarPosts, isPostOverdue, shiftCalendarMonth, vietnamDateKey, type CalendarPost } from "./content-calendar.ts";
 
 const now = Date.parse("2026-12-04T05:00:00Z");
 const post: CalendarPost = { id: "a", title: "Bài viết", mediaUrls: [], status: "pending_review", scheduledAt: "2026-12-04T06:00:00Z" };
@@ -50,4 +50,19 @@ test("Màu phản ánh vòng duyệt và quá hạn ưu tiên đỏ, bài đã �
   assert.equal(calendarPostState({ ...post, status: "published", scheduledAt: "2026-12-01T00:00:00Z" }, now).tone, "published");
   assert.equal(calendarPostState({ ...post, scheduledAt: "2026-12-04T05:00:00Z", locked: true }, now).tone, "overdue");
   assert.equal(calendarPostState({ ...post, scheduledAt: null }, now).tone, "internal");
+});
+
+test("dropping an unscheduled post defaults to 08:00 Vietnam time", () => {
+  assert.equal(calendarScheduleForDate("2026-12-10", null), "2026-12-10T08:00");
+});
+
+test("dropping a scheduled post preserves its Vietnam wall-clock time", () => {
+  assert.equal(calendarScheduleForDate("2026-12-10", "2026-12-09T20:45:00.000Z"), "2026-12-10T03:45");
+  assert.equal(calendarScheduleForDate("2026-12-10", "2026-12-09T14:30:00+07:00"), "2026-12-10T14:30");
+});
+
+test("invalid saved time gets the default while invalid calendar dates are rejected", () => {
+  assert.equal(calendarScheduleForDate("2026-12-10", "invalid"), "2026-12-10T08:00");
+  assert.equal(calendarScheduleForDate("2026-02-30", null), null);
+  assert.equal(calendarScheduleForDate("not-a-date", null), null);
 });

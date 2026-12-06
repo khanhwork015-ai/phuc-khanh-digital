@@ -1,13 +1,16 @@
 # Lịch bài đăng và xếp lịch tự động
 
-Cập nhật 04/12/2026: trang duyệt sử dụng lịch tháng và lịch riêng từng bài, thay cho giao diện kế hoạch/ô cố định.
+Cập nhật 06/12/2026: lịch duyệt hỗ trợ kéo thả đặt ngày trên máy tính, tablet và điện thoại; giờ vẫn theo múi giờ Việt Nam.
 
 ## Cách sử dụng
 
 - Lịch phía trên dùng để theo dõi tổng quan. Chọn tháng hoặc Hôm nay; click bài để xem popup và thao tác theo quyền. Popup lịch không đổi ngày giờ.
+- Máy tính hiển thị lưới tháng. Điện thoại và tablet hiển thị lưới ngày gọn theo 7 cột, kèm danh sách bài của ngày đang chọn; không cần cuộn ngang để tìm ngày.
+- Kéo nút nắm trên bài **Đã duyệt** hoặc **Chờ đăng** sang ngày đích để lưu lịch. Trên màn hình cảm ứng, nhấn giữ nút nắm rồi kéo. Bài đã đăng không kéo đổi lịch được.
+- Bài đã duyệt chưa có giờ mặc định được đặt lúc **08:00 giờ Việt Nam** khi thả vào ngày. Bài đang chờ đăng giữ nguyên giờ Việt Nam hiện tại khi chuyển ngày. API vẫn kiểm tra quyền, giờ tương lai, giãn cách 4 giờ và trạng thái job trước khi lưu.
 - Xám: chờ nội bộ duyệt/đang sửa; vàng: chờ khách duyệt; xanh biển: đã duyệt/chờ đăng; xanh lá: đã đăng; đỏ: bài chưa đăng có lịch quá hạn. Bài chưa có lịch nằm trong vùng riêng.
 - Khách thấy tiêu đề và ảnh nhỏ của bài nội bộ, nhưng không mở hoặc sửa/duyệt được. API giữ nội dung chi tiết và góp ý nội bộ khỏi phản hồi cho khách.
-- Để đổi lịch, dùng ô ngày/giờ và **Lưu lịch** tại bài trong danh sách phía dưới. Từ popup lịch, **Đi tới bài để đổi lịch** sẽ hiện đúng bài kể cả khi đang lọc trạng thái.
+- Để tinh chỉnh giờ, dùng ô ngày/giờ và **Lưu lịch** tại bài trong danh sách phía dưới. Từ popup lịch, **Đi tới bài để đổi lịch** sẽ hiện đúng bài kể cả khi đang lọc trạng thái.
 - Chọn một Brand rồi bấm **Xếp lịch** bên phải, cạnh Brand Kit/Làm mới. Chỉ tài khoản được cấp quyền Brand mới xếp lịch. Nút **Tạo bài** và tiến độ tạo bài vẫn được giữ riêng.
 
 ## Quy tắc lịch

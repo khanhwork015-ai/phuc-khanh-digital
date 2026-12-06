@@ -44,7 +44,8 @@ function fixture() {
     },
   };
   const dependencies: Record<string, unknown> = { react, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
-    "lucide-react": { Loader2: "icon", RefreshCw: "icon", Sparkles: "icon", X: "icon" } };
+    "lucide-react": { Loader2: "icon", RefreshCw: "icon", Sparkles: "icon", X: "icon" },
+    "./ReviewContentStudioButton": { ReviewContentStudioButton: () => null } };
   const output = ts.transpileModule(readFileSync("src/components/review/CreateContentButton.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;

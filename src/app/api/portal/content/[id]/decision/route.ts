@@ -5,7 +5,6 @@ import { requireSessionApi } from "@/lib/api-auth";
 import { customerCanSee, decideBridgePost, listBrandLinks, listBridgePosts } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { canAccessCustomer } from "@/lib/fanpage-access";
-import { scheduleError } from "@/lib/publish-policy";
 import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine";
 
 const decisionSchema = z
@@ -60,8 +59,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   if (parsed.data.action === "approve") {
-    const error = scheduleError(existing.scheduledAt);
-    if (error) return NextResponse.json({ ok: false, message: error }, { status: 409 });
     const brandLinks = await listBrandLinks().catch(() => null);
     if (brandLinks?.brands?.length) {
       const connected = Boolean(brandLinks.brands.find((b) => b.slug === existing.slug)?.connected);
