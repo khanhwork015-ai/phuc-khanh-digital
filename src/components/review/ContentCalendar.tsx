@@ -63,46 +63,40 @@ function CalendarPostCard({
   const state = calendarPostState(item, now);
   const time = item.status === "published" ? item.publishedAt || item.scheduledAt : item.scheduledAt;
   const validTime = time && Number.isFinite(Date.parse(time));
-  return <div className={cn("relative min-w-0 rounded-xl border transition-colors", tones[state.tone].card, dragging && "opacity-45", scheduling && "opacity-65")}>
-    <button
-      type="button"
-      disabled={item.locked}
-      aria-label={`${item.title} · ${state.label}${item.locked ? " · Chưa thể mở bài" : " · Xem bài viết"}`}
-      title={item.locked ? "Bài đang được nội bộ xử lý. Bạn có thể xem sau khi bài được chuyển duyệt." : item.title}
-      onClick={() => onSelect(item.id)}
-      className="block w-full min-w-0 rounded-xl p-2 pr-12 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent enabled:hover:brightness-110 disabled:cursor-default"
-    >
-      <span className="flex min-w-0 items-center justify-between gap-1 text-[11px] font-semibold leading-4">
-        <span className="tabular-nums">{validTime ? timeFormat.format(new Date(time)) : "Chưa có lịch"}</span>
-        {item.locked && <LockKeyhole aria-hidden="true" size={12} className="shrink-0" />}
-      </span>
-      <span className="mt-1 block line-clamp-2 break-words text-sm font-semibold leading-snug lg:text-xs">{item.title}</span>
-      {item.mediaUrls[0] ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={toMediaVariant(item.mediaUrls[0], "thumb")} alt="" loading="lazy" decoding="async" className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover" />
-      ) : <span aria-hidden="true" className="mt-2 flex h-10 items-center justify-center rounded-lg bg-canvas/50 opacity-60"><ImageIcon size={16} /></span>}
-      <span className="mt-1.5 block text-xs font-medium leading-4 lg:text-[10px]">{state.label}</span>
-      {item.customerName && <span className="mt-0.5 block truncate text-xs leading-4 lg:text-[10px]">{item.customerName}</span>}
-    </button>
-    {item.canSchedule && !item.locked && <button
-      type="button"
-      disabled={scheduling}
-      aria-label={`Giữ để kéo ${item.title} sang ngày đăng khác; nhấn để mở bài và sửa lịch`}
-      aria-describedby={dragHintId}
-      title="Nhấn để mở lịch · Nhấn giữ rồi kéo để đổi ngày"
-      onClick={(event) => {
-        event.stopPropagation();
-        onSelect(item.id);
-      }}
-      onPointerDown={(event) => onPointerDown(item, event)}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      className="absolute right-1 top-1 inline-flex size-11 touch-none select-none items-center justify-center rounded-lg border border-line bg-surface/90 text-fg-2 shadow-sm hover:border-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
-    >
-      <GripVertical aria-hidden="true" size={18} />
-    </button>}
-  </div>;
+  const draggable = item.canSchedule && !item.locked;
+  return <button
+    type="button"
+    disabled={item.locked}
+    aria-label={`${item.title} · ${state.label}${item.locked ? " · Chưa thể mở bài" : draggable ? " · Nhấn để xem hoặc kéo để đổi ngày" : " · Xem bài viết"}`}
+    aria-describedby={draggable ? dragHintId : undefined}
+    title={item.locked ? "Bài đang được nội bộ xử lý. Bạn có thể xem sau khi bài được chuyển duyệt." : draggable ? `${item.title} · Kéo để đổi ngày` : item.title}
+    onClick={() => onSelect(item.id)}
+    onPointerDown={draggable ? (event) => onPointerDown(item, event) : undefined}
+    onPointerMove={draggable ? onPointerMove : undefined}
+    onPointerUp={draggable ? onPointerUp : undefined}
+    onPointerCancel={draggable ? onPointerCancel : undefined}
+    className={cn(
+      "group block w-full min-w-0 rounded-xl border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent enabled:hover:brightness-110 disabled:cursor-default",
+      tones[state.tone].card,
+      draggable && "cursor-grab select-none active:cursor-grabbing",
+      dragging && "touch-none opacity-45",
+      scheduling && "opacity-65",
+    )}
+  >
+    <span className="flex min-w-0 items-center justify-between gap-1 text-[11px] font-semibold leading-4">
+      <span className="tabular-nums">{validTime ? timeFormat.format(new Date(time)) : "Chưa có lịch"}</span>
+      {item.locked
+        ? <LockKeyhole aria-hidden="true" size={12} className="shrink-0" />
+        : draggable && <GripVertical aria-hidden="true" size={12} className="shrink-0 opacity-50 transition-opacity group-hover:opacity-100" />}
+    </span>
+    <span className="mt-1 block line-clamp-2 break-words text-sm font-semibold leading-snug lg:text-xs">{item.title}</span>
+    {item.mediaUrls[0] ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={toMediaVariant(item.mediaUrls[0], "thumb")} alt="" loading="lazy" decoding="async" className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover" />
+    ) : <span aria-hidden="true" className="mt-2 flex h-10 items-center justify-center rounded-lg bg-canvas/50 opacity-60"><ImageIcon size={16} /></span>}
+    <span className="mt-1.5 block text-xs font-medium leading-4 lg:text-[10px]">{state.label}</span>
+    {item.customerName && <span className="mt-0.5 block truncate text-xs leading-4 lg:text-[10px]">{item.customerName}</span>}
+  </button>;
 }
 
 export function ContentCalendar({
@@ -172,6 +166,7 @@ export function ContentCalendar({
   function startDrag(session: CalendarDragSession) {
     if (dragRef.current !== session) return;
     session.started = true;
+    try { session.source.setPointerCapture(session.pointerId); } catch { /* The pointer may already have ended. */ }
     setDraggingItem(session.item);
     setDragPoint({ x: session.x, y: session.y });
     setDropDate(dayAtPoint(session.x, session.y));
@@ -180,7 +175,6 @@ export function ContentCalendar({
 
   function pointerDown(item: CalendarPost, event: ReactPointerEvent<HTMLButtonElement>) {
     if (!onSchedule || !item.canSchedule || item.locked || schedulingId || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-    event.preventDefault();
     const source = event.currentTarget;
     const session: CalendarDragSession = {
       pointerId: event.pointerId,
@@ -197,8 +191,11 @@ export function ContentCalendar({
     };
     dragRef.current = session;
     setScheduleFailure(null);
-    try { source.setPointerCapture(event.pointerId); } catch { /* The pointer may already have ended. */ }
-    if (event.pointerType === "mouse") return;
+    if (event.pointerType === "mouse") {
+      event.preventDefault();
+      try { source.setPointerCapture(event.pointerId); } catch { /* The pointer may already have ended. */ }
+      return;
+    }
     session.timer = window.setTimeout(() => startDrag(session), LONG_PRESS_MS);
   }
 
@@ -333,7 +330,7 @@ export function ContentCalendar({
         </div>
         <div className="px-4 pb-3 text-xs text-fg-3 sm:px-5">
           <p>Lịch dùng giờ Việt Nam. Bài đã đăng không thể kéo đổi lịch.{items.some((item) => item.locked) ? " Bài chờ nội bộ duyệt chưa thể mở." : ""}</p>
-          {canDragPosts && <p id={dragHintId} className="mt-1">Máy tính: kéo nút nắm. Điện thoại/tablet: nhấn giữ nút nắm rồi thả vào ngày muốn đăng.</p>}
+          {canDragPosts && <p id={dragHintId} className="mt-1">Máy tính: kéo thẻ bài. Điện thoại/tablet: nhấn giữ thẻ bài rồi thả vào ngày muốn đăng.</p>}
         </div>
         {scheduleFailure && <p role="alert" className="mx-4 mb-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-sm text-red-300 sm:mx-5">{scheduleFailure}</p>}
         <p className="sr-only" aria-live="polite">{announcement}</p>
