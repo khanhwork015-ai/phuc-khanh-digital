@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { scheduleError } from "@/lib/publish-policy";
 import { toMediaVariant } from "@/lib/media-url";
 import { brandAvatar } from "@/lib/brand-avatar";
+import { AdminContentRequests } from "@/components/review/AdminContentRequests";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
 import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
@@ -46,19 +47,19 @@ type ContentRow = {
 const BATCH_SIZE = 6;
 
 const statusLabel: Record<string, string> = {
-  pending_review: "Chờ duyệt (Nội bộ)",
-  pending_client: "Chờ khách duyệt",
+  pending_review: "Chờ duyệt",
+  pending_client: "Chờ khách",
   approved: "Cần đặt giờ",
-  changes_requested: "Đang sửa lại",
+  changes_requested: "Đang sửa",
   scheduled: "Chờ đăng",
   published: "Đã đăng",
 };
 
 const connectedTabs = [
   { value: "all", label: "Tất cả" },
-  { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
-  { value: "pending_client", label: "Chờ khách duyệt" },
-  { value: "changes_requested", label: "Đang sửa lại" },
+  { value: "pending_review", label: "Chờ duyệt" },
+  { value: "pending_client", label: "Chờ khách" },
+  { value: "changes_requested", label: "Đang sửa" },
   { value: "approved", label: "Cần đặt giờ" },
   { value: "scheduled", label: "Chờ đăng" },
   { value: "published", label: "Đã đăng" },
@@ -66,9 +67,9 @@ const connectedTabs = [
 
 const demoTabs = [
   { value: "all", label: "Tất cả" },
-  { value: "pending_review", label: "Chờ duyệt (Nội bộ)" },
-  { value: "pending_client", label: "Chờ khách duyệt" },
-  { value: "changes_requested", label: "Đang sửa lại" },
+  { value: "pending_review", label: "Chờ duyệt" },
+  { value: "pending_client", label: "Chờ khách" },
+  { value: "changes_requested", label: "Đang sửa" },
   { value: "approved", label: "Cần đặt giờ" },
 ];
 
@@ -593,7 +594,7 @@ export function ContentQueueClient({
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · Cần xếp lại lịch" : item.status === "approved" ? "Đã duyệt · Cần đặt giờ" : item.rawStatus || statusLabel[item.status] || item.status}
+      statusLabel={overdue ? "Quá hạn · cần đặt lại" : statusLabel[item.status] || item.rawStatus || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
@@ -644,13 +645,14 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
-        <div className="grid grid-cols-2 items-start gap-2 self-end rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col sm:items-stretch">
+        <div className="grid w-full grid-cols-2 items-stretch gap-2 rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col">
         <BrandKitButton customerId={activeCustomerId} customerSlug={effectiveBrandFilter || null} />
         {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} studioEnabled={studioEnabled} />}
+        <AdminContentRequests customerId={activeCustomerId} brandName={activeBrand?.name} canCreate={Boolean(canEdit && activeBrand?.editable && activeCustomerId)} />
         {canEdit && !isDemo && <button type="button" disabled={scheduling || loading || !activeBrand?.editable || !activeCustomerId}
           onClick={() => void autoSchedule()} title={activeBrand ? "Xếp bài chưa có lịch hoặc quá hạn, giữ các lịch tương lai" : "Chọn một Brand để xếp lịch"}
           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3.5 text-xs font-bold text-canvas hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45">
-          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang phân bổ…" : "Phân bổ giờ"}
+          {scheduling ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Wand2 size={14} aria-hidden="true" />}{scheduling ? "Đang sắp…" : "Sắp lịch"}
         </button>}
         <button
           type="button"
@@ -687,8 +689,8 @@ export function ContentQueueClient({
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <div ref={brandDropdownRef} className="relative flex-1 sm:flex-none">
+          <div className="flex min-w-0 items-center gap-2">
+            <div ref={brandDropdownRef} className="relative min-w-0 flex-1 sm:flex-none">
               <button
                 type="button"
                 aria-expanded={brandMenuOpen}
@@ -697,7 +699,7 @@ export function ContentQueueClient({
                   setBrandMenuOpen((prev) => !prev);
                 }}
                 className={cn(
-                  "inline-flex h-9 w-full items-center justify-between gap-2.5 rounded-xl border bg-canvas px-3 text-xs font-medium transition-colors sm:min-w-52",
+                  "inline-flex h-9 w-full max-w-full items-center justify-between gap-2 overflow-hidden rounded-xl border bg-canvas px-3 text-xs font-medium transition-colors sm:min-w-52 sm:max-w-72",
                   brandMenuOpen
                     ? "border-line-accent text-fg"
                     : "border-line text-fg-2 hover:border-line-strong hover:text-fg",
@@ -805,7 +807,7 @@ export function ContentQueueClient({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 border-t border-line pt-3">
+        <div className="flex flex-nowrap gap-1.5 overflow-x-auto border-t border-line pt-3 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           {tabs.map((tab) => {
             const active = filter === tab.value;
             return (
@@ -814,7 +816,7 @@ export function ContentQueueClient({
                 type="button"
                 onClick={() => setFilter(tab.value)}
                 className={cn(
-                  "relative rounded-xl px-3 py-1.5 text-xs font-medium transition-colors",
+                  "relative shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
                   active ? "text-canvas" : "border border-line bg-canvas/80 text-fg-2 hover:text-fg",
                 )}
               >
