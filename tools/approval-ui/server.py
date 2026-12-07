@@ -134,7 +134,7 @@ STATUS_ALIASES = {
     "đã đăng": STATUS_DA_DANG,
 }
 
-CUSTOMER_VISIBLE = {STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG, STATUS_DA_DANG}
+CUSTOMER_VISIBLE = {STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG, STATUS_DA_DANG}
 EDITABLE_STATUSES = {STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG}
 
 INTERNAL_SECTION_PREFIXES = (
@@ -1613,9 +1613,10 @@ def allowed_actions(user: dict[str, Any], post: dict[str, Any]) -> list[str]:
         if st in EDITABLE_STATUSES:
             acts.append("request_edit")
     else:
-        if st == STATUS_CHO_KHACH:
+        customer_done = bool(post.get("customer_approved_at") and post.get("customer_approved_by"))
+        if st == STATUS_CHO_KHACH or (st == STATUS_CHO_DUYET and not customer_done):
             acts.append("approve")
-        if st in (STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG):
+        if st in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG):
             acts.append("request_edit")
     return acts
 
@@ -1631,6 +1632,8 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             "fanpage_slug": page_slug,
             "status": normalize_status(str(meta.get("status") or "")),
             "edit_requested_by_role": str(meta.get("edit_requested_by_role") or ""),
+            "customer_approved_at": str(meta.get("customer_approved_at") or ""),
+            "customer_approved_by": str(meta.get("customer_approved_by") or ""),
         }
         if not can_view(user, post_view) or action not in allowed_actions(user, post_view):
             raise PermissionError("Bài này không còn ở bước bạn được thao tác. Tải lại trang để xem trạng thái mới.")
@@ -1643,20 +1646,20 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
         result: dict[str, Any] = {"ok": True}
         rel = target.relative_to(FANPAGES_DIR).as_posix()
 
-        if action == "approve":
-            if user["role"] != "admin":
-                # Customer has not stamped yet; validate the internal evidence separately.
-                if not meta.get("admin_approved_by") or meta.get("approval_digest") != approval_digest(meta, body):
-                    raise ValueError("Thiếu dấu duyệt nội bộ hợp lệ. Không thể duyệt khách.")
-
         if action == "approve" and user["role"] == "admin":
-            meta["approval_digest"] = approval_digest(meta, body)
+            current_digest = approval_digest(meta, body)
+            customer_done = bool(
+                meta.get("customer_approved_by")
+                and parse_dt(str(meta.get("customer_approved_at") or ""))
+                and meta.get("approval_digest") == current_digest
+            )
+            meta["approval_digest"] = current_digest
             meta["requires_customer_approval"] = "1" if needs_customer_approval(page_slug) else "0"
             meta["admin_approved_at"] = ts
             meta["admin_approved_by"] = who
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
-            if needs_customer_approval(page_slug):
+            if needs_customer_approval(page_slug) and not customer_done:
                 meta["status"] = STATUS_CHO_KHACH
                 write_post(target, meta, body)
                 result["message"] = "Đã duyệt. Bài chuyển sang Chờ khách duyệt."
@@ -1665,31 +1668,50 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
                 write_post(target, meta, body)
                 sched = schedule_publish(target, user["username"])
                 result["schedule"] = sched
-                reason = (
-                    "Khách đã giao quyền duyệt"
-                    if page_slug in customer_fanpages()
-                    else "Fanpage chưa có tài khoản khách"
-                )
-                result["message"] = (
-                    f"{reason} nên bài được duyệt luôn và hẹn đăng lúc {sched['publish_at']}."
-                    if sched.get("ok") else f"Đã duyệt nhưng chưa hẹn được giờ đăng: {sched.get('error')}"
-                )
+                if customer_done and needs_customer_approval(page_slug):
+                    result["message"] = (
+                        f"Đã duyệt (Khách đã duyệt trước đó). Bài hẹn đăng lúc {sched['publish_at']}."
+                        if sched.get("ok") else f"Đã duyệt (Khách đã duyệt trước đó) nhưng chưa hẹn được giờ đăng: {sched.get('error')}"
+                    )
+                else:
+                    reason = (
+                        "Khách đã giao quyền duyệt"
+                        if page_slug in customer_fanpages()
+                        else "Fanpage chưa có tài khoản khách"
+                    )
+                    result["message"] = (
+                        f"{reason} nên bài được duyệt luôn và hẹn đăng lúc {sched['publish_at']}."
+                        if sched.get("ok") else f"Đã duyệt nhưng chưa hẹn được giờ đăng: {sched.get('error')}"
+                    )
             audit(user["username"], "admin_approve", rel)
 
         elif action == "approve":
+            current_digest = approval_digest(meta, body)
+            admin_done = bool(
+                meta.get("admin_approved_by")
+                and parse_dt(str(meta.get("admin_approved_at") or ""))
+                and meta.get("approval_digest") == current_digest
+            )
+            meta["approval_digest"] = current_digest
             meta["customer_approved_at"] = ts
             meta["customer_approved_by"] = who
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
-            meta["status"] = STATUS_DA_DUYET
-            write_post(target, meta, body)
-            audit(user["username"], "customer_approve", rel)
-            sched = schedule_publish(target, user["username"])
-            result["schedule"] = sched
-            result["message"] = (
-                f"Cảm ơn Anh/Chị đã duyệt. Bài sẽ tự đăng lúc {sched['publish_at']}."
-                if sched.get("ok") else "Đã ghi nhận duyệt. Bài cần được xếp lại lịch đăng trước khi chuyển sang Chờ đăng."
-            )
+            if admin_done:
+                meta["status"] = STATUS_DA_DUYET
+                write_post(target, meta, body)
+                audit(user["username"], "customer_approve", rel)
+                sched = schedule_publish(target, user["username"])
+                result["schedule"] = sched
+                result["message"] = (
+                    f"Cảm ơn Anh/Chị đã duyệt. Bài sẽ tự đăng lúc {sched['publish_at']}."
+                    if sched.get("ok") else "Đã ghi nhận duyệt. Bài cần được xếp lại lịch đăng trước khi chuyển sang Chờ đăng."
+                )
+            else:
+                meta["status"] = STATUS_CHO_DUYET
+                write_post(target, meta, body)
+                audit(user["username"], "customer_approve", rel)
+                result["message"] = "Đã ghi nhận duyệt của Anh/Chị. Bài đang chờ Admin duyệt bước cuối trước khi chuyển sang Chờ đăng."
 
         elif action == "retry_schedule":
             sched = schedule_publish(target, user["username"])
@@ -1918,11 +1940,11 @@ def update_post(rel_file: str, payload: dict[str, Any], username: str) -> dict[s
                          if any(m.group(1).strip().lower().startswith(p) for p in INTERNAL_SECTION_PREFIXES)), len(body))
         body = caption + ("\n\n" + body[internal:].strip() if internal < len(body) else "")
         meta.update(title=title, content_edited_at=now_str(), content_edited_by=actor["username"])
-        if status == STATUS_CHO_KHACH:
-            if actor["role"] == "admin":
+        if status in (STATUS_CHO_DUYET, STATUS_CHO_KHACH):
+            if status == STATUS_CHO_KHACH and actor["role"] == "admin":
                 meta.update(admin_approved_at=now_str(), admin_approved_by=actor["username"])
             meta.update(customer_approved_at="", customer_approved_by="")
-            meta["approval_digest"] = approval_digest(meta, body)
+            meta["approval_digest"] = approval_digest(meta, body) if status == STATUS_CHO_KHACH else ""
         write_post(target, meta, body)
         audit(actor["username"], "update_content", rel_file)
     sync_pending_queue_file()

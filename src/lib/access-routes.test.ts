@@ -456,18 +456,24 @@ test("Lưu lịch đã thành công vẫn báo cảnh báo nhật ký từ engin
   } finally { db.close(); }
 });
 
-test("Calendar: khách thấy summary bài chờ admin, không nhận nội dung nội bộ hoặc thao tác direct ID", async () => {
+test("Calendar: khách duyệt được bài chờ admin (duyệt 2 bên), vẫn khoá bài đang sửa nội bộ", async () => {
   const { db, call, state, posts } = fixture();
   try {
-    state.actorId="client"; posts[0].status="Chờ duyệt"; posts[0].body="Nội dung nội bộ"; posts[0].feedback="Góp ý nội bộ";
+    state.actorId="client"; posts[0].status="Chờ duyệt"; posts[0].body="Nội dung bài"; posts[0].feedback="Góp ý nội bộ";
     const data=await (await call("portal/overview","GET",undefined,undefined,`?customerId=${pageA}`)).json();
-    assert.equal(data.contentItems.length,0);
+    assert.equal(data.contentItems.length,1);
+    assert.equal(data.contentItems[0].clientFeedback,null);
     assert.equal(data.calendarItems.length,1);
-    assert.equal(data.calendarItems[0].locked,true);
-    assert.equal(data.calendarItems[0].title,"page-a");
-    assert.equal(data.calendarItems[0].caption,undefined); assert.equal(data.calendarItems[0].feedback,undefined); assert.equal(data.calendarItems[0].file,undefined);
+    assert.equal(data.calendarItems[0].locked,false);
+    assert.equal((await call("portal/content/[id]/decision","POST",{action:"approve"},"page-a")).status,200);
+    assert.equal(state.decisions.length,1);
+
+    posts[0].status="Sửa lại"; posts[0].edit_requested_by_role="admin";
+    const lockedData=await (await call("portal/overview","GET",undefined,undefined,`?customerId=${pageA}`)).json();
+    assert.equal(lockedData.contentItems.length,0);
+    assert.equal(lockedData.calendarItems.length,1);
+    assert.equal(lockedData.calendarItems[0].locked,true);
     for (const action of ["approve","request_edit"]) assert.equal((await call("portal/content/[id]/decision","POST",{action,feedback:"Sửa bài"},"page-a")).status,409);
-    assert.equal(state.decisions.length,0);
   } finally { db.close(); }
 });
 

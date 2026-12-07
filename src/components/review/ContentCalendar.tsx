@@ -20,7 +20,7 @@ const weekdays = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sá
 const shortWeekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const timeFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
 const LONG_PRESS_MS = 320;
-const DRAG_THRESHOLD = 8;
+const DRAG_THRESHOLD = 14;
 
 type ScheduleOutcome = { ok: boolean; message?: string };
 type CalendarDragSession = {
@@ -44,9 +44,6 @@ function CalendarPostCard({
   scheduling,
   onSelect,
   onPointerDown,
-  onPointerMove,
-  onPointerUp,
-  onPointerCancel,
   dragHintId,
 }: {
   item: CalendarPost;
@@ -55,9 +52,6 @@ function CalendarPostCard({
   scheduling: boolean;
   onSelect: (id: string) => void;
   onPointerDown: (item: CalendarPost, event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   dragHintId: string;
 }) {
   const state = calendarPostState(item, now);
@@ -72,13 +66,11 @@ function CalendarPostCard({
     title={item.locked ? "Bài đang được nội bộ xử lý. Bạn có thể xem sau khi bài được chuyển duyệt." : draggable ? `${item.title} · Kéo để đổi ngày` : item.title}
     onClick={() => onSelect(item.id)}
     onPointerDown={draggable ? (event) => onPointerDown(item, event) : undefined}
-    onPointerMove={draggable ? onPointerMove : undefined}
-    onPointerUp={draggable ? onPointerUp : undefined}
-    onPointerCancel={draggable ? onPointerCancel : undefined}
+    onContextMenu={draggable ? (event) => event.preventDefault() : undefined}
     className={cn(
       "group block w-full min-w-0 rounded-xl border p-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent enabled:hover:brightness-110 disabled:cursor-default",
       tones[state.tone].card,
-      draggable && "cursor-grab select-none active:cursor-grabbing",
+      draggable && "cursor-grab select-none [-webkit-touch-callout:none] active:cursor-grabbing",
       dragging && "touch-none opacity-45",
       scheduling && "opacity-65",
     )}
@@ -90,9 +82,9 @@ function CalendarPostCard({
         : draggable && (
           <span
             data-drag-handle="true"
-            className="-my-1 -mr-1 inline-flex size-7 shrink-0 touch-none items-center justify-center rounded-lg opacity-65 transition-opacity group-hover:opacity-100"
+            className="-my-2 -mr-1.5 inline-flex size-11 shrink-0 touch-none items-center justify-center rounded-xl border border-line/60 bg-canvas/45 opacity-80 transition-opacity group-hover:opacity-100 lg:size-8 [@media(pointer:coarse)]:size-11"
           >
-            <GripVertical aria-hidden="true" size={14} />
+            <GripVertical aria-hidden="true" size={16} className="lg:size-3.5 [@media(pointer:coarse)]:size-4" />
           </span>
         )}
     </span>
@@ -131,6 +123,8 @@ export function ContentCalendar({
   const [announcement, setAnnouncement] = useState("");
   const dragRef = useRef<CalendarDragSession | null>(null);
   const suppressClickRef = useRef(false);
+  const onScheduleRef = useRef(onSchedule);
+  onScheduleRef.current = onSchedule;
   const titleId = useId();
   const bodyId = useId();
   const dragHintId = useId();
@@ -164,9 +158,74 @@ export function ContentCalendar({
     function onTouchMove(event: TouchEvent) {
       if (dragRef.current?.started) event.preventDefault();
     }
+    function onWindowPointerMove(event: PointerEvent) {
+      const session = dragRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      session.x = event.clientX;
+      session.y = event.clientY;
+      const distance = Math.hypot(session.x - session.startX, session.y - session.startY);
+      if (!session.started && session.pointerType === "mouse" && distance >= 4) startDrag(session);
+      if (!session.started && session.pointerType !== "mouse" && distance > DRAG_THRESHOLD) {
+        if (session.timer !== null) window.clearTimeout(session.timer);
+        dragRef.current = null;
+        return;
+      }
+      if (!session.started) return;
+      session.moved ||= distance >= 4;
+      setDragPoint({ x: session.x, y: session.y });
+      const nextDate = dayAtPoint(session.x, session.y);
+      setDropDate((current) => current === nextDate ? current : nextDate);
+      if (nextDate) setAnnouncement(`Thả ${session.item.title} vào ngày ${nextDate}.`);
+      if (session.y < 76) window.scrollBy({ top: -16, behavior: "auto" });
+      else if (session.y > window.innerHeight - 76) window.scrollBy({ top: 16, behavior: "auto" });
+    }
+    async function onWindowPointerUp(event: PointerEvent) {
+      const session = dragRef.current;
+      if (!session || session.pointerId !== event.pointerId) return;
+      session.x = event.clientX;
+      session.y = event.clientY;
+      const didDrag = session.started && session.moved;
+      const targetDate = didDrag ? dayAtPoint(session.x, session.y) : null;
+      const item = session.item;
+      resetDrag();
+      if (didDrag) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+      }
+      const schedule = onScheduleRef.current;
+      if (!targetDate || !schedule) return;
+      setSchedulingId(item.id);
+      setScheduleFailure(null);
+      try {
+        const result = await schedule(item.id, targetDate);
+        if (!result.ok) {
+          setScheduleFailure(result.message ?? "Không lưu được lịch. Hãy tải lại bài rồi thử lại.");
+          setAnnouncement(result.message ?? "Không lưu được lịch.");
+          return;
+        }
+        setMonth(targetDate.slice(0, 7));
+        setSelectedDate(targetDate);
+        setAnnouncement(result.message ?? `Đã chuyển lịch sang ngày ${targetDate}.`);
+      } catch {
+        const message = "Chưa xác nhận được lịch mới. Làm mới danh sách trước khi thử lại.";
+        setScheduleFailure(message);
+        setAnnouncement(message);
+      } finally {
+        setSchedulingId(null);
+      }
+    }
+    function onWindowPointerCancel(event: PointerEvent) {
+      if (dragRef.current?.pointerId === event.pointerId) resetDrag();
+    }
     window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("pointermove", onWindowPointerMove);
+    window.addEventListener("pointerup", onWindowPointerUp);
+    window.addEventListener("pointercancel", onWindowPointerCancel);
     return () => {
       window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("pointermove", onWindowPointerMove);
+      window.removeEventListener("pointerup", onWindowPointerUp);
+      window.removeEventListener("pointercancel", onWindowPointerCancel);
       document.body.style.touchAction = "";
     };
   }, []);
@@ -224,28 +283,6 @@ export function ContentCalendar({
     session.timer = window.setTimeout(() => startDrag(session), LONG_PRESS_MS);
   }
 
-  function pointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
-    const session = dragRef.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    session.x = event.clientX;
-    session.y = event.clientY;
-    const distance = Math.hypot(session.x - session.startX, session.y - session.startY);
-    if (!session.started && session.pointerType === "mouse" && distance >= 4) startDrag(session);
-    if (!session.started && session.pointerType !== "mouse" && distance > DRAG_THRESHOLD) {
-      if (session.timer !== null) window.clearTimeout(session.timer);
-      dragRef.current = null;
-      return;
-    }
-    if (!session.started) return;
-    session.moved ||= distance >= 4;
-    setDragPoint({ x: session.x, y: session.y });
-    const nextDate = dayAtPoint(session.x, session.y);
-    setDropDate((current) => current === nextDate ? current : nextDate);
-    if (nextDate) setAnnouncement(`Thả ${session.item.title} vào ngày ${nextDate}.`);
-    if (session.y < 76) window.scrollBy({ top: -16, behavior: "auto" });
-    else if (session.y > window.innerHeight - 76) window.scrollBy({ top: 16, behavior: "auto" });
-  }
-
   function resetDrag() {
     const session = dragRef.current;
     if (session?.timer !== null && session?.timer !== undefined) window.clearTimeout(session.timer);
@@ -256,45 +293,6 @@ export function ContentCalendar({
     setDropDate(null);
   }
 
-  async function pointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
-    const session = dragRef.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    session.x = event.clientX;
-    session.y = event.clientY;
-    const didDrag = session.started && session.moved;
-    const targetDate = didDrag ? dayAtPoint(session.x, session.y) : null;
-    const item = session.item;
-    resetDrag();
-    if (didDrag) {
-      suppressClickRef.current = true;
-      window.setTimeout(() => { suppressClickRef.current = false; }, 0);
-    }
-    if (!targetDate || !onSchedule) return;
-    setSchedulingId(item.id);
-    setScheduleFailure(null);
-    try {
-      const result = await onSchedule(item.id, targetDate);
-      if (!result.ok) {
-        setScheduleFailure(result.message ?? "Không lưu được lịch. Hãy tải lại bài rồi thử lại.");
-        setAnnouncement(result.message ?? "Không lưu được lịch.");
-        return;
-      }
-      setMonth(targetDate.slice(0, 7));
-      setSelectedDate(targetDate);
-      setAnnouncement(result.message ?? `Đã chuyển lịch sang ngày ${targetDate}.`);
-    } catch {
-      const message = "Chưa xác nhận được lịch mới. Làm mới danh sách trước khi thử lại.";
-      setScheduleFailure(message);
-      setAnnouncement(message);
-    } finally {
-      setSchedulingId(null);
-    }
-  }
-
-  function pointerCancel(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (dragRef.current?.pointerId === event.pointerId) resetDrag();
-  }
-
   const cardProps = {
     now,
     dragHintId,
@@ -302,9 +300,6 @@ export function ContentCalendar({
       if (!suppressClickRef.current) onSelect(id);
     },
     onPointerDown: pointerDown,
-    onPointerMove: pointerMove,
-    onPointerUp: pointerUp,
-    onPointerCancel: pointerCancel,
   };
 
   return <>

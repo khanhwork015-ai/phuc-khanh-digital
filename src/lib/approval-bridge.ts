@@ -214,7 +214,7 @@ export async function decideBridgePost(input: {
 
 /** Statuses a customer may see, same rule as the old approval-ui. */
 export function customerCanSee(post: BridgePost): boolean {
-  if (["Chờ khách duyệt", "Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status)) return true;
+  if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status)) return true;
   return post.status === "Sửa lại" && post.edit_requested_by_role === "customer";
 }
 
@@ -227,10 +227,13 @@ export function adminActions(post: Pick<BridgePost, "status">): BridgeAction[] {
   return acts;
 }
 
-export function customerActions(post: Pick<BridgePost, "status">): BridgeAction[] {
+export function customerActions(
+  post: Pick<BridgePost, "status"> & Partial<Pick<BridgePost, "customer_approved_at" | "customer_approved_by">>,
+): BridgeAction[] {
   const acts: BridgeAction[] = [];
-  if (post.status === "Chờ khách duyệt") acts.push("approve");
-  if (["Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
+  const customerDone = Boolean(post.customer_approved_at && post.customer_approved_by);
+  if (post.status === "Chờ khách duyệt" || (post.status === "Chờ duyệt" && !customerDone)) acts.push("approve");
+  if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
   return acts;
 }
 
