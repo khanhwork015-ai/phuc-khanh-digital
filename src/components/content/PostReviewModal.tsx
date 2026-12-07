@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -93,14 +93,14 @@ export function PostReviewModal({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<number | null>(null);
   const [draft, setDraft] = useState<PostContentEdit | null>(null);
   const editorId = useId();
   const postDialogRef = useRef<HTMLDivElement>(null);
   const actionDialogRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
-  useDialogFocus(!inline && dialog === "none" && !lightbox, postDialogRef);
-  useDialogFocus(dialog !== "none" && !lightbox, actionDialogRef);
+  useDialogFocus(!inline && dialog === "none" && lightbox === null, postDialogRef);
+  useDialogFocus(dialog !== "none" && lightbox === null, actionDialogRef);
 
   async function saveContent() {
     if (!draft || !onSave || busy) return;
@@ -125,29 +125,21 @@ export function PostReviewModal({
   }
 
   useEffect(() => {
-    if (inline) {
-      function onKeyInline(e: KeyboardEvent) {
-        if (e.key !== "Escape" || busy) return;
-        if (lightbox) setLightbox(null);
-        else if (dialog !== "none") setDialog("none");
-      }
-      window.addEventListener("keydown", onKeyInline);
-      return () => window.removeEventListener("keydown", onKeyInline);
-    }
-
+    if (inline) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [inline]);
+
+  useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape" || busy) return;
-      if (lightbox) setLightbox(null);
+      if (lightbox !== null) setLightbox(null);
       else if (dialog !== "none") setDialog("none");
-      else if (!draft) onClose?.();
+      else if (!inline && !draft) onClose?.();
     }
     window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [inline, lightbox, busy, dialog, draft, onClose]);
 
   function openDialog(next: "edit" | "approve" | "delete" | "recall") {
@@ -523,18 +515,34 @@ export function PostReviewModal({
         </div>
       )}
 
-      {lightbox && (
-        <LightboxImage url={lightbox} onClose={() => setLightbox(null)} />
+      {lightbox !== null && mediaUrls.length > 0 && (
+        <LightboxGallery urls={mediaUrls} initialIndex={lightbox} onClose={() => setLightbox(null)} />
       )}
     </>
   );
 }
 
-function LightboxImage({ url, onClose }: { url: string; onClose: () => void }) {
-  const [fullLoaded, setFullLoaded] = useState(false);
+function LightboxGallery({ urls, initialIndex, onClose }: { urls: string[]; initialIndex: number; onClose: () => void }) {
+  const [index, setIndex] = useState(initialIndex);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const activeIndex = Math.min(Math.max(index, 0), urls.length - 1);
+  const hasPrevious = activeIndex > 0;
+  const hasNext = activeIndex < urls.length - 1;
+  const multiple = urls.length > 1;
   useDialogFocus(true, dialogRef);
-  const previewUrl = toMediaVariant(url, "preview");
+
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    if (previous === "hidden") return;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, []);
+
+  function navigate(direction: -1 | 1) {
+    touchStart.current = null;
+    setIndex(Math.min(Math.max(activeIndex + direction, 0), urls.length - 1));
+  }
 
   return (
     <div
@@ -543,42 +551,91 @@ function LightboxImage({ url, onClose }: { url: string; onClose: () => void }) {
       aria-modal="true"
       aria-label="Xem ảnh phóng to"
       tabIndex={-1}
-      className="fixed inset-0 z-[70] flex cursor-zoom-out items-center justify-center bg-black/90 p-4"
+      data-lenis-prevent
+      className="fixed inset-0 z-[70] flex h-dvh flex-col gap-3 bg-black/95 p-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] [padding-top:max(0.75rem,env(safe-area-inset-top))] sm:p-4"
       onClick={(e) => {
         e.stopPropagation();
-        onClose();
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          event.stopPropagation();
+          navigate(event.key === "ArrowLeft" ? -1 : 1);
+        }
       }}
     >
-      <button type="button" aria-label="Đóng ảnh" onClick={(event) => { event.stopPropagation(); onClose(); }} className="absolute top-4 right-4 flex size-11 items-center justify-center rounded-xl bg-black/70 text-white focus-visible:outline-2 focus-visible:outline-accent"><X size={20} aria-hidden="true" /></button>
-      <div className="relative flex max-h-[92vh] max-w-[95vw] items-center justify-center">
-        {!fullLoaded && previewUrl !== url && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={previewUrl}
-            alt="Đang tải ảnh gốc"
-            className="max-h-[92vh] max-w-[95vw] rounded-xl object-contain opacity-80 blur-[1px]"
-          />
-        )}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          ref={(el) => {
-            if (el?.complete && el.naturalWidth > 0 && !fullLoaded) setFullLoaded(true);
-          }}
-          src={url}
-          alt="Xem ảnh phóng to"
-          decoding="async"
-          onLoad={() => setFullLoaded(true)}
-          className={cn(
-            "max-h-[92vh] max-w-[95vw] rounded-xl object-contain transition-opacity duration-200",
-            !fullLoaded && previewUrl !== url ? "absolute inset-0 m-auto opacity-0" : "opacity-100",
-          )}
-        />
-        {!fullLoaded && (
-          <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
-            Đang tải ảnh gốc…
-          </span>
-        )}
+      <div className="flex shrink-0 items-center justify-between gap-3 text-white">
+        <span className="text-sm font-semibold">Ảnh bài viết</span>
+        <button type="button" aria-label="Đóng ảnh" onClick={onClose} className="flex size-11 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-accent"><X size={20} aria-hidden="true" /></button>
       </div>
+      <div
+        className="min-h-0 flex-1 [touch-action:pan-y_pinch-zoom]"
+        onTouchStart={(event) => {
+          const touch = event.touches[0];
+          touchStart.current = multiple && event.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1
+            ? { x: touch.clientX, y: touch.clientY }
+            : null;
+        }}
+        onTouchMove={(event) => {
+          if (event.touches.length !== 1) touchStart.current = null;
+        }}
+        onTouchCancel={() => { touchStart.current = null; }}
+        onTouchEnd={(event) => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          const touch = event.changedTouches[0];
+          if (!start || !touch || event.touches.length > 0 || (window.visualViewport?.scale ?? 1) > 1) return;
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) navigate(dx < 0 ? 1 : -1);
+        }}
+      >
+        <LightboxImage key={`${activeIndex}:${urls[activeIndex]}`} url={urls[activeIndex]} alt={`Ảnh ${activeIndex + 1} trên ${urls.length}`} />
+      </div>
+      <div className="mx-auto flex w-full max-w-md shrink-0 items-center justify-between gap-2 text-white">
+        {multiple && <button type="button" aria-label="Ảnh trước" disabled={!hasPrevious} onClick={() => navigate(-1)} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-4 text-sm font-semibold hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-35"><ChevronLeft size={20} aria-hidden="true" />Trước</button>}
+        <span role="status" aria-live="polite" aria-atomic="true" className={cn("text-center text-sm tabular-nums", !multiple && "flex-1")}>
+          Ảnh {activeIndex + 1} / {urls.length}
+        </span>
+        {multiple && <button type="button" aria-label="Ảnh sau" disabled={!hasNext} onClick={() => navigate(1)} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-4 text-sm font-semibold hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-35">Sau<ChevronRight size={20} aria-hidden="true" /></button>}
+      </div>
+    </div>
+  );
+}
+
+function LightboxImage({ url, alt }: { url: string; alt: string }) {
+  const [fullLoaded, setFullLoaded] = useState(false);
+  const [fullFailed, setFullFailed] = useState(false);
+  const previewUrl = toMediaVariant(url, "preview");
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+      {!fullLoaded && previewUrl !== url && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={previewUrl} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 m-auto max-h-full max-w-full rounded-xl object-contain opacity-80" />
+      )}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth > 0 && !fullLoaded) setFullLoaded(true);
+        }}
+        src={url}
+        alt={alt}
+        draggable={false}
+        decoding="async"
+        onLoad={() => setFullLoaded(true)}
+        onError={() => setFullFailed(true)}
+        className={cn(
+          "absolute inset-0 m-auto max-h-full max-w-full rounded-xl object-contain transition-opacity duration-200",
+          !fullLoaded && previewUrl !== url ? "opacity-0" : "opacity-100",
+        )}
+      />
+      {!fullLoaded && (
+        <span role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-center text-xs text-white">
+          {fullFailed ? "Không tải được ảnh gốc." : "Đang tải ảnh gốc…"}
+        </span>
+      )}
     </div>
   );
 }
