@@ -63,6 +63,7 @@ export async function GET() {
         mediaUrls: JSON.parse(r.mediaUrlsJson || "[]") as string[],
         status: r.status,
         rawStatus: post?.status ?? "",
+        customerApproved: Boolean(post?.customer_approved_at && post?.customer_approved_by),
         scheduledAt: r.scheduledAt,
         publishedAt: r.publishedAt,
         customerName: post?.fanpage_name || r.customerName,

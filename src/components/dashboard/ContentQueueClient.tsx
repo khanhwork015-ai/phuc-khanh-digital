@@ -15,6 +15,7 @@ import { AdminContentRequests } from "@/components/review/AdminContentRequests";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
 import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
+import { FloatingReviewMenu } from "@/components/review/FloatingReviewMenu";
 import { calendarMonthDays, calendarScheduleForDate, isPostOverdue, shiftCalendarMonth, vietnamDateKey } from "@/lib/content-calendar";
 import { formatVietnamSchedule } from "@/lib/auto-schedule";
 import { formatCycleDate, parseCycleDate } from "@/lib/cycle-dates";
@@ -28,6 +29,7 @@ type ContentRow = {
   mediaUrls: string[];
   status: string;
   rawStatus: string;
+  customerApproved?: boolean;
   scheduledAt: string | null;
   publishedAt?: string | null;
   customerName: string;
@@ -594,7 +596,7 @@ export function ContentQueueClient({
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · cần đặt lại" : statusLabel[item.status] || item.rawStatus || item.status}
+      statusLabel={overdue ? "Quá hạn · cần đặt lại" : item.status === "pending_review" && item.customerApproved ? "Chờ duyệt (Khách đã duyệt)" : statusLabel[item.status] || item.rawStatus || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
@@ -609,6 +611,9 @@ export function ContentQueueClient({
       onSave={editable && ["pending_review", "pending_client"].includes(item.status) ? (edit) => saveContent(item, edit) : undefined}
       editStatus={item.rawStatus} onReload={() => loadContent(true)} onClose={inline ? undefined : () => setSelectedId(null)}
       notes={<>
+        {item.status === "pending_review" && item.customerApproved && <div role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+          Khách hàng đã duyệt trước bài này. Khi Admin duyệt, bài sẽ chuyển thẳng sang Đã duyệt / Chờ đăng (nếu đã có lịch hợp lệ).
+        </div>}
         {overdue && <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
           Lịch đăng đã qua. Vẫn có thể duyệt bài, nhưng cần sửa lại lịch tương lai trước khi xếp lịch chờ đăng.
         </div>}
@@ -629,7 +634,7 @@ export function ContentQueueClient({
   }
 
   return (
-    <div className="space-y-5 sm:pr-36">
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.18em] text-accent">
@@ -645,7 +650,9 @@ export function ContentQueueClient({
           </p>
           {syncInfo && mode !== "all" && <p className="mt-1 text-xs text-emerald-300">{syncInfo}</p>}
         </div>
-        <div className="grid w-full grid-cols-2 items-stretch gap-2 rounded-2xl border border-line bg-surface p-2 sm:fixed sm:right-4 sm:top-1/2 sm:z-30 sm:flex sm:w-32 sm:-translate-y-1/2 sm:flex-col">
+      </div>
+
+      <FloatingReviewMenu>
         <BrandKitButton customerId={activeCustomerId} customerSlug={effectiveBrandFilter || null} />
         {canEdit && activeBrand?.editable && activeCustomerId && <CreateContentButton customerId={activeCustomerId} brandName={activeBrand.name} onChanged={refreshContent} studioEnabled={studioEnabled} />}
         <AdminContentRequests customerId={activeCustomerId} brandName={activeBrand?.name} canCreate={Boolean(canEdit && activeBrand?.editable && activeCustomerId)} />
@@ -662,8 +669,7 @@ export function ContentQueueClient({
           <RefreshCw size={14} />
           <span>{mode === "all" ? "Làm mới" : "Quét lại từ Javis"}</span>
         </button>
-        </div>
-      </div>
+      </FloatingReviewMenu>
 
       {(loadError || scheduleFailure) && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{loadError || scheduleFailure}</div>}
 

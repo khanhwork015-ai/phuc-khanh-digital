@@ -91,7 +91,7 @@ export async function GET(req: Request) {
     .all(customerId) as Array<{ id: string; file: string }>;
   const idByFile = new Map(rows.map((r) => [r.file, r.id]));
 
-  const order = ["Chờ khách duyệt", "Sửa lại", "Đã duyệt", "Chờ đăng", "Đã đăng"];
+  const order = ["Chờ duyệt", "Chờ khách duyệt", "Sửa lại", "Đã duyệt", "Chờ đăng", "Đã đăng"];
   const contentItems = posts
     .filter((p) => customerCanSee(p) && idByFile.has(p.file))
     .map((p) => {
@@ -103,6 +103,7 @@ export async function GET(req: Request) {
         mediaUrls: p.images.map(mediaUrlFor),
         status: mapBridgeStatus(p.status) ?? "pending_review",
         rawStatus: p.status,
+        customerApproved: Boolean(p.customer_approved_at && p.customer_approved_by),
         clientFeedback: p.edit_requested_by_role === "customer" ? p.feedback || null : null,
         scheduledAt: engineTimeToIso(p.publish_at || p.scheduled_at),
         publishedAt: engineTimeToIso(p.published_at),

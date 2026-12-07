@@ -57,6 +57,7 @@ type PortalOverview = {
     mediaUrls: string[];
     status: string;
     rawStatus: string;
+    customerApproved?: boolean;
     clientFeedback: string | null;
     scheduledAt: string | null;
     publishedAt: string | null;
@@ -114,7 +115,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
         if (!current || current.customerId !== json.selectedCustomerId) return null;
         const summary = json.calendarItems?.find((item) => item.id === current.id);
         const post = json.contentItems.find((item) => item.id === current.id);
-        return post && post.status !== "pending_review" && (!summary || !summary.locked) ? current : null;
+        return post && (!summary || !summary.locked) ? current : null;
       });
       return true;
     } catch {
@@ -135,46 +136,49 @@ export function PortalClient({ username, embedded = false }: { username: string;
     router.refresh();
   }
 
+  const isCustomerPending = (i: PortalOverview["contentItems"][number]) =>
+    i.status === "pending_client" || (i.status === "pending_review" && !i.customerApproved);
+
   const counts = useMemo(() => {
     const items = data?.contentItems ?? [];
     return {
-      pending: items.filter((i) => i.status === "pending_client").length,
-      approved: items.filter((i) => i.status === "approved" || i.status === "scheduled").length,
+      pending: items.filter(isCustomerPending).length,
+      approved: items.filter((i) => i.status === "approved" || i.status === "scheduled" || (i.status === "pending_review" && i.customerApproved)).length,
       published: items.filter((i) => i.status === "published").length,
       all: items.length,
     };
   }, [data]);
 
   const pendingItems = useMemo(
-    () => (data?.contentItems ?? []).filter((i) => i.status === "pending_client"),
+    () => (data?.contentItems ?? []).filter(isCustomerPending),
     [data],
   );
 
   const filteredItems = useMemo(() => {
     const items = data?.contentItems ?? [];
-    if (contentFilter === "pending") return items.filter((i) => i.status === "pending_client");
-    if (contentFilter === "approved") return items.filter((i) => i.status === "approved" || i.status === "scheduled");
+    if (contentFilter === "pending") return items.filter(isCustomerPending);
+    if (contentFilter === "approved") return items.filter((i) => i.status === "approved" || i.status === "scheduled" || (i.status === "pending_review" && i.customerApproved));
     if (contentFilter === "published") return items.filter((i) => i.status === "published");
-    return pendingItems.length > 0 ? items.filter((i) => i.status !== "pending_client") : items;
+    return pendingItems.length > 0 ? items.filter((i) => !isCustomerPending(i)) : items;
   }, [data, contentFilter, pendingItems.length]);
 
   const calendarItems: CalendarPost[] = data?.calendarItems ?? data?.contentItems ?? [];
   const calendarPost = calendarSelection?.customerId === data?.selectedCustomerId
     && !calendarItems.find((item) => item.id === calendarSelection?.id)?.locked
-    ? data?.contentItems.find((item) => item.id === calendarSelection?.id && item.status !== "pending_review")
+    ? data?.contentItems.find((item) => item.id === calendarSelection?.id)
     : undefined;
 
   function openCalendarPost(id: string) {
     if (!data) return;
     const summary = calendarItems.find((item) => item.id === id);
     const post = data.contentItems.find((item) => item.id === id);
-    if (!summary || summary.locked || !post || post.status === "pending_review") return;
+    if (!summary || summary.locked || !post) return;
     setCalendarSelection({ id, customerId: data.selectedCustomerId });
   }
 
   async function decide(itemId: string, action: ReviewAction, feedback?: string) {
     const post = data?.contentItems.find((item) => item.id === itemId);
-    if (!post || post.status === "pending_review" || calendarItems.find((item) => item.id === itemId)?.locked) return { ok: false, message: "Bài chưa được nội bộ duyệt hoặc không còn được phép thao tác. Hãy làm mới danh sách." };
+    if (!post || calendarItems.find((item) => item.id === itemId)?.locked) return { ok: false, message: "Bài không còn được phép thao tác. Hãy làm mới danh sách." };
     const res = await fetch(`/api/portal/content/${itemId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -183,9 +187,9 @@ export function PortalClient({ username, embedded = false }: { username: string;
     const json = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
     if (!res.ok || !json.ok) return { ok: false, message: json.message ?? "Thao tác thất bại." };
     setNotice(
-      action === "approve"
+      json.message || (action === "approve"
         ? "Cảm ơn bạn đã duyệt. Bài viết đã được ghi nhận."
-        : "Đã gửi yêu cầu chỉnh sửa. Đội ngũ sẽ sửa theo góp ý của bạn và gửi lại để duyệt.",
+        : "Đã gửi yêu cầu chỉnh sửa. Đội ngũ sẽ sửa theo góp ý của bạn và gửi lại để duyệt."),
     );
     await loadOverview(true);
     return { ok: true };
@@ -198,7 +202,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
       inline={inline}
       onClose={inline ? undefined : () => setCalendarSelection(null)}
       title={item.title}
-      statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : data?.fanpageConnected === false && item.status === "pending_client" ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
+      statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : item.status === "pending_review" && item.customerApproved ? "Bạn đã duyệt · Chờ Admin" : data?.fanpageConnected === false && (item.status === "pending_client" || item.status === "pending_review") ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
       pageName={item.fanpageName || data?.customer.businessName || "Fanpage"}
       logoUrl={brandAvatar(item.fanpageName || data?.customer.businessName || "Fanpage", item.logoUrl)}
       scheduleDisabledReason={undefined}
@@ -207,13 +211,18 @@ export function PortalClient({ username, embedded = false }: { username: string;
       mediaUrls={item.mediaUrls}
       actions={item.actions}
       approveLabel="Duyệt bài này"
-      approveHint="Sau khi bạn duyệt, bài có lịch hợp lệ sẽ vào hàng chờ đăng; bài quá hạn hoặc chưa có lịch sẽ chờ đặt lại giờ."
-      readOnlyNote={item.status === "published" ? "Bài đã đăng." : "Bài đang được xử lý, không cần thao tác."}
+      approveHint={item.status === "pending_review"
+        ? "Bạn có thể duyệt trước; bài sẽ chưa lên lịch đăng ngay mà vẫn chờ Admin duyệt bước cuối trước khi chuyển sang Chờ đăng."
+        : "Sau khi bạn duyệt, bài có lịch hợp lệ sẽ vào hàng chờ đăng; bài quá hạn hoặc chưa có lịch sẽ chờ đặt lại giờ."}
+      readOnlyNote={item.status === "published" ? "Bài đã đăng." : item.status === "pending_review" && item.customerApproved ? "Bạn đã duyệt bài này. Đang chờ Admin duyệt bước cuối trước khi chuyển sang Chờ đăng." : "Bài đang được xử lý, không cần thao tác."}
       onAction={(action, feedback) => decide(item.id, action, feedback)}
       editStatus={item.rawStatus}
       onReload={() => loadOverview(true)}
       onSave={item.status === "pending_client" ? (edit) => saveContent(item.id, edit) : undefined}
       notes={<>
+        {item.status === "pending_review" && item.customerApproved && <div role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+          Bạn đã duyệt bài này trước. Bài sẽ chưa lên lịch đăng ngay mà đang chờ Admin vào duyệt để chuyển sang Chờ đăng.
+        </div>}
         {overdue && <div role="status" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
           Lịch đăng đã quá hạn. Đội ngũ cần xếp lại lịch tương lai trước khi bạn duyệt bài.
         </div>}

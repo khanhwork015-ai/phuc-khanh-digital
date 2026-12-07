@@ -55,7 +55,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const post = (await listBridgePosts()).find((item) => item.file === existing.file && item.fanpage_slug === existing.slug);
   if (!post || !customerCanSee(post)) {
-    return NextResponse.json({ ok:false, message:"Bài đang chờ duyệt nội bộ. Bạn chưa thể thao tác." }, { status:409 });
+    return NextResponse.json({ ok:false, message:"Bài đang được chỉnh sửa nội bộ. Bạn chưa thể thao tác." }, { status:409 });
   }
 
   if (parsed.data.action === "approve") {
