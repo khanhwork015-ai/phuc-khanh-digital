@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Inbox, MessageSquarePlus, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Inbox, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ContentRequestDetail,
@@ -239,20 +239,10 @@ export function AdminContentRequests({
 
   return (
     <>
-      {canCreate && customerId && (
-        <button
-          type="button"
-          onClick={() => openModal("create")}
-          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-fg hover:border-line-accent hover:text-accent"
-        >
-          <MessageSquarePlus aria-hidden="true" size={14} className="shrink-0" />
-          <span className="truncate">Yêu cầu bài</span>
-        </button>
-      )}
       <button
         type="button"
         onClick={() => openModal("list")}
-        aria-label={unreadCount > 0 ? `Xem yêu cầu (${unreadCount} chưa nhận)` : "Xem yêu cầu"}
+        aria-label={unreadCount > 0 ? `Yêu cầu (${unreadCount} chưa nhận)` : "Yêu cầu"}
         className={cn(
           "relative inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border bg-surface px-3 text-xs font-medium transition-colors",
           unreadCount > 0
