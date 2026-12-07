@@ -34,7 +34,7 @@ export function FacebookPostPreview({
   timeLabel: string;
   caption: string;
   mediaUrls: string[];
-  onOpenImage?: (url: string) => void;
+  onOpenImage?: (index: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const text = caption.trim();
@@ -107,13 +107,13 @@ export function FacebookPostPreview({
         <div className={cn("grid gap-0.5 bg-elevated", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
           {shown.map((url, i) => (
             <LazyFeedImage
-              key={url}
+              key={`${i}:${url}`}
               previewUrl={toMediaVariant(url, "preview")}
               alt={`Ảnh ${i + 1}`}
               single={shown.length === 1}
               spanTwo={shown.length === 3 && i === 0}
               extra={extra > 0 && i === shown.length - 1 ? extra : 0}
-              onClick={() => onOpenImage?.(url)}
+              onClick={() => onOpenImage?.(i)}
             />
           ))}
         </div>
