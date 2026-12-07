@@ -19,7 +19,7 @@ const tones: Record<CalendarTone, { card: string; dot: string; label: string }> 
 const weekdays = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"];
 const shortWeekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const timeFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
-const LONG_PRESS_MS = 420;
+const LONG_PRESS_MS = 320;
 const DRAG_THRESHOLD = 8;
 
 type ScheduleOutcome = { ok: boolean; message?: string };
@@ -87,7 +87,14 @@ function CalendarPostCard({
       <span className="tabular-nums">{validTime ? timeFormat.format(new Date(time)) : "Chưa có lịch"}</span>
       {item.locked
         ? <LockKeyhole aria-hidden="true" size={12} className="shrink-0" />
-        : draggable && <GripVertical aria-hidden="true" size={12} className="shrink-0 opacity-50 transition-opacity group-hover:opacity-100" />}
+        : draggable && (
+          <span
+            data-drag-handle="true"
+            className="-my-1 -mr-1 inline-flex size-7 shrink-0 touch-none items-center justify-center rounded-lg opacity-65 transition-opacity group-hover:opacity-100"
+          >
+            <GripVertical aria-hidden="true" size={14} />
+          </span>
+        )}
     </span>
     <span className="mt-1 block line-clamp-2 break-words text-sm font-semibold leading-snug lg:text-xs">{item.title}</span>
     {item.mediaUrls[0] ? (
@@ -153,6 +160,17 @@ export function ContentCalendar({
     if (!dateKey.startsWith(month)) setMonth(dateKey.slice(0, 7));
   }
 
+  useEffect(() => {
+    function onTouchMove(event: TouchEvent) {
+      if (dragRef.current?.started) event.preventDefault();
+    }
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener("touchmove", onTouchMove);
+      document.body.style.touchAction = "";
+    };
+  }, []);
+
   function navigateMonth(amount: number) {
     const nextMonth = shiftCalendarMonth(month, amount);
     setMonth(nextMonth);
@@ -166,6 +184,7 @@ export function ContentCalendar({
   function startDrag(session: CalendarDragSession) {
     if (dragRef.current !== session) return;
     session.started = true;
+    if (session.pointerType !== "mouse") document.body.style.touchAction = "none";
     try { session.source.setPointerCapture(session.pointerId); } catch { /* The pointer may already have ended. */ }
     setDraggingItem(session.item);
     setDragPoint({ x: session.x, y: session.y });
@@ -176,6 +195,7 @@ export function ContentCalendar({
   function pointerDown(item: CalendarPost, event: ReactPointerEvent<HTMLButtonElement>) {
     if (!onSchedule || !item.canSchedule || item.locked || schedulingId || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     const source = event.currentTarget;
+    const fromHandle = Boolean((event.target as HTMLElement | null)?.closest("[data-drag-handle='true']"));
     const session: CalendarDragSession = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -194,6 +214,11 @@ export function ContentCalendar({
     if (event.pointerType === "mouse") {
       event.preventDefault();
       try { source.setPointerCapture(event.pointerId); } catch { /* The pointer may already have ended. */ }
+      return;
+    }
+    if (fromHandle) {
+      event.preventDefault();
+      startDrag(session);
       return;
     }
     session.timer = window.setTimeout(() => startDrag(session), LONG_PRESS_MS);
@@ -224,6 +249,7 @@ export function ContentCalendar({
   function resetDrag() {
     const session = dragRef.current;
     if (session?.timer !== null && session?.timer !== undefined) window.clearTimeout(session.timer);
+    document.body.style.touchAction = "";
     dragRef.current = null;
     setDraggingItem(null);
     setDragPoint(null);
@@ -330,7 +356,7 @@ export function ContentCalendar({
         </div>
         <div className="px-4 pb-3 text-xs text-fg-3 sm:px-5">
           <p>Lịch dùng giờ Việt Nam. Bài đã đăng không thể kéo đổi lịch.{items.some((item) => item.locked) ? " Bài chờ nội bộ duyệt chưa thể mở." : ""}</p>
-          {canDragPosts && <p id={dragHintId} className="mt-1">Máy tính: kéo thẻ bài. Điện thoại/tablet: nhấn giữ thẻ bài rồi thả vào ngày muốn đăng.</p>}
+          {canDragPosts && <p id={dragHintId} className="mt-1">Máy tính: kéo thẻ bài. Điện thoại/tablet: kéo biểu tượng nắm ở góc thẻ hoặc nhấn giữ thẻ rồi thả vào ngày muốn đăng.</p>}
         </div>
         {scheduleFailure && <p role="alert" className="mx-4 mb-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-sm text-red-300 sm:mx-5">{scheduleFailure}</p>}
         <p className="sr-only" aria-live="polite">{announcement}</p>

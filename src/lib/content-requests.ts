@@ -119,11 +119,16 @@ export function listContentRequests(db: DatabaseSync, actor: RequestActor, optio
   return { requests: rows.map((row) => present(row, actor)), total, page, pageSize: 20, counts: counts(db, actor) };
 }
 export function createContentRequest(db: DatabaseSync, actor: RequestActor, raw: unknown) {
-  if (actor.role !== "CUSTOMER") throw new ContentRequestError("Chỉ khách hàng được gửi yêu cầu.", 403);
+  if (!["CUSTOMER", "ADMIN", "DIRECTOR", "MODERATOR"].includes(actor.role))
+    throw new ContentRequestError("Bạn không có quyền gửi yêu cầu nội dung.", 403);
   const input = createSchema.parse(raw);
-  const customer = db.prepare(`SELECT c.business_name AS name, c.full_name AS customerName FROM customers c
-    JOIN user_fanpage_access a ON a.customer_id = c.id WHERE c.id = ? AND a.user_id = ?`).get(input.customerId, actor.id) as { name: string; customerName: string } | undefined;
-  if (!customer) throw new ContentRequestError("Không tìm thấy Brand được gán cho bạn.", 404);
+  if (actor.role !== "CUSTOMER" && !canEditCustomer(actor, input.customerId))
+    throw new ContentRequestError("Bạn chưa được cấp quyền gửi yêu cầu cho Brand này.", 403);
+  const customer = (actor.role === "CUSTOMER"
+    ? db.prepare(`SELECT c.business_name AS name, c.full_name AS customerName FROM customers c
+        JOIN user_fanpage_access a ON a.customer_id = c.id WHERE c.id = ? AND a.user_id = ?`).get(input.customerId, actor.id)
+    : db.prepare(`SELECT business_name AS name, full_name AS customerName FROM customers WHERE id = ?`).get(input.customerId)) as { name: string; customerName: string } | undefined;
+  if (!customer) throw new ContentRequestError(actor.role === "CUSTOMER" ? "Không tìm thấy Brand được gán cho bạn." : "Không tìm thấy Brand.", 404);
   db.exec("BEGIN IMMEDIATE");
   try {
     const existing = db.prepare("SELECT id, customer_id, content, requested_for, reference_links FROM content_requests WHERE requester_id = ? AND submission_key = ?")
