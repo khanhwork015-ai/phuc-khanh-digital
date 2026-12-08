@@ -214,13 +214,13 @@ export function ProfileDeck() {
         <div className="grid items-center gap-8 lg:grid-cols-[1.25fr_0.75fr]">
           <div className="flex flex-col gap-5">
             <span className="inline-flex w-fit items-center rounded-full border border-line-strong bg-white/[0.03] px-3.5 py-1.5 text-xs font-medium text-fg-2">
-              Vận hành Fanpage &amp; Quảng cáo Facebook trọn gói cho SME Việt Nam
+              Quản lý Fanpage &amp; chạy quảng cáo Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ
             </span>
             <h1 className="text-3xl font-extrabold leading-[1.15] tracking-tight text-fg sm:text-4xl lg:text-5xl">
               Giữ trọn <span className="text-accent">chất riêng thương hiệu</span> trên từng bài đăng Fanpage.
             </h1>
             <p className="max-w-2xl text-base leading-relaxed text-fg-2 sm:text-[17px]">
-              Phúc Khánh Digital đồng hành cùng doanh nghiệp SME từ chuẩn hóa Brand Kit, sản xuất nội dung tự nhiên
+              Phúc Khánh Digital đồng hành cùng doanh nghiệp nhỏ từ lập hồ sơ thương hiệu (Brand Kit), sản xuất nội dung tự nhiên
               không mùi AI, quay dựng hình ảnh thực tế đến cổng duyệt bài 1 chạm và báo cáo số liệu thật.
             </p>
 
@@ -242,7 +242,7 @@ export function ProfileDeck() {
             <LogoFull className="w-44 sm:w-52" />
             <div className="text-lg font-bold text-ivory">Giữ chữ tín từ việc nhỏ</div>
             <p className="text-sm leading-relaxed text-fg-2">
-              Kỷ luật công nghệ gặp sự bền bỉ từ thực chiến — vận hành độc lập cho từng thương hiệu SME.
+              Kỷ luật công nghệ gặp sự bền bỉ từ thực chiến — làm việc riêng cho từng thương hiệu.
             </p>
             <ButtonLink href="/#dang-ky-tu-van" size="sm" className="mt-1 w-full sm:w-auto">
               Nhận tư vấn vận hành
@@ -262,7 +262,7 @@ export function ProfileDeck() {
             Vì sao nhiều Fanpage đăng đều nhưng vẫn <span className="text-accent">mất chất</span>?
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Ba tình huống phổ biến khiến chủ doanh nghiệp SME tốn thời gian, mất khách hàng và giảm độ tin cậy thương hiệu.
+            Ba tình huống phổ biến khiến chủ cửa hàng, doanh nghiệp nhỏ tốn thời gian, mất khách hàng và giảm độ tin cậy thương hiệu.
           </p>
         </div>
 
@@ -418,7 +418,7 @@ export function ProfileDeck() {
           </div>
 
           <div className="flex flex-col justify-center gap-3 rounded-2xl border border-line bg-surface/90 p-5">
-            <h3 className="text-base font-bold text-ivory">Vì sao công thức 60 / 25 / 15 hiệu quả với SME?</h3>
+            <h3 className="text-base font-bold text-ivory">Vì sao công thức 60 / 25 / 15 hiệu quả với cửa hàng, doanh nghiệp nhỏ?</h3>
             <CheckList
               items={[
                 <>
@@ -572,11 +572,11 @@ export function ProfileDeck() {
         </div>
       </SlideShell>
 
-      {/* SLIDE 7: GÓI VẬN HÀNH & ƯU ĐÃI */}
+      {/* SLIDE 7: GÓI VẬN HÀNH */}
       <SlideShell
         id="slide-7"
-        eyebrow="06 · Gói vận hành trọn gói & Ưu đãi đồng hành"
-        footerRight="07 / 09 · Phạm vi vận hành & Ưu đãi"
+        eyebrow="06 · Gói vận hành trọn gói"
+        footerRight="07 / 09 · Phạm vi vận hành"
       >
         <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="flex flex-col justify-between gap-5 rounded-2xl border border-line-accent bg-surface/90 p-6">
@@ -608,18 +608,6 @@ export function ProfileDeck() {
           </div>
 
           <div className="flex flex-col gap-4">
-            <div className="flex flex-1 flex-col justify-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-400/[0.07] p-6">
-              <span className="inline-flex w-fit rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                Ưu đãi đồng hành nhân dịp khai trương
-              </span>
-              <h3 className="mt-1 text-lg font-bold text-fg">
-                Miễn phí Quay dựng Video &amp; Chụp ảnh trong 3 tháng đầu
-              </h3>
-              <p className="text-sm leading-relaxed text-fg-2">
-                Áp dụng kể từ ngày khai trương công ty khi sử dụng gói vận hành trọn gói. Giúp cửa hàng/doanh nghiệp có nguồn ảnh &amp; video thực tế chỉn chu để tạo dấu ấn ban đầu và kiểm chứng năng lực của Phúc Khánh Digital.
-              </p>
-            </div>
-
             <div className="flex flex-1 flex-col justify-center gap-2 rounded-2xl border border-line bg-surface/90 p-6">
               <span className="font-mono text-[11px] font-semibold text-accent">ĐỊNH HƯỚNG HỢP TÁC LÂU DÀI</span>
               <h3 className="text-lg font-bold text-fg">Đánh giá minh bạch theo từng giai đoạn</h3>
@@ -714,7 +702,7 @@ export function ProfileDeck() {
             { tag: "TECH", tagClass: "text-sky-400", name: "SHIN AIOS", desc: "AI Automation, Branding & Portal vận hành." },
             { tag: "ARCHITECTURE", tagClass: "text-amber-400", name: "KPD Projects", desc: "Kiến trúc nội thất & Xây dựng." },
             { tag: "STUDIO", tagClass: "text-amber-300", name: "Phúc Khánh Studio", desc: "Creative Production & Visual Storytelling." },
-            { tag: "CORE", tagClass: "text-accent", name: "Phúc Khánh Digital", desc: "Vận hành Fanpage trọn gói cho SME Việt Nam.", accent: true },
+            { tag: "CORE", tagClass: "text-accent", name: "Phúc Khánh Digital", desc: "Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ.", accent: true },
           ].map((partner, idx) => (
             <FadeUpItem
               key={partner.name}

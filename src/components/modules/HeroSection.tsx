@@ -80,12 +80,12 @@ export function HeroSection() {
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 md:px-8 lg:grid-cols-[44fr_56fr] lg:gap-16">
           <Parallax distance={38} className="min-w-0">
             <Reveal>
-              <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-accent">Đầu ra thực tế</p>
+              <p className="font-mono text-[12px] uppercase tracking-[0.14em] text-accent">Bài đăng bạn sẽ nhận được</p>
               <h2 className="mt-3 text-balance text-2xl font-bold leading-snug tracking-[-0.02em] text-fg md:text-3xl">
-                Mỗi bài đăng đi qua 4 bước kiểm soát trước khi lên sóng.
+                Mỗi bài đều được kiểm tra kỹ trước khi lên Fanpage của bạn.
               </h2>
               <p className="mt-4 text-[15.5px] leading-relaxed text-fg-2">
-                Từ viết caption đúng giọng thương hiệu, gắn logo gốc vào vùng an toàn, đến chờ bạn duyệt 1 chạm và tự động đăng đúng khung giờ vàng.
+                Chúng tôi viết bài đúng giọng cửa hàng, thiết kế ảnh gắn logo của bạn, gửi bạn xem trước. Bạn bấm Duyệt là bài được đăng đúng giờ đã hẹn, không cần tự thao tác trên Facebook.
               </p>
             </Reveal>
           </Parallax>

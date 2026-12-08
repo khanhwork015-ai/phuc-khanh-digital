@@ -2,25 +2,25 @@ export const siteConfig = {
   name: "Phúc Khánh Digital",
   url: "https://phuckhanh.digital",
   description:
-    "Dịch vụ vận hành Fanpage trọn gói cho SME Việt Nam: Brand Kit riêng, bài viết tự nhiên, ảnh gắn logo gốc, cổng duyệt bài 1 chạm và đăng đúng giờ.",
+    "Phúc Khánh Digital lo toàn bộ Fanpage Facebook cho cửa hàng và doanh nghiệp nhỏ: viết bài, thiết kế ảnh, đăng đúng giờ và chạy quảng cáo. Bạn chỉ cần xem và bấm duyệt.",
   nav: [
-    { label: "Quy trình", href: "#quy-trinh" },
-    { label: "Cổng duyệt bài", href: "#cong-duyet-bai" },
+    { label: "Cách làm việc", href: "#quy-trinh" },
+    { label: "Duyệt bài", href: "#cong-duyet-bai" },
     { label: "Sản phẩm mẫu", href: "#san-pham-mau" },
-    { label: "Gói vận hành", href: "#goi-van-hanh" },
+    { label: "Gói dịch vụ", href: "#goi-van-hanh" },
   ],
   profileCta: { label: "Profile", href: "/profile" },
   cta: { label: "Nhận tư vấn", href: "#dang-ky-tu-van" },
 } as const;
 
 export const heroContent = {
-  badge: "Vận hành Fanpage trọn gói cho SME Việt Nam",
-  headline: "Giữ trọn chất riêng thương hiệu trên từng bài đăng Fanpage.",
+  badge: "Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ",
+  headline: "Bạn lo kinh doanh, Fanpage để Phúc Khánh Digital lo.",
   subheadline:
-    "Từ chuẩn hóa Brand Kit, viết bài tự nhiên không mùi AI, thiết kế ảnh gắn logo gốc đến cổng duyệt bài 1 chạm và tự động đăng đúng giờ.",
-  primaryCta: { label: "Đăng ký tư vấn vận hành", href: "#dang-ky-tu-van" },
-  secondaryCta: { label: "Trải nghiệm Cổng duyệt bài", href: "#cong-duyet-bai" },
-  proofPoints: ["Brand Kit riêng từng thương hiệu", "Biên tập 2 lượt", "Báo cáo số liệu thật"],
+    "Chúng tôi viết bài, thiết kế ảnh, đăng bài đúng giờ và chạy quảng cáo Facebook cho bạn. Mỗi bài đều gửi bạn xem trước, bạn bấm Duyệt rồi mới đăng. Kết quả: Fanpage luôn có bài mới, khách hàng nhắn tin hỏi mua nhiều hơn.",
+  primaryCta: { label: "Nhận tư vấn miễn phí", href: "#dang-ky-tu-van" },
+  secondaryCta: { label: "Xem thử cách duyệt bài", href: "#cong-duyet-bai" },
+  proofPoints: ["Viết đúng giọng của thương hiệu bạn", "Bạn duyệt rồi mới đăng", "Báo cáo kết quả thật, dễ hiểu"],
 } as const;
 
 export const hoaSuaPost = {
@@ -73,7 +73,7 @@ export const heroMockPosts: HeroMockPostItem[] = [
     shortLogoName: "SHIN AIOS",
     pageName: "SHIN AIOS",
     caption:
-      "Thuê ngoài viết bài mà ký hợp đồng xong vẫn phải tự viết nháp ý chính gửi qua thì cũng mệt không kém tự làm.\n\nỞ SHIN AIOS, ngay sau khi chốt hợp đồng, đội ngũ trực tiếp thu thập Brand Kit, sản xuất bài viết, thiết kế ảnh gắn logo và gửi bạn duyệt bằng 1 chạm.\n\n#SHINAIOS #DichVuFanpage #VanHanhNoiDung",
+      "Thuê ngoài viết bài mà ký hợp đồng xong vẫn phải tự viết nháp ý chính gửi qua thì cũng mệt không kém tự làm.\n\nỞ SHIN AIOS, ngay sau khi chốt hợp đồng, đội ngũ trực tiếp tìm hiểu thương hiệu, viết bài, thiết kế ảnh gắn logo và gửi bạn duyệt chỉ với một lần bấm.\n\n#SHINAIOS #DichVuFanpage #VanHanhNoiDung",
     photoSrc: "/samples/shin-aios/post-1.jpg",
     photoAlt: "Bạn chỉ cần duyệt bài - SHIN AIOS lo trọn gói vận hành",
     avatarSrc: "/samples/shin-aios/avatar.png",

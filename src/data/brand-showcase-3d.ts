@@ -11,7 +11,7 @@ export const showcaseBrandsData: ShowcaseBrand[] = [
   {
     id: "phuc-khanh-digital",
     name: "Phúc Khánh Digital",
-    category: "Vận hành Fanpage trọn gói cho SME",
+    category: "Quản lý Fanpage Facebook trọn gói",
     accentColor: "#E9BE57",
     logoUrl: "/brands/phuc-khanh-digital.png",
     fanpageUrl: "https://www.facebook.com/profile.php?id=61597044384950",

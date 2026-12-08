@@ -22,7 +22,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   title: {
-    default: `${siteConfig.name} - Vận hành Fanpage trọn gói cho SME`,
+    default: `${siteConfig.name} - Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ`,
     template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     locale: "vi_VN",
     url: siteConfig.url,
     siteName: siteConfig.name,
-    title: `${siteConfig.name} - Vận hành Fanpage trọn gói cho SME`,
+    title: `${siteConfig.name} - Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ`,
     description: siteConfig.description,
     images: [
       {
@@ -43,13 +43,13 @@ export const metadata: Metadata = {
         type: "image/jpeg",
         width: 1024,
         height: 682,
-        alt: `${siteConfig.name} - Vận hành Fanpage trọn gói cho SME`,
+        alt: `${siteConfig.name} - Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${siteConfig.name} - Vận hành Fanpage trọn gói cho SME`,
+    title: `${siteConfig.name} - Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ`,
     description: siteConfig.description,
     images: ["/brand/og-thumbnail.jpg"],
   },
