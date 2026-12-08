@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Mail, MapPin, Phone, Clock, Globe } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Mail, MapPin, Phone, Clock, Globe } from "lucide-react";
 import { m } from "motion/react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
-import { useSmoothScroll } from "@/components/motion/SmoothScrollProvider";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ButtonLink } from "@/components/ui/Button";
 import { LogoFull } from "@/components/ui/Logo";
 import { contactConfig } from "@/data/site-config";
@@ -36,6 +35,8 @@ const SLIDE_META = [
 
 const TOTAL_SLIDES = SLIDE_META.length;
 
+const DeckContext = createContext<{ active: number }>({ active: 0 });
+
 function SlideShell({
   id,
   eyebrow,
@@ -49,19 +50,30 @@ function SlideShell({
   footerRight: string;
   children: React.ReactNode;
 }) {
+  const { active } = useContext(DeckContext);
+  const index = SLIDE_META.findIndex((s) => s.id === id);
+  const offset = index - active;
+  const isActive = offset === 0;
+
   return (
-    <section
+    <m.section
       id={id}
       aria-label={footerRight}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden border-b border-line px-4 pt-20 pb-16 sm:px-8 sm:pt-24 sm:pb-16 lg:px-12"
+      aria-hidden={!isActive}
+      initial={false}
+      animate={{ x: `${offset * 100}%`, opacity: isActive ? 1 : 0.35 }}
+      transition={{ duration: 0.7, ease: easeOutExpo }}
+      className={cn(
+        "absolute inset-0 flex h-full w-full flex-col justify-between overflow-x-hidden overflow-y-auto border-b border-line px-4 pt-20 pb-24 sm:px-8 sm:pt-24 sm:pb-24 lg:px-12",
+        !isActive && "pointer-events-none",
+      )}
     >
       <div aria-hidden className="hairline-grid pointer-events-none absolute inset-0 opacity-45" />
 
       <m.div
         initial={{ opacity: 0, y: 40, scale: 0.985 }}
-        whileInView={{ opacity: 1, y: 0, scale: 1 }}
-        viewport={{ once: false, amount: 0.16 }}
-        transition={{ duration: 0.65, ease: easeOutExpo }}
+        animate={isActive ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 40, scale: 0.985 }}
+        transition={{ duration: 0.65, ease: easeOutExpo, delay: isActive ? 0.2 : 0 }}
         className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-6 py-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
@@ -80,7 +92,7 @@ function SlideShell({
           <span>{footerRight}</span>
         </div>
       </m.div>
-    </section>
+    </m.section>
   );
 }
 
@@ -121,49 +133,45 @@ function FadeUpItem({
 
 export function ProfileDeck() {
   const [activeIndex, setActiveIndex] = useState(0);
-  const scrollTo = useSmoothScroll();
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  // One wheel/trackpad gesture (events closer than 200 ms apart) moves at most one slide.
+  const wheelGesture = useRef({ ts: 0, consumed: false });
 
-  const goToSlide = useCallback(
-    (index: number) => {
-      const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
-      const target = SLIDE_META[clamped];
-      if (target) scrollTo(`#${target.id}`);
-    },
-    [scrollTo],
-  );
-
-  useEffect(() => {
-    const sections = SLIDE_META.map((s) => document.getElementById(s.id)).filter(Boolean) as HTMLElement[];
-    if (sections.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let bestEntry: IntersectionObserverEntry | null = null;
-        for (const entry of entries) {
-          if (entry.isIntersecting && (!bestEntry || entry.intersectionRatio > bestEntry.intersectionRatio)) {
-            bestEntry = entry;
-          }
-        }
-        if (bestEntry) {
-          const idx = SLIDE_META.findIndex((s) => s.id === bestEntry.target.id);
-          if (idx !== -1) setActiveIndex(idx);
-        }
-      },
-      { threshold: [0.2, 0.45, 0.7] },
-    );
-
-    sections.forEach((sec) => observer.observe(sec));
-    return () => observer.disconnect();
+  const goToSlide = useCallback((index: number) => {
+    setActiveIndex(Math.max(0, Math.min(TOTAL_SLIDES - 1, index)));
   }, []);
 
+  // True when the current slide still has content to scroll in that direction.
+  const canScrollWithin = useCallback(
+    (dir: 1 | -1) => {
+      const el = document.getElementById(SLIDE_META[activeIndex]?.id ?? "");
+      if (!el) return false;
+      if (dir > 0) return el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+      return el.scrollTop > 2;
+    },
+    [activeIndex],
+  );
+
+  const onWheel = (e: React.WheelEvent) => {
+    const now = performance.now();
+    if (now - wheelGesture.current.ts > 200) wheelGesture.current.consumed = false;
+    wheelGesture.current.ts = now;
+    if (wheelGesture.current.consumed || Math.abs(e.deltaY) < 4) return;
+    const dir = e.deltaY > 0 ? 1 : -1;
+    if (canScrollWithin(dir)) return; // let the slide scroll normally first
+    wheelGesture.current.consumed = true;
+    goToSlide(activeIndex + dir);
+  };
+
+  // Keyboard: left/right (and up/down, page keys) move one slide at a time.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "ArrowDown" || e.key === "PageDown") {
+      if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "PageDown") {
         e.preventDefault();
         goToSlide(activeIndex + 1);
-      } else if (e.key === "ArrowUp" || e.key === "PageUp") {
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "PageUp") {
         e.preventDefault();
         goToSlide(activeIndex - 1);
       }
@@ -173,7 +181,29 @@ export function ProfileDeck() {
   }, [activeIndex, goToSlide]);
 
   return (
-    <div className="relative w-full overflow-x-hidden">
+    <DeckContext.Provider value={{ active: activeIndex }}>
+    <div
+      className="relative h-[100dvh] w-full overflow-hidden"
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+      }}
+      onTouchEnd={(e) => {
+        const start = touchStart.current;
+        const t = e.changedTouches[0];
+        touchStart.current = null;
+        if (!start || !t) return;
+        const dx = t.clientX - start.x;
+        const dy = t.clientY - start.y;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          goToSlide(activeIndex + (dx < 0 ? 1 : -1));
+        } else if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+          const dir = dy < 0 ? 1 : -1;
+          if (!canScrollWithin(dir)) goToSlide(activeIndex + dir);
+        }
+      }}
+      onWheel={onWheel}
+    >
       {/* SLIDE 1: TỔNG QUAN THƯƠNG HIỆU */}
       <SlideShell
         id="slide-1"
@@ -788,7 +818,7 @@ export function ProfileDeck() {
           aria-label="Trang trước"
           className="flex size-11 touch-manipulation items-center justify-center rounded-full text-fg-2 transition-colors hover:bg-white/[0.06] hover:text-fg disabled:pointer-events-none disabled:opacity-35"
         >
-          <ArrowUp size={18} strokeWidth={1.8} />
+          <ChevronLeft size={18} strokeWidth={1.8} />
         </button>
         <span className="px-2 font-mono text-xs font-medium text-fg">
           <span className="text-accent">{SLIDE_META[activeIndex]?.num}</span> / 0{TOTAL_SLIDES}
@@ -800,9 +830,10 @@ export function ProfileDeck() {
           aria-label="Trang tiếp theo"
           className="flex size-11 touch-manipulation items-center justify-center rounded-full text-fg-2 transition-colors hover:bg-white/[0.06] hover:text-fg disabled:pointer-events-none disabled:opacity-35"
         >
-          <ArrowDown size={18} strokeWidth={1.8} />
+          <ChevronRight size={18} strokeWidth={1.8} />
         </button>
       </div>
     </div>
+    </DeckContext.Provider>
   );
 }
