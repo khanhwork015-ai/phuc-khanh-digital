@@ -217,18 +217,18 @@ export function ProfileDeck() {
               Quản lý Fanpage &amp; chạy quảng cáo Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ
             </span>
             <h1 className="text-3xl font-extrabold leading-[1.15] tracking-tight text-fg sm:text-4xl lg:text-5xl">
-              Giữ trọn <span className="text-accent">chất riêng thương hiệu</span> trên từng bài đăng Fanpage.
+              Bạn lo kinh doanh, <span className="text-accent">Fanpage để chúng tôi lo</span>.
             </h1>
             <p className="max-w-2xl text-base leading-relaxed text-fg-2 sm:text-[17px]">
-              Phúc Khánh Digital đồng hành cùng doanh nghiệp nhỏ từ lập hồ sơ thương hiệu (Brand Kit), sản xuất nội dung tự nhiên
-              không mùi AI, quay dựng hình ảnh thực tế đến cổng duyệt bài 1 chạm và báo cáo số liệu thật.
+              Phúc Khánh Digital quản lý toàn bộ Fanpage Facebook cho cửa hàng và doanh nghiệp nhỏ: viết bài, thiết kế ảnh, quay chụp,
+              đăng đúng giờ và chạy quảng cáo. Bài nào cũng gửi bạn xem trước, bạn bấm Duyệt rồi mới đăng.
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
               {[
-                { val: "15–20 bài", lbl: "Sản xuất & đăng chuẩn mỗi tháng" },
-                { val: "3–5 phút", lbl: "Thời gian đối tác duyệt bài/tuần" },
-                { val: "4 lớp", lbl: "Kiểm duyệt chất lượng trước khi gửi" },
+                { val: "15–20 bài", lbl: "Bài đăng được làm và đăng mỗi tháng" },
+                { val: "3–5 phút", lbl: "Thời gian bạn duyệt bài mỗi tuần" },
+                { val: "4 lớp", lbl: "Lần kiểm tra chất lượng trước khi gửi bạn" },
               ].map((kpi, idx) => (
                 <FadeUpItem key={kpi.val} delay={0.08 + idx * 0.08} className="rounded-2xl border border-line bg-surface/90 p-4 transition-colors hover:border-line-strong">
                   <div className="text-xl font-extrabold text-accent sm:text-2xl">{kpi.val}</div>
@@ -242,10 +242,10 @@ export function ProfileDeck() {
             <LogoFull className="w-44 sm:w-52" />
             <div className="text-lg font-bold text-ivory">Giữ chữ tín từ việc nhỏ</div>
             <p className="text-sm leading-relaxed text-fg-2">
-              Kỷ luật công nghệ gặp sự bền bỉ từ thực chiến — làm việc riêng cho từng thương hiệu.
+              Làm việc nghiêm túc, đúng hẹn, riêng cho từng thương hiệu.
             </p>
             <ButtonLink href="/#dang-ky-tu-van" size="sm" className="mt-1 w-full sm:w-auto">
-              Nhận tư vấn vận hành
+              Nhận tư vấn miễn phí
             </ButtonLink>
           </div>
         </div>
@@ -259,32 +259,32 @@ export function ProfileDeck() {
       >
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Vì sao nhiều Fanpage đăng đều nhưng vẫn <span className="text-accent">mất chất</span>?
+            Vì sao nhiều Fanpage đăng rồi mà vẫn <span className="text-accent">không có khách</span>?
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Ba tình huống phổ biến khiến chủ cửa hàng, doanh nghiệp nhỏ tốn thời gian, mất khách hàng và giảm độ tin cậy thương hiệu.
+            Ba chuyện chủ cửa hàng hay gặp, khiến tốn thời gian, mất khách và giảm uy tín.
           </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           {[
             {
-              tag: "Tự làm thì đứt nhịp",
-              title: "3 bài rồi im lặng 4 tuần",
-              desc: "Chủ doanh nghiệp bận điều hành, không kịp lên ý tưởng hay chụp ảnh. Trang nguội dần theo thuật toán, khách cũ quên và khách mới không thấy sự hiện diện.",
-              points: ["Mất đà tương tác tự nhiên", "Không có lịch nội dung dài hạn"],
+              tag: "Tự làm thì không đều",
+              title: "Đăng vài bài rồi bỏ 4 tuần",
+              desc: "Bạn bận bán hàng nên không kịp nghĩ nội dung hay chụp ảnh. Trang vắng dần, khách cũ quên bạn, khách mới không biết bạn.",
+              points: ["Ít người xem và tương tác", "Không có kế hoạch đăng bài dài hạn"],
             },
             {
-              tag: "Thuê ngoài rời rạc",
+              tag: "Thuê người ngoài",
               title: "Sai giá, sai cách xưng hô",
-              desc: "Người viết không nắm bảng giá, đặc thù sản phẩm hay những từ cần tránh của ngành. Câu chữ nghe xa lạ, thậm chí ký hợp đồng xong chủ DN vẫn phải tự viết nháp gửi qua.",
-              points: ["Thiếu hồ sơ Brand Kit chuẩn", "Mất thời gian chỉnh sửa qua lại"],
+              desc: "Người viết không biết bảng giá, sản phẩm hay những từ nên tránh. Bài nghe xa lạ, thậm chí ký hợp đồng xong bạn vẫn phải tự viết nháp gửi qua.",
+              points: ["Người viết không hiểu thương hiệu", "Mất thời gian nhắn qua nhắn lại"],
             },
             {
-              tag: "Dùng AI đại trà",
-              title: "Đọc là biết máy viết",
-              desc: "Bài viết rập khuôn, sặc mùi văn mẫu; hình ảnh thiếu ánh sáng đời thực, lỗi chi tiết người/vật, sai dấu tiếng Việt trên ảnh hoặc logo thương hiệu bị biến dạng.",
-              points: ["Giảm uy tín trước khách hàng thật", "Dễ dính định dạng rác khi đăng"],
+              tag: "Viết hàng loạt, rập khuôn",
+              title: "Đọc là thấy làm cho có",
+              desc: "Bài nào cũng giống bài nào; ảnh nhìn giả, người hoặc vật bị méo, sai dấu tiếng Việt hoặc logo bị biến dạng.",
+              points: ["Giảm uy tín với khách hàng", "Dễ lỗi định dạng khi đăng"],
             },
           ].map((item, idx) => (
             <FadeUpItem key={item.title} delay={idx * 0.08} className="flex flex-col gap-3 rounded-2xl border border-line bg-surface/90 p-5 transition-colors hover:border-line-strong">
@@ -300,8 +300,8 @@ export function ProfileDeck() {
 
         <div className="rounded-2xl border border-line-accent bg-accent-muted/40 px-5 py-4 text-sm leading-relaxed text-fg-2">
           <strong className="text-ivory">Giải pháp của Phúc Khánh Digital:</strong>{" "}
-          Không chỉ &ldquo;viết thuê vài bài&rdquo;, chúng tôi cung cấp{" "}
-          <strong className="text-accent">hệ thống vận hành Fanpage trọn gói &amp; khép kín</strong> — đối tác chỉ cần duyệt bài.
+          Không chỉ &ldquo;viết thuê vài bài&rdquo;, chúng tôi lo{" "}
+          <strong className="text-accent">toàn bộ Fanpage của bạn từ đầu đến cuối</strong>. Bạn chỉ cần xem và duyệt bài.
         </div>
       </SlideShell>
 
@@ -313,19 +313,19 @@ export function ProfileDeck() {
       >
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Giải pháp vận hành Fanpage &amp; Quảng cáo <span className="text-accent">trọn gói</span>
+            Chúng tôi lo Fanpage &amp; quảng cáo Facebook <span className="text-accent">trọn gói</span> cho bạn
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Một đầu mối duy nhất lo toàn bộ chuỗi sản xuất nội dung, hình ảnh, kỹ thuật đăng bài và tối ưu quảng cáo cho 01 Fanpage doanh nghiệp.
+            Bạn chỉ làm việc với một đầu mối. Chúng tôi lo từ viết bài, làm ảnh, đăng bài đến chạy quảng cáo cho 01 Fanpage của bạn.
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
-              num: "01 / BRAND KIT",
-              title: "Chuẩn hóa hồ sơ thương hiệu",
-              desc: "Thiết lập Brand Kit riêng: giọng văn, cách xưng hô, bảng giá thật, từ cần tránh và lưu trữ file logo gốc PNG/SVG.",
+              num: "01 / HỒ SƠ THƯƠNG HIỆU",
+              title: "Tìm hiểu và lập hồ sơ thương hiệu",
+              desc: "Ghi lại giọng văn, cách xưng hô với khách, bảng giá thật, những từ nên tránh và file logo gốc của bạn (gọi là Brand Kit).",
             },
             {
               num: "02 / CONTENT & DESIGN",
@@ -378,20 +378,20 @@ export function ProfileDeck() {
       >
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Quy trình <span className="text-accent">5 bước khép kín</span>, độc lập từng thương hiệu
+            Làm việc qua <span className="text-accent">5 bước đơn giản</span>
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Từ lúc ký hợp đồng đến khi lên bài đầu tiên chỉ mất <strong className="text-fg">3–5 ngày làm việc</strong>. Mỗi thương hiệu có hồ sơ và lịch vận hành riêng.
+            Từ lúc đồng ý hợp tác đến bài đầu tiên chỉ mất <strong className="text-fg">3–5 ngày làm việc</strong>. Mỗi thương hiệu có hồ sơ và lịch đăng riêng.
           </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            { num: "BƯỚC 01", title: "Onboarding & Brand Kit", desc: "Trao đổi 20–30 phút chốt sản phẩm, bảng giá, cách xưng hô, từ cần tránh và logo gốc." },
-            { num: "BƯỚC 02", title: "Lập lịch 60/25/15", desc: "Chốt lịch tháng trước khi viết; xen kẽ ảnh & video Reels để trang luôn sinh động." },
-            { num: "BƯỚC 03", title: "Biên tập 2 lượt", desc: "Lượt 1 đủ dữ kiện Brand Kit. Lượt 2 gọt tự nhiên, dễ đọc trên màn hình điện thoại." },
-            { num: "BƯỚC 04", title: "Duyệt bài 1 chạm", desc: "Rà 4 chốt chặn rồi gửi vào cổng duyệt riêng lúc 19:00. Duyệt nhanh chỉ 3–5 phút." },
-            { num: "BƯỚC 05", title: "Đăng & Báo cáo", desc: "Đăng tự động đúng giờ hẹn. Báo cáo số liệu thật hằng tuần để tối ưu giờ đăng.", accent: true },
+            { num: "BƯỚC 01", title: "Tìm hiểu cửa hàng", desc: "Trao đổi 20–30 phút về sản phẩm, bảng giá, cách xưng hô với khách, từ nên tránh và logo gốc." },
+            { num: "BƯỚC 02", title: "Lên lịch cả tháng", desc: "Chốt lịch đăng cả tháng trước khi viết; xen kẽ ảnh và video ngắn để trang luôn sinh động." },
+            { num: "BƯỚC 03", title: "Viết và chỉnh 2 lần", desc: "Lần 1 viết đủ thông tin. Lần 2 chỉnh cho tự nhiên, dễ đọc trên điện thoại." },
+            { num: "BƯỚC 04", title: "Bạn duyệt bài", desc: "Chúng tôi kiểm tra 4 lần rồi gửi link xem bài lúc 19:00. Bạn duyệt chỉ mất 3–5 phút." },
+            { num: "BƯỚC 05", title: "Đăng & báo cáo", desc: "Bài được đăng đúng giờ hẹn. Mỗi tuần bạn nhận số liệu thật để chọn giờ đăng tốt hơn.", accent: true },
           ].map((step, idx) => (
             <FadeUpItem
               key={step.num}
@@ -411,24 +411,24 @@ export function ProfileDeck() {
         <div className="grid gap-4 lg:grid-cols-[1fr_1.25fr]">
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface/90 p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-fg">Cấu trúc nội dung chuẩn 60 / 25 / 15</h3>
-              <span className="font-mono text-[11px] text-accent">TRỤ CỘT THÁNG</span>
+              <h3 className="text-sm font-bold text-fg">Cách chia nội dung 60 / 25 / 15</h3>
+              <span className="font-mono text-[11px] text-accent">MỖI THÁNG</span>
             </div>
             <PillarDonutChart />
           </div>
 
           <div className="flex flex-col justify-center gap-3 rounded-2xl border border-line bg-surface/90 p-5">
-            <h3 className="text-base font-bold text-ivory">Vì sao công thức 60 / 25 / 15 hiệu quả với cửa hàng, doanh nghiệp nhỏ?</h3>
+            <h3 className="text-base font-bold text-ivory">Vì sao chia nội dung 60 / 25 / 15 lại hiệu quả?</h3>
             <CheckList
               items={[
                 <>
-                  <strong className="text-fg">60% Chia sẻ kiến thức hữu ích:</strong> Giải đáp đúng thắc mắc khách hàng, xây dựng chuyên môn và giữ tương tác tự nhiên.
+                  <strong className="text-fg">60% Chia sẻ mẹo hữu ích:</strong> Giải đáp thắc mắc của khách, để khách tin bạn là người am hiểu và thường xuyên ghé xem trang.
                 </>,
                 <>
-                  <strong className="text-fg">25% Bài bán hàng &amp; ưu đãi:</strong> Chuyển đổi nhu cầu thành tin nhắn tư vấn, đúng giá và đúng chương trình thật.
+                  <strong className="text-fg">25% Bài bán hàng &amp; ưu đãi:</strong> Giới thiệu sản phẩm để khách nhắn tin hỏi mua, đúng giá và đúng chương trình thật.
                 </>,
                 <>
-                  <strong className="text-fg">15% Tương tác &amp; Kể chuyện thương hiệu:</strong> Tạo thiện cảm địa phương, hậu trường thật và giữ chất riêng doanh nghiệp.
+                  <strong className="text-fg">15% Trò chuyện &amp; kể chuyện cửa hàng:</strong> Cho khách thấy con người và hậu trường thật, tạo thiện cảm.
                 </>,
               ]}
             />
@@ -439,65 +439,65 @@ export function ProfileDeck() {
       {/* SLIDE 5: CỔNG DUYỆT & 4 CHỐT CHẶN */}
       <SlideShell
         id="slide-5"
-        eyebrow="04 · Công nghệ cổng duyệt & 4 chốt chặn chất lượng"
-        footerRight="05 / 09 · Cổng duyệt & Kiểm soát chất lượng"
+        eyebrow="04 · Cách duyệt bài & 4 lần kiểm tra chất lượng"
+        footerRight="05 / 09 · Duyệt bài & Kiểm tra chất lượng"
       >
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="flex flex-col justify-between gap-5 rounded-2xl border border-line-accent bg-surface/90 p-6">
             <div className="flex flex-col gap-3">
               <span className="inline-flex w-fit rounded-full border border-line-accent bg-accent-muted px-3 py-1 text-xs font-medium text-accent">
-                Cổng duyệt bài riêng từng thương hiệu
+                Trang duyệt bài riêng cho từng thương hiệu
               </span>
-              <h2 className="text-2xl font-bold text-fg">Duyệt bài 1 chạm bảo mật bằng mã PIN</h2>
+              <h2 className="text-2xl font-bold text-fg">Duyệt bài chỉ bằng một lần bấm, bảo mật bằng mã PIN</h2>
               <p className="text-sm leading-relaxed text-fg-2">
-                Mỗi đối tác sở hữu một đường link duyệt bài độc lập, mở trực tiếp trên điện thoại mà không cần cài ứng dụng.
+                Mỗi khách hàng có một đường link duyệt bài riêng, mở thẳng trên điện thoại mà không cần cài ứng dụng.
               </p>
               <CheckList
                 className="mt-2"
                 items={[
                   <>
-                    <strong className="text-fg">Xem trước như bài thật:</strong> Hiển thị đúng khung nhìn Facebook (caption, ảnh, logo, giờ đăng).
+                    <strong className="text-fg">Xem trước như bài thật:</strong> Hiện đúng như trên Facebook (nội dung, ảnh, logo, giờ đăng).
                   </>,
                   <>
-                    <strong className="text-fg">Thao tác 1 chạm:</strong> Bấm <em>Duyệt</em>, <em>Yêu cầu chỉnh sửa</em> hoặc <em>Sửa trực tiếp</em> ngay trên bài.
+                    <strong className="text-fg">Thao tác đơn giản:</strong> Bấm <em>Duyệt</em>, <em>Yêu cầu chỉnh sửa</em> hoặc <em>Sửa trực tiếp</em> ngay trên bài.
                   </>,
                   <>
-                    <strong className="text-fg">Lịch đăng trực quan:</strong> Kéo-thả đổi ngày đăng linh hoạt và gửi <em>Yêu cầu nội dung mới</em> khi có tin gấp.
+                    <strong className="text-fg">Lịch đăng dễ nhìn:</strong> Kéo-thả để đổi ngày đăng và gửi <em>Yêu cầu nội dung mới</em> khi có tin gấp.
                   </>,
                   <>
-                    <strong className="text-fg">Cách ly dữ liệu tuyệt đối:</strong> Mã PIN 4 số riêng, không dùng chung dữ liệu giữa các thương hiệu.
+                    <strong className="text-fg">Dữ liệu riêng tư:</strong> Mã PIN 4 số riêng, không dùng chung dữ liệu với thương hiệu khác.
                   </>,
                 ]}
               />
             </div>
 
             <div className="rounded-xl border border-line bg-canvas/70 px-4 py-3 font-mono text-xs leading-relaxed text-ivory">
-              Luồng trạng thái: Nháp → Chờ duyệt → Chờ khách duyệt (19:00) → Đã duyệt → Đã đăng đúng giờ
+              Các bước của một bài: Nháp → Chờ duyệt → Chờ bạn duyệt (19:00) → Đã duyệt → Đã đăng đúng giờ
             </div>
           </div>
 
           <div className="flex flex-col gap-3">
-            <h3 className="text-base font-bold text-fg sm:text-lg">4 chốt chặn kiểm duyệt trước khi bài tới tay đối tác</h3>
+            <h3 className="text-base font-bold text-fg sm:text-lg">4 lần kiểm tra trước khi bài tới tay bạn</h3>
             {[
               {
-                num: "CHỐT 01 · RÀ DẤU & NGẮT DÒNG",
-                title: "Chính tả tiếng Việt chuẩn 100%",
-                desc: "Kiểm tra từng dấu thanh trên cả ảnh và caption ngay trên màn hình điện thoại thật, không mất dấu, không ký tự lạ.",
+                num: "LẦN 01 · CHÍNH TẢ & DẤU",
+                title: "Đúng chính tả, đúng dấu tiếng Việt",
+                desc: "Kiểm tra từng dấu trên cả ảnh và nội dung bài ngay trên điện thoại thật, không sai dấu, không ký tự lạ.",
               },
               {
-                num: "CHỐT 02 · ÁNH SÁNG ĐỜI THỰC",
-                title: "Không dị dạng, không watermark",
-                desc: "Loại bỏ ảnh lỗi chi tiết bàn tay, khuôn mặt thiếu tự nhiên hoặc dính logo nguồn ngoài.",
+                num: "LẦN 02 · HÌNH ẢNH",
+                title: "Ảnh sạch, không lỗi, không dính logo lạ",
+                desc: "Loại bỏ ảnh bị lỗi như bàn tay méo, khuôn mặt thiếu tự nhiên hoặc dính logo của nơi khác.",
               },
               {
-                num: "CHỐT 03 · FILE GỐC PNG / SVG",
-                title: "Logo gốc đúng vùng an toàn",
-                desc: "Ghép từ file logo gốc của thương hiệu, căn lề an toàn và đảm bảo độ tương phản, không bị cắt khi lên feed.",
+                num: "LẦN 03 · LOGO",
+                title: "Logo của bạn đặt đúng chỗ",
+                desc: "Dùng file logo gốc của bạn, đặt cách lề hợp lý, dễ nhìn trên nền ảnh và không bị cắt khi lên Facebook.",
               },
               {
-                num: "CHỐT 04 · ĐỐI CHIẾU BRAND KIT",
-                title: "Trung thực dữ kiện & sạch định dạng",
-                desc: "Tuyệt đối không tự bịa giá, địa chỉ hay khuyến mãi khi thiếu thông tin; làm sạch dấu vết văn bản trước khi đăng.",
+                num: "LẦN 04 · THÔNG TIN",
+                title: "Thông tin đúng sự thật",
+                desc: "Không tự bịa giá, địa chỉ hay khuyến mãi; thiếu thông tin thì hỏi lại bạn. Văn bản cũng được làm gọn trước khi đăng.",
               },
             ].map((guard) => (
               <div key={guard.num} className="rounded-2xl border border-line bg-surface/90 p-4">
@@ -513,15 +513,15 @@ export function ProfileDeck() {
       {/* SLIDE 6: TÁC DỤNG & LỢI ÍCH */}
       <SlideShell
         id="slide-6"
-        eyebrow="05 · Tác dụng & Lợi ích đối tác nhận lại"
-        footerRight="06 / 09 · Tác dụng & Lợi ích thực tế"
+        eyebrow="05 · Bạn nhận lại được gì"
+        footerRight="06 / 09 · Lợi ích thực tế"
       >
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Đối tác nhận lại <span className="text-accent">giá trị thực</span> gì khi đồng hành?
+            Bạn nhận lại <span className="text-accent">những gì</span> khi hợp tác với chúng tôi?
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Không chỉ có bài đăng đều, chủ doanh nghiệp lấy lại thời gian điều hành và nắm toàn quyền kiểm soát hình ảnh lẫn ngân sách.
+            Không chỉ có bài đăng đều đặn, bạn còn lấy lại thời gian cho việc kinh doanh và vẫn nắm quyền quyết định về hình ảnh lẫn ngân sách.
           </p>
         </div>
 
@@ -531,22 +531,22 @@ export function ProfileDeck() {
               {
                 tag: "Tiết kiệm thời gian",
                 title: "Chỉ 3–5 phút/tuần",
-                desc: "Không còn tự nghĩ ý tưởng hay viết nháp. Chủ DN chỉ mở link cổng duyệt lúc 19:00 và bấm duyệt 1 chạm.",
+                desc: "Không còn phải tự nghĩ ý tưởng hay viết nháp. Bạn chỉ mở link xem bài lúc 19:00 và bấm Duyệt.",
               },
               {
-                tag: "Đồng nhất nhận diện",
+                tag: "Đúng chất thương hiệu",
                 title: "Giữ trọn chất riêng",
-                desc: "Mọi bài viết, ảnh và video đều bám sát Brand Kit, đúng giọng thương hiệu và đúng bảng giá thực tế.",
+                desc: "Mọi bài viết, ảnh và video đều đúng giọng thương hiệu và đúng bảng giá thực tế của bạn.",
               },
               {
-                tag: "An toàn & Chủ động",
+                tag: "An tâm & chủ động",
                 title: "Giữ toàn quyền quản trị",
-                desc: "Phân quyền lên lịch theo chuẩn Meta; chủ DN luôn giữ quyền Admin cao nhất và duyệt ngân sách trước khi chạy.",
+                desc: "Chúng tôi chỉ được cấp quyền lên lịch bài theo quy định của Facebook; bạn luôn giữ quyền quản trị cao nhất và duyệt ngân sách trước khi chạy quảng cáo.",
               },
               {
-                tag: "Hiệu quả đo lường",
-                title: "Số liệu thật 100%",
-                desc: "Báo cáo tuần/tháng trích xuất trực tiếp từ Fanpage để tối ưu khung giờ đăng và hiệu quả quảng cáo.",
+                tag: "Kết quả rõ ràng",
+                title: "Số liệu thật",
+                desc: "Báo cáo hằng tuần, hằng tháng lấy trực tiếp từ Fanpage của bạn, giúp chọn giờ đăng và cải thiện quảng cáo.",
               },
             ].map((card, idx) => (
               <FadeUpItem key={card.title} delay={idx * 0.07} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface/90 p-5 transition-colors hover:border-line-strong">
@@ -561,12 +561,12 @@ export function ProfileDeck() {
 
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface/90 p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-fg">Thời gian chủ DN dành cho Fanpage (phút/tuần)</h3>
-              <span className="font-mono text-[11px] text-accent">HIỆU SUẤT</span>
+              <h3 className="text-sm font-bold text-fg">Thời gian bạn dành cho Fanpage (phút mỗi tuần)</h3>
+              <span className="font-mono text-[11px] text-accent">TIẾT KIỆM</span>
             </div>
             <BenefitBarChart />
             <p className="text-xs leading-relaxed text-fg-2">
-              Giảm hơn <strong className="text-accent">90% thời gian</strong> tự xoay xở nội dung, nhưng vẫn duy trì đều đặn 15–20 bài chuẩn chỉnh mỗi tháng.
+              Giảm hơn <strong className="text-accent">90% thời gian</strong> tự lo nội dung, mà Fanpage vẫn có đều đặn 15–20 bài chất lượng mỗi tháng.
             </p>
           </div>
         </div>
@@ -588,31 +588,31 @@ export function ProfileDeck() {
                 Dịch vụ Quản trị Fanpage &amp; Quảng cáo Facebook
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-ivory">
-                Sản xuất 15–20 bài đăng/tháng · Brand Kit riêng · Cổng duyệt 1 chạm · Quản trị &amp; Quảng cáo Facebook · Báo cáo số liệu thật.
+                15–20 bài đăng mỗi tháng · Hồ sơ thương hiệu riêng · Bạn duyệt rồi mới đăng · Quản lý Fanpage &amp; chạy quảng cáo Facebook · Báo cáo số liệu thật.
               </p>
             </div>
 
             <CheckList
               items={[
-                "Lập kế hoạch nội dung & lịch đăng chuẩn 60/25/15",
-                "Sản xuất 15–20 bài viết + thiết kế ảnh gắn logo gốc",
-                "Quay dựng video & chụp ảnh sản phẩm/không gian doanh nghiệp",
-                "Quản trị Fanpage, đăng đúng giờ & triển khai Facebook Ads",
-                "Báo cáo kết quả hằng tháng để cùng đánh giá, điều chỉnh",
+                "Lên kế hoạch nội dung và lịch đăng cả tháng",
+                "Viết 15–20 bài + thiết kế ảnh gắn logo của bạn",
+                "Quay video và chụp ảnh sản phẩm, không gian cửa hàng",
+                "Quản lý Fanpage, đăng đúng giờ và chạy quảng cáo Facebook",
+                "Báo cáo kết quả hằng tháng để cùng điều chỉnh",
               ]}
             />
 
             <div className="border-t border-line pt-3 text-xs leading-relaxed text-fg-2">
-              Phương án triển khai &amp; ngân sách được tư vấn riêng theo quy mô, mục tiêu kinh doanh và thống nhất trước khi thực hiện.
+              Báo giá và ngân sách quảng cáo được tư vấn riêng theo quy mô và mục tiêu của bạn, thống nhất trước khi thực hiện.
             </div>
           </div>
 
           <div className="flex flex-col gap-4">
             <div className="flex flex-1 flex-col justify-center gap-2 rounded-2xl border border-line bg-surface/90 p-6">
-              <span className="font-mono text-[11px] font-semibold text-accent">ĐỊNH HƯỚNG HỢP TÁC LÂU DÀI</span>
-              <h3 className="text-lg font-bold text-fg">Đánh giá minh bạch theo từng giai đoạn</h3>
+              <span className="font-mono text-[11px] font-semibold text-accent">HỢP TÁC LÂU DÀI</span>
+              <h3 className="text-lg font-bold text-fg">Cùng nhìn lại kết quả sau mỗi giai đoạn</h3>
               <p className="text-sm leading-relaxed text-fg-2">
-                Trước khi triển khai, hai bên thống nhất mục tiêu ưu tiên và chỉ số theo dõi. Sau 3 tháng, cùng nhìn lại những nội dung đã thực hiện và kết quả thực tế đạt được để thống nhất phạm vi đồng hành tiếp theo.
+                Trước khi bắt đầu, hai bên thống nhất mục tiêu và cách đo kết quả. Sau 3 tháng, cùng xem lại những gì đã làm và kết quả thật, rồi mới quyết định có làm tiếp hay không.
               </p>
             </div>
           </div>
@@ -684,7 +684,7 @@ export function ProfileDeck() {
       <SlideShell
         id="slide-9"
         eyebrow="08 · Thương hiệu đồng hành & Kết nối"
-        footerLeft="Cảm ơn Quý đối tác đã dành thời gian tìm hiểu"
+        footerLeft="Cảm ơn bạn đã dành thời gian tìm hiểu"
         footerRight="09 / 09 · Thông tin liên hệ"
       >
         <div>
@@ -692,16 +692,16 @@ export function ProfileDeck() {
             Sẵn sàng đồng hành cùng <span className="text-accent">thương hiệu của bạn</span>
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Một số thương hiệu tiêu biểu đang vận hành cùng hệ sinh thái Phúc Khánh Digital.
+            Một số thương hiệu đang hợp tác và làm việc cùng Phúc Khánh Digital.
           </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            { tag: "F&B", tagClass: "text-emerald-400", name: "Hoa Sữa Coffee & Tea", desc: "Vận hành Fanpage, Content & Cổng duyệt 1 chạm." },
-            { tag: "TECH", tagClass: "text-sky-400", name: "SHIN AIOS", desc: "AI Automation, Branding & Portal vận hành." },
-            { tag: "ARCHITECTURE", tagClass: "text-amber-400", name: "KPD Projects", desc: "Kiến trúc nội thất & Xây dựng." },
-            { tag: "STUDIO", tagClass: "text-amber-300", name: "Phúc Khánh Studio", desc: "Creative Production & Visual Storytelling." },
+            { tag: "F&B", tagClass: "text-emerald-400", name: "Hoa Sữa Coffee & Tea", desc: "Quản lý Fanpage, viết nội dung và duyệt bài trực tuyến." },
+            { tag: "TECH", tagClass: "text-sky-400", name: "SHIN AIOS", desc: "Tự động hóa bằng AI, xây dựng thương hiệu." },
+            { tag: "ARCHITECTURE", tagClass: "text-amber-400", name: "KPD Projects", desc: "Thiết kế kiến trúc nội thất và xây dựng." },
+            { tag: "STUDIO", tagClass: "text-amber-300", name: "Phúc Khánh Studio", desc: "Sản xuất hình ảnh, video sáng tạo." },
             { tag: "CORE", tagClass: "text-accent", name: "Phúc Khánh Digital", desc: "Quản lý Fanpage Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ.", accent: true },
           ].map((partner, idx) => (
             <FadeUpItem
