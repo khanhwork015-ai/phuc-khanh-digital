@@ -6,12 +6,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPostTime } from "@/components/content/FacebookPostPreview";
-import { PostReviewModal, type ReviewAction } from "@/components/content/PostReviewModal";
+import { PostReviewModal, type ActionResult, type ReviewAction } from "@/components/content/PostReviewModal";
+import { useToast } from "@/components/ui/ToastProvider";
 import { brandAvatar } from "@/lib/brand-avatar";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { CustomerContentRequests } from "@/components/review/CustomerContentRequests";
 import { ContentCalendar } from "@/components/review/ContentCalendar";
-import { isPostOverdue, type CalendarPost } from "@/lib/content-calendar";
+import { FloatingReviewMenu } from "@/components/review/FloatingReviewMenu";
+import { PostScheduleEditor } from "@/components/review/PostScheduleEditor";
+import { calendarScheduleForDate, isPostOverdue, type CalendarPost } from "@/lib/content-calendar";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
@@ -195,8 +198,44 @@ export function PortalClient({ username, embedded = false }: { username: string;
     return { ok: true };
   }
 
+  const toast = useToast();
+
+  async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
+    const item = data?.contentItems.find((row) => row.id === itemId);
+    const summary = calendarItems.find((row) => row.id === itemId);
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    if (!item || !summary?.canSchedule || summary.locked || data?.fanpageConnected === false || item.status === "published") {
+      return { ok: false, message: "Bài này hiện chưa thể đổi lịch." };
+    }
+    if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
+    const tid = toast.loading("Đang lưu lịch đăng…");
+    try {
+      const response = await fetch(`/api/portal/content/${item.id}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scheduledAt }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) {
+        const message = result.message ?? "Không lưu được lịch. Hãy tải lại bài và thử lại.";
+        toast.update(tid, { type: "error", title: "Không lưu được lịch", description: message });
+        return { ok: false, message };
+      }
+      const message = result.message ?? "Đã cập nhật lịch đăng.";
+      setNotice(message);
+      await loadOverview(true);
+      toast.update(tid, { type: "success", title: message });
+      return { ok: true, message };
+    } catch {
+      const message = "Chưa xác nhận được lịch mới. Làm mới để kiểm tra trước khi thử lại.";
+      toast.update(tid, { type: "error", title: "Lỗi kết nối", description: message });
+      return { ok: false, message };
+    }
+  }
+
   function renderPost(item: PortalOverview["contentItems"][number], inline = true) {
     const overdue = isPostOverdue(item, now);
+    const isLocked = Boolean(calendarItems.find((entry) => entry.id === item.id)?.locked);
     return <PostReviewModal
       key={`${inline ? "list" : "calendar"}-${item.id}`}
       inline={inline}
@@ -206,6 +245,9 @@ export function PortalClient({ username, embedded = false }: { username: string;
       pageName={item.fanpageName || data?.customer.businessName || "Fanpage"}
       logoUrl={brandAvatar(item.fanpageName || data?.customer.businessName || "Fanpage", item.logoUrl)}
       scheduleDisabledReason={undefined}
+      scheduleControl={data?.fanpageConnected !== false && !isLocked && item.status !== "published"
+        ? <PostScheduleEditor key={`${item.id}-${item.scheduledAt}`} item={item} endpoint={`/api/portal/content/${item.id}/schedule`} onSaved={async (message) => { setNotice(message); await loadOverview(true); }} />
+        : undefined}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)}
       caption={item.caption}
       mediaUrls={item.mediaUrls}
@@ -349,15 +391,15 @@ export function PortalClient({ username, embedded = false }: { username: string;
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
+            <FloatingReviewMenu>
               <BrandKitButton customerId={data.selectedCustomerId} />
+              <CustomerContentRequests key={data.selectedCustomerId} customerId={data.selectedCustomerId} brandName={data.customer.businessName} />
               <button type="button" onClick={() => void loadOverview(true)}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-xs font-medium text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                 <RefreshCw size={14} aria-hidden="true" />Làm mới
               </button>
-              <CustomerContentRequests key={data.selectedCustomerId} customerId={data.selectedCustomerId} brandName={data.customer.businessName} />
-            </div>
-            <ContentCalendar key={data.selectedCustomerId} items={calendarItems} onSelect={openCalendarPost} />
+            </FloatingReviewMenu>
+            <ContentCalendar key={data.selectedCustomerId} items={calendarItems} onSelect={openCalendarPost} onSchedule={scheduleFromCalendar} />
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-1.5">
                   {[

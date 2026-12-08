@@ -125,10 +125,11 @@ export async function GET(req: Request) {
     title:post.title,
     mediaUrls:post.images.slice(0,1).map(mediaUrlFor),
     status:mapBridgeStatus(post.status) ?? "pending_review",
-    scheduledAt:["Đã duyệt", "Chờ đăng", "Đã đăng"].includes(post.status) ? engineTimeToIso(post.publish_at || post.scheduled_at) : null,
+    scheduledAt: engineTimeToIso(post.publish_at || post.scheduled_at),
     publishedAt:engineTimeToIso(post.published_at),
     customerName:post.fanpage_name,
     locked:!customerCanSee(post) || post.status === "Sửa lại",
+    canSchedule:fanpageConnected && customerCanSee(post) && post.status !== "Sửa lại" && post.status !== "Đã đăng",
   }));
 
   return NextResponse.json({
