@@ -80,6 +80,18 @@ export function Navbar() {
 
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle className="hidden sm:inline-flex" />
+          <ButtonLink
+            href={siteConfig.profileCta.href}
+            variant="secondary"
+            size="sm"
+            aria-current={pathname === siteConfig.profileCta.href ? "page" : undefined}
+            className={cn(
+              "hidden sm:inline-flex",
+              pathname === siteConfig.profileCta.href && "border-line-accent bg-accent-muted text-accent",
+            )}
+          >
+            {siteConfig.profileCta.label}
+          </ButtonLink>
           <ButtonLink href={resolveHref(siteConfig.cta.href)} size="sm" className="hidden sm:inline-flex">
             {siteConfig.cta.label}
           </ButtonLink>
@@ -132,6 +144,18 @@ export function Navbar() {
                 <span className="text-xs font-medium text-fg-2">Giao diện</span>
                 <ThemeToggle />
               </div>
+              <ButtonLink
+                href={siteConfig.profileCta.href}
+                variant="secondary"
+                aria-current={pathname === siteConfig.profileCta.href ? "page" : undefined}
+                onClick={() => setOpen(false)}
+                className={cn(
+                  "w-full",
+                  pathname === siteConfig.profileCta.href && "border-line-accent bg-accent-muted text-accent",
+                )}
+              >
+                {siteConfig.profileCta.label}
+              </ButtonLink>
               <ButtonLink href={resolveHref(siteConfig.cta.href)} onClick={() => setOpen(false)} className="w-full">
                 {siteConfig.cta.label}
               </ButtonLink>
