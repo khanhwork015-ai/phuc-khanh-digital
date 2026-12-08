@@ -8,8 +8,8 @@ export const siteConfig = {
     { label: "Cổng duyệt bài", href: "#cong-duyet-bai" },
     { label: "Sản phẩm mẫu", href: "#san-pham-mau" },
     { label: "Gói vận hành", href: "#goi-van-hanh" },
-    { label: "Profile", href: "/profile" },
   ],
+  profileCta: { label: "Profile", href: "/profile" },
   cta: { label: "Nhận tư vấn", href: "#dang-ky-tu-van" },
 } as const;
 
