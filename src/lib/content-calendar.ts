@@ -8,9 +8,17 @@ export type CalendarPost = {
   customerName?: string;
   locked?: boolean;
   canSchedule?: boolean;
+  customerApproved?: boolean;
+  customerReturned?: boolean;
+  customerReturnReason?: string;
+  feedback?: string | null;
 };
 
-export type CalendarTone = "internal" | "client" | "ready" | "published" | "overdue";
+export type CalendarTone = "internal" | "client" | "clientDone" | "returned" | "ready" | "published" | "overdue";
+
+export function isReturnedByCustomer(post: Pick<CalendarPost, "status" | "customerReturned">): boolean {
+  return post.status === "pending_review" && Boolean(post.customerReturned);
+}
 
 export function vietnamDateKey(value: string | number | Date): string | null {
   const time = new Date(value).getTime();
@@ -23,8 +31,10 @@ export function isPostOverdue(post: Pick<CalendarPost, "status" | "scheduledAt">
 
 export function calendarPostState(post: CalendarPost, now: number): { tone: CalendarTone; label: string } {
   if (post.status === "published") return { tone: "published", label: "Đã đăng" };
+  if (isReturnedByCustomer(post)) return { tone: "returned", label: "Khách trả bài" };
   if (isPostOverdue(post, now)) return { tone: "overdue", label: "Quá hạn · cần xếp lại" };
   if (post.locked) return { tone: "internal", label: post.status === "changes_requested" ? "Đang chỉnh sửa" : "Chờ nội bộ duyệt" };
+  if (post.status === "pending_review" && post.customerApproved && !post.customerReturned) return { tone: "clientDone", label: "Khách đã duyệt · chờ Admin" };
   if (post.status === "pending_client") return { tone: "client", label: "Chờ khách duyệt" };
   if (post.status === "approved" || post.status === "scheduled") return { tone: "ready", label: "Đã duyệt / chờ đăng" };
   return { tone: "internal", label: post.status === "changes_requested" ? "Đang chỉnh sửa" : "Chờ nội bộ duyệt" };

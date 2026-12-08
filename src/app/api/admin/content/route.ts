@@ -74,6 +74,8 @@ export async function GET() {
         feedbackHistory: post?.feedback_history ?? "",
         scheduleError: post?.schedule_error ?? "",
         editRequestedByRole: post?.edit_requested_by_role ?? "",
+        customerReturned: Boolean(post?.customer_returned_at),
+        customerReturnReason: post?.customer_return_reason ?? "",
         postId: post?.post_id ?? "",
         editable: canEditCustomer(auth.user, r.customerId),
         actions: canEditCustomer(auth.user, r.customerId) && post

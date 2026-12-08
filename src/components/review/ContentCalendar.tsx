@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 const tones: Record<CalendarTone, { card: string; dot: string; label: string }> = {
   internal: { card: "border-line-strong bg-elevated text-fg-2", dot: "bg-zinc-400", label: "Chờ nội bộ duyệt / đang sửa" },
   client: { card: "border-amber-500/40 bg-amber-500/10 text-amber-300", dot: "bg-amber-400", label: "Chờ khách duyệt" },
+  clientDone: { card: "border-violet-500/50 bg-violet-500/10 text-violet-300", dot: "bg-violet-400", label: "Khách đã duyệt · chờ Admin" },
+  returned: { card: "border-2 border-rose-500 bg-rose-500/15 text-rose-200 ring-2 ring-rose-500/40 shadow-[0_0_0_1px_rgba(244,63,94,0.35)]", dot: "bg-rose-500", label: "Khách trả bài" },
   ready: { card: "border-sky-500/40 bg-sky-500/10 text-sky-300", dot: "bg-sky-400", label: "Đã duyệt / chờ đăng" },
   published: { card: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", dot: "bg-emerald-400", label: "Đã đăng" },
   overdue: { card: "border-red-500/50 bg-red-500/10 text-red-300", dot: "bg-red-400", label: "Quá hạn · cần xếp lại" },
@@ -93,7 +95,8 @@ function CalendarPostCard({
       // eslint-disable-next-line @next/next/no-img-element
       <img src={toMediaVariant(item.mediaUrls[0], "thumb")} alt="" loading="lazy" decoding="async" className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover" />
     ) : <span aria-hidden="true" className="mt-2 flex h-10 items-center justify-center rounded-lg bg-canvas/50 opacity-60"><ImageIcon size={16} /></span>}
-    <span className="mt-1.5 block text-xs font-medium leading-4 lg:text-[10px]">{state.label}</span>
+    <span className="mt-1.5 block text-xs font-medium leading-4 lg:text-[10px]">{state.tone === "returned" ? "⚠ " : ""}{state.label}</span>
+    {state.tone === "returned" && (item.customerReturnReason || item.feedback) && <span className="mt-0.5 block line-clamp-2 break-words text-xs italic leading-4 lg:text-[10px]">Lý do: {item.customerReturnReason || item.feedback}</span>}
     {item.customerName && <span className="mt-0.5 block truncate text-xs leading-4 lg:text-[10px]">{item.customerName}</span>}
   </button>;
 }

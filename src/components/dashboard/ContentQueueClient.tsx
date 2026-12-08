@@ -17,7 +17,7 @@ import { CreateContentButton } from "@/components/review/CreateContentButton";
 import { BrandKitButton } from "@/components/review/BrandKitButton";
 import { FloatingReviewMenu } from "@/components/review/FloatingReviewMenu";
 import { PostScheduleEditor } from "@/components/review/PostScheduleEditor";
-import { calendarScheduleForDate, isPostOverdue } from "@/lib/content-calendar";
+import { calendarScheduleForDate, isPostOverdue, isReturnedByCustomer } from "@/lib/content-calendar";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
 type ContentRow = {
@@ -40,6 +40,8 @@ type ContentRow = {
   feedbackHistory: string;
   scheduleError: string;
   editRequestedByRole: string;
+  customerReturned?: boolean;
+  customerReturnReason?: string;
   postId: string;
   editable: boolean;
   actions: ReviewAction[];
@@ -386,12 +388,13 @@ export function ContentQueueClient({
   function renderReview(item: ContentRow, inline: boolean) {
     const editable = canEdit && item.editable;
     const overdue = isPostOverdue(item, now);
+    const returned = isReturnedByCustomer(item);
     const invalidSchedule = item.fanpageConnected !== false && ["approved", "scheduled"].includes(item.status)
       ? scheduleError(item.scheduledAt, [], now) ?? undefined : undefined;
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · cần đặt lại" : item.status === "approved" && item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? "Đã duyệt · Chưa xếp đăng" : item.status === "pending_review" && item.customerApproved ? "Chờ duyệt (Khách đã duyệt)" : statusLabel[item.status] || item.rawStatus || item.status}
+      statusLabel={returned ? "Khách trả bài" : overdue ? "Quá hạn · cần đặt lại" : item.status === "approved" && item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? "Đã duyệt · Chưa xếp đăng" : item.status === "pending_review" && item.customerApproved ? "Chờ duyệt (Khách đã duyệt)" : statusLabel[item.status] || item.rawStatus || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
@@ -406,6 +409,7 @@ export function ContentQueueClient({
       onSave={editable && ["pending_review", "pending_client"].includes(item.status) ? (edit) => saveContent(item, edit) : undefined}
       editStatus={item.rawStatus} onReload={() => loadContent(true)} onClose={inline ? undefined : () => setSelectedId(null)}
       notes={<>
+        {returned && <div role="alert" className="rounded-xl border-2 border-rose-500 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200"><span className="font-semibold">Khách trả bài.</span> Lịch đăng đã được huỷ, bài đã gỡ khỏi lịch.{item.customerReturnReason ? <> Lý do: {item.customerReturnReason}</> : null}</div>}
         {item.status === "pending_review" && item.customerApproved && <div role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
           Khách hàng đã duyệt trước bài này. Khi Admin duyệt, bài sẽ chuyển thẳng sang Đã duyệt / Chờ đăng (nếu đã có lịch hợp lệ).
         </div>}
@@ -663,7 +667,7 @@ export function ContentQueueClient({
         <>
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {visibleItems.map((item) => (
-            <div key={item.id} id={`review-post-${item.id}`} className="scroll-mt-6">
+            <div key={item.id} id={`review-post-${item.id}`} className={cn("scroll-mt-6", isReturnedByCustomer(item) && "rounded-2xl ring-2 ring-rose-500 ring-offset-2 ring-offset-canvas")}>
               {renderReview(item, true)}
             </div>
           ))}

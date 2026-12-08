@@ -31,6 +31,8 @@ export type BridgePost = {
   customer_approved_at: string;
   customer_approved_by: string;
   edit_requested_by_role: string;
+  customer_returned_at?: string;
+  customer_return_reason?: string;
   publish_at: string;
   publish_job_id: string;
   publish_cancel_pending?: string;
@@ -41,7 +43,7 @@ export type BridgePost = {
   body: string;
 };
 
-export type BridgeAction = "approve" | "request_edit" | "retry_schedule" | "publish_now" | "delete" | "recall";
+export type BridgeAction = "approve" | "request_edit" | "return_post" | "retry_schedule" | "publish_now" | "delete" | "recall";
 
 export type BridgeDecisionResult = {
   ok: boolean;
@@ -228,12 +230,13 @@ export function adminActions(post: Pick<BridgePost, "status">): BridgeAction[] {
 }
 
 export function customerActions(
-  post: Pick<BridgePost, "status"> & Partial<Pick<BridgePost, "customer_approved_at" | "customer_approved_by">>,
+  post: Pick<BridgePost, "status"> & Partial<Pick<BridgePost, "customer_approved_at" | "customer_approved_by" | "customer_returned_at">>,
 ): BridgeAction[] {
   const acts: BridgeAction[] = [];
   const customerDone = Boolean(post.customer_approved_at && post.customer_approved_by);
-  if (post.status === "Chờ khách duyệt" || (post.status === "Chờ duyệt" && !customerDone)) acts.push("approve");
+  if (!post.customer_returned_at && (post.status === "Chờ khách duyệt" || (post.status === "Chờ duyệt" && !customerDone))) acts.push("approve");
   if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status)) acts.push("request_edit");
+  if (["Chờ duyệt", "Chờ khách duyệt", "Đã duyệt", "Chờ đăng"].includes(post.status) && !post.customer_returned_at) acts.push("return_post");
   return acts;
 }
 

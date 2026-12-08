@@ -478,6 +478,8 @@ def load_all_posts() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                     "customer_approved_at": str(meta.get("customer_approved_at") or "").strip(),
                     "customer_approved_by": str(meta.get("customer_approved_by") or "").strip(),
                     "edit_requested_by_role": str(meta.get("edit_requested_by_role") or "").strip(),
+                    "customer_returned_at": str(meta.get("customer_returned_at") or "").strip(),
+                    "customer_return_reason": str(meta.get("customer_return_reason") or "").strip(),
                     "publish_at": str(meta.get("publish_at") or "").strip(),
                     "publish_job_id": str(meta.get("publish_job_id") or "").strip(),
                     "schedule_error": str(meta.get("schedule_error") or "").strip(),
@@ -1614,10 +1616,13 @@ def allowed_actions(user: dict[str, Any], post: dict[str, Any]) -> list[str]:
             acts.append("request_edit")
     else:
         customer_done = bool(post.get("customer_approved_at") and post.get("customer_approved_by"))
-        if st == STATUS_CHO_KHACH or (st == STATUS_CHO_DUYET and not customer_done):
+        returned = bool(post.get("customer_returned_at"))
+        if not returned and (st == STATUS_CHO_KHACH or (st == STATUS_CHO_DUYET and not customer_done)):
             acts.append("approve")
         if st in (STATUS_CHO_DUYET, STATUS_CHO_KHACH, STATUS_DA_DUYET, STATUS_CHO_DANG):
             acts.append("request_edit")
+            if not returned:
+                acts.append("return_post")
     return acts
 
 
@@ -1634,6 +1639,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             "edit_requested_by_role": str(meta.get("edit_requested_by_role") or ""),
             "customer_approved_at": str(meta.get("customer_approved_at") or ""),
             "customer_approved_by": str(meta.get("customer_approved_by") or ""),
+            "customer_returned_at": str(meta.get("customer_returned_at") or ""),
         }
         if not can_view(user, post_view) or action not in allowed_actions(user, post_view):
             raise PermissionError("Bài này không còn ở bước bạn được thao tác. Tải lại trang để xem trạng thái mới.")
@@ -1659,6 +1665,9 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["admin_approved_by"] = who
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
+            meta["customer_returned_at"] = ""
+            meta["customer_returned_by"] = ""
+            meta["customer_return_reason"] = ""
             if needs_customer_approval(page_slug) and not customer_done:
                 meta["status"] = STATUS_CHO_KHACH
                 write_post(target, meta, body)
@@ -1727,6 +1736,31 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
                 raise ValueError(str(sched.get("error") or "Không thể đăng ngay."))
             result["schedule"] = sched
             result["message"] = str(sched.get("message") or "Đã gửi lệnh đăng ngay.")
+
+        elif action == "return_post":
+            if user["role"] != "customer":
+                raise PermissionError("Chỉ khách mới được trả bài.")
+            if len(feedback) < 3:
+                raise ValueError("Vui lòng ghi rõ lý do trả bài.")
+            cancelled = ""
+            if meta.get("publish_job_id"):
+                cancelled = str(meta["publish_job_id"])
+                meta = cancel_publish_job(target, meta, body)
+            meta["status"] = STATUS_CHO_DUYET
+            meta["feedback"] = feedback
+            meta["reviewed_at"] = ts
+            meta["customer_returned_at"] = ts
+            meta["customer_returned_by"] = who
+            meta["customer_return_reason"] = feedback
+            meta["edit_requested_by_role"] = ""
+            for key in ("publish_job_id", "publish_token", "publish_at", "scheduled_at", "schedule_error",
+                        "approval_digest", "admin_approved_at", "admin_approved_by",
+                        "customer_approved_at", "customer_approved_by"):
+                meta[key] = ""
+            body = append_feedback_section(body, f"[{ts}] [Khách trả bài: {who}] {feedback}")
+            write_post(target, meta, body)
+            audit(user["username"], "return_post", f"{rel} {feedback[:120]}")
+            result["message"] = "Đã trả bài về cho Admin" + (", lịch đăng đã được huỷ." if cancelled else ".")
 
         elif action == "request_edit":
             if len(feedback) < 3:
@@ -2674,7 +2708,7 @@ def main() -> int:
     parser.add_argument("--list-posts", action="store_true", help="In JSON mọi bài (cho web Next.js).")
     parser.add_argument("--decide", metavar="FILE", help="Thực hiện thao tác duyệt (cho web Next.js).")
     parser.add_argument("--update-post", metavar="FILE")
-    parser.add_argument("--action", default="", choices=["", "approve", "request_edit", "retry_schedule", "publish_now"])
+    parser.add_argument("--action", default="", choices=["", "approve", "request_edit", "return_post", "retry_schedule", "publish_now"])
     parser.add_argument("--actor-role", default="admin", choices=["admin", "customer"])
     parser.add_argument("--actor-username", default="web")
     parser.add_argument("--actor-name", default="")

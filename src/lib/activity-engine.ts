@@ -6,7 +6,7 @@ import { recordActivity, type ActivityInput } from "./activity-log.ts";
 import type { ActivityAction, ActivityRole } from "./activity-types.ts";
 
 const engineActions: Record<string, ActivityAction> = {
-  admin_approve: "approve", customer_approve: "approve", request_edit: "request_edit", schedule: "schedule", delete_post: "delete", recall_post: "recall", update_content: "update_content",
+  admin_approve: "approve", customer_approve: "approve", request_edit: "request_edit", return_post: "return_post", schedule: "schedule", delete_post: "delete", recall_post: "recall", update_content: "update_content",
 };
 
 export function engineAuditOffset(): number {
