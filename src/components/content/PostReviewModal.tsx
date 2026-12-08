@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, MessageSquareWarning, Pencil, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { FacebookPostPreview } from "@/components/content/FacebookPostPreview";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -8,7 +8,7 @@ import { toMediaVariant } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { PostContentEdit } from "@/lib/approval-bridge";
 
-export type ReviewAction = "approve" | "request_edit" | "retry_schedule" | "publish_now" | "delete" | "recall";
+export type ReviewAction = "approve" | "request_edit" | "return_post" | "retry_schedule" | "publish_now" | "delete" | "recall";
 
 export type ActionResult = { ok: boolean; message?: string };
 
@@ -88,7 +88,7 @@ export function PostReviewModal({
   onClose?: () => void;
   inline?: boolean;
 }) {
-  const [dialog, setDialog] = useState<"none" | "edit" | "approve" | "delete" | "recall">("none");
+  const [dialog, setDialog] = useState<"none" | "edit" | "approve" | "delete" | "recall" | "return">("none");
   const reasonId = useId();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,7 +142,7 @@ export function PostReviewModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [inline, lightbox, busy, dialog, draft, onClose]);
 
-  function openDialog(next: "edit" | "approve" | "delete" | "recall") {
+  function openDialog(next: "edit" | "approve" | "delete" | "recall" | "return") {
     setError(null);
     setDialog(next);
   }
@@ -157,6 +157,7 @@ export function PostReviewModal({
     const loadingText: Record<ReviewAction, string> = {
       approve: "Đang duyệt bài…",
       request_edit: "Đang gửi yêu cầu sửa…",
+      return_post: "Đang trả bài về Admin…",
       retry_schedule: "Đang xếp lịch đăng…",
       publish_now: "Đang đăng bài ngay…",
       delete: "Đang xóa bài…",
@@ -165,6 +166,7 @@ export function PostReviewModal({
     const successText: Record<ReviewAction, string> = {
       approve: "Đã duyệt bài.",
       request_edit: "Đã gửi yêu cầu sửa.",
+      return_post: "Đã trả bài về cho Admin.",
       retry_schedule: "Đã xếp lịch đăng.",
       publish_now: "Đã gửi lệnh đăng bài.",
       delete: "Đã xóa bài.",
@@ -195,6 +197,7 @@ export function PostReviewModal({
 
   const canApprove = actions.includes("approve");
   const canEdit = actions.includes("request_edit");
+  const canReturn = actions.includes("return_post");
   const canRetry = actions.includes("retry_schedule");
   const canDelete = actions.includes("delete");
   const canRecall = actions.includes("recall");
@@ -346,6 +349,17 @@ export function PostReviewModal({
                 Yêu cầu sửa
               </button>
             )}
+            {canReturn && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openDialog("return")}
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500/10 px-3 text-xs font-semibold text-orange-400 hover:bg-orange-500/20 sm:px-4"
+              >
+                <Undo2 size={14} />
+                Trả bài
+              </button>
+            )}
             {canApprove && (
               <button
                 type="button"
@@ -393,7 +407,7 @@ export function PostReviewModal({
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
-            aria-label={dialog === "recall" ? "Xác nhận thu hồi bài" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : "Xác nhận duyệt bài"}
+            aria-label={dialog === "recall" ? "Xác nhận thu hồi bài" : dialog === "delete" ? "Xác nhận huỷ và xoá bài" : dialog === "edit" ? "Lý do yêu cầu sửa" : dialog === "return" ? "Lý do trả bài" : "Xác nhận duyệt bài"}
             data-lenis-prevent
             onClick={(e) => e.stopPropagation()}
             className={cn(
@@ -408,11 +422,11 @@ export function PostReviewModal({
                   dialog !== "approve" ? "bg-rose-500/15 text-rose-300" : "bg-accent-muted text-accent",
                 )}
               >
-                {dialog === "recall" ? <RotateCcw size={18} /> : dialog === "delete" ? <Trash2 size={18} /> : dialog === "edit" ? <MessageSquareWarning size={18} /> : <CheckCircle2 size={18} />}
+                {dialog === "recall" ? <RotateCcw size={18} /> : dialog === "delete" ? <Trash2 size={18} /> : dialog === "edit" ? <MessageSquareWarning size={18} /> : dialog === "return" ? <Undo2 size={18} /> : <CheckCircle2 size={18} />}
               </div>
               <div className="min-w-0">
                 <h4 className="text-base font-semibold text-fg">
-                  {dialog === "recall" ? "Thu hồi bài về Chờ duyệt?" : dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : approveLabel}
+                  {dialog === "recall" ? "Thu hồi bài về Chờ duyệt?" : dialog === "delete" ? "Huỷ và xoá bài viết?" : dialog === "edit" ? "Yêu cầu sửa bài" : dialog === "return" ? "Trả bài về cho Admin" : approveLabel}
                 </h4>
                 <p className="mt-0.5 line-clamp-2 text-xs text-fg-3">{title}</p>
               </div>
@@ -425,10 +439,10 @@ export function PostReviewModal({
                   : "Bài sẽ quay về Chờ duyệt. Lịch đăng sẽ bị huỷ; nếu bài đã đăng, bài đó sẽ bị gỡ khỏi Fanpage."}
               </p>
             )}
-            {dialog === "edit" || dialog === "recall" ? (
+            {dialog === "edit" || dialog === "recall" || dialog === "return" ? (
               <div className="mt-4 space-y-2">
                 <label htmlFor={reasonId} className="block text-xs font-semibold text-fg">
-                  {dialog === "recall" ? "Lý do thu hồi" : "Lý do yêu cầu sửa"} <span className="text-rose-300">*</span>
+                  {dialog === "recall" ? "Lý do thu hồi" : dialog === "return" ? "Lý do trả bài" : "Lý do yêu cầu sửa"} <span className="text-rose-300">*</span>
                 </label>
                 <textarea
                   id={reasonId}
@@ -441,7 +455,7 @@ export function PostReviewModal({
                   className="w-full resize-none rounded-xl border border-line bg-canvas p-3 text-sm text-fg focus:border-rose-400 focus:outline-none"
                 />
                 <div className="flex justify-between text-[11px] text-fg-3">
-                  <span>{dialog === "recall" ? "Lý do sẽ được lưu vào lịch sử bài viết." : "Bot sửa bài nhận nguyên văn nội dung này."}</span>
+                  <span>{dialog === "recall" ? "Lý do sẽ được lưu vào lịch sử bài viết." : dialog === "return" ? "Admin sẽ thấy lý do này. Bài bị gỡ khỏi lịch đăng và quay về Admin xử lý." : "Bot sửa bài nhận nguyên văn nội dung này."}</span>
                   <span>{reason.trim().length}/1500</span>
                 </div>
               </div>
@@ -488,6 +502,16 @@ export function PostReviewModal({
                 >
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                   {busy ? "Đang xoá..." : "Xác nhận xoá bài"}
+                </button>
+              ) : dialog === "return" ? (
+                <button
+                  type="button"
+                  disabled={busy || !reasonOk}
+                  onClick={() => void run("return_post", reason.trim())}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-orange-500 px-5 text-xs font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
+                >
+                  {busy ? <Loader2 size={14} className="animate-spin" /> : <Undo2 size={14} />}
+                  Xác nhận trả bài
                 </button>
               ) : dialog === "edit" ? (
                 <button

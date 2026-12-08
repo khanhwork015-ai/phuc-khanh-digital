@@ -62,6 +62,7 @@ type PortalOverview = {
     rawStatus: string;
     customerApproved?: boolean;
     clientFeedback: string | null;
+    customerReturned?: boolean;
     scheduledAt: string | null;
     publishedAt: string | null;
     publishedUrl: string | null;
@@ -269,7 +270,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
           Lịch đăng đã quá hạn. Đội ngũ cần xếp lại lịch tương lai trước khi bạn duyệt bài.
         </div>}
         {item.clientFeedback && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
-          <span className="font-semibold">Góp ý của bạn:</span> {item.clientFeedback}
+          <span className="font-semibold">{item.customerReturned ? "Lý do bạn trả bài" : "Góp ý của bạn"}:</span> {item.clientFeedback}
         </div>}
         {item.publishedUrl && <a href={item.publishedUrl} target="_blank" rel="noreferrer"
           className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">

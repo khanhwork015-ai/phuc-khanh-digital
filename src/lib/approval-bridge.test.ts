@@ -35,10 +35,10 @@ test("Khách hàng không có quyền huỷ hoặc thu hồi bài", () => {
     assert.equal(actions.includes("delete"), false, status);
     assert.equal(actions.includes("recall"), false, status);
   }
-  assert.deepEqual(customerActions({ status: "Chờ duyệt" }), ["approve", "request_edit"]);
+  assert.deepEqual(customerActions({ status: "Chờ duyệt" }), ["approve", "request_edit", "return_post"]);
   assert.deepEqual(
     customerActions({ status: "Chờ duyệt", customer_approved_at: "2026-12-07 15:00", customer_approved_by: "khach" }),
-    ["request_edit"],
+    ["request_edit", "return_post"],
   );
 });
 

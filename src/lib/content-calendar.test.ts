@@ -66,3 +66,12 @@ test("invalid saved time gets the default while invalid calendar dates are rejec
   assert.equal(calendarScheduleForDate("2026-02-30", null), null);
   assert.equal(calendarScheduleForDate("not-a-date", null), null);
 });
+
+test("khách trả bài và khách duyệt trước có màu riêng", () => {
+  const now = Date.parse("2026-12-08T00:00:00Z");
+  const post = { id: "a", title: "A", mediaUrls: [], status: "pending_review", scheduledAt: null };
+  assert.equal(calendarPostState({ ...post, customerReturned: true }, now).tone, "returned");
+  assert.equal(calendarPostState({ ...post }, now).tone, "internal");
+  assert.equal(calendarPostState({ ...post, status: "pending_review", customerApproved: true }, now).tone, "clientDone");
+  assert.equal(calendarPostState({ ...post, status: "pending_client" }, now).tone, "client");
+});

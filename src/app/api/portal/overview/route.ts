@@ -104,13 +104,14 @@ export async function GET(req: Request) {
         status: mapBridgeStatus(p.status) ?? "pending_review",
         rawStatus: p.status,
         customerApproved: Boolean(p.customer_approved_at && p.customer_approved_by),
-        clientFeedback: p.edit_requested_by_role === "customer" ? p.feedback || null : null,
+        clientFeedback: p.customer_returned_at ? p.customer_return_reason || null : p.edit_requested_by_role === "customer" ? p.feedback || null : null,
+        customerReturned: Boolean(p.customer_returned_at),
         scheduledAt: engineTimeToIso(p.publish_at || p.scheduled_at),
         publishedAt: engineTimeToIso(p.published_at),
         publishedUrl: p.post_id ? `https://www.facebook.com/${p.post_id}` : null,
         fanpageName: p.fanpage_name,
         logoUrl: p.fanpage_logo ? mediaUrlFor(p.fanpage_logo) : null,
-        actions: fanpageConnected ? rawActions : rawActions.filter((a) => a === "request_edit"),
+        actions: fanpageConnected ? rawActions : rawActions.filter((a) => a === "request_edit" || a === "return_post"),
       };
     })
     .sort((a, b) => {
@@ -128,6 +129,9 @@ export async function GET(req: Request) {
     scheduledAt: engineTimeToIso(post.publish_at || post.scheduled_at),
     publishedAt:engineTimeToIso(post.published_at),
     customerName:post.fanpage_name,
+    customerApproved:Boolean(post.customer_approved_at && post.customer_approved_by),
+    customerReturned:Boolean(post.customer_returned_at),
+    feedback:post.customer_returned_at ? post.customer_return_reason || null : null,
     locked:!customerCanSee(post) || post.status === "Sửa lại",
     canSchedule:fanpageConnected && customerCanSee(post) && post.status !== "Sửa lại" && post.status !== "Đã đăng",
   }));

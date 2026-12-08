@@ -9,11 +9,11 @@ import { engineAuditOffset, recordContentActivity } from "@/lib/activity-engine"
 
 const decisionSchema = z
   .object({
-    action: z.enum(["approve", "request_edit"]),
+    action: z.enum(["approve", "request_edit", "return_post"]),
     feedback: z.string().trim().max(1500, "Góp ý tối đa 1500 ký tự.").optional(),
   })
-  .refine((d) => d.action !== "request_edit" || (d.feedback && d.feedback.length >= 3), {
-    message: "Vui lòng ghi rõ lý do cần chỉnh sửa (tối thiểu 3 ký tự).",
+  .refine((d) => d.action === "approve" || (d.feedback && d.feedback.length >= 3), {
+    message: "Vui lòng ghi rõ lý do (tối thiểu 3 ký tự).",
   });
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
