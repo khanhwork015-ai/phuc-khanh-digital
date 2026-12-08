@@ -1,6 +1,6 @@
 import { getSqliteDb } from "@/db/sqlite";
 import type { SessionUser } from "@/lib/auth";
-import { canEditCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 import { getApprovalServerPath, setBridgeSchedule, setBridgeSchedules } from "@/lib/approval-bridge";
 import { recordActivity } from "@/lib/activity-log";
 import { formatVietnamSchedule, parseVietnamSchedule, planAutomaticSchedules, type ScheduleCadence } from "@/lib/auto-schedule";
@@ -20,8 +20,11 @@ export async function scheduleContent(ids: string[], actor: SessionUser, manual?
     return unique.map((id) => {
       const row = db.prepare(`SELECT ci.id, ci.title, ci.customer_id AS customerId, ci.javis_item_id AS file, ci.status, ci.scheduled_at AS scheduledAt,
         c.business_name AS brandName, c.javis_client_slug AS brandSlug FROM content_items ci JOIN customers c ON c.id = ci.customer_id WHERE ci.id = ?`).get(id) as Row | undefined;
-      if (!row || !canEditCustomer(actor, row.customerId)) throw Object.assign(new Error("Không tìm thấy bài viết được cấp quyền."), { status:404 });
+      const isCustomer = actor.role === "CUSTOMER";
+      const allowed = row && (isCustomer ? Boolean(manual) && canAccessCustomer(actor, row.customerId) : canEditCustomer(actor, row.customerId));
+      if (!allowed) throw Object.assign(new Error("Không tìm thấy bài viết được cấp quyền."), { status:404 });
       if (!eligible.includes(row.status)) throw new Error("Bài đã đăng không thể đổi lịch.");
+      if (isCustomer && row.status === "changes_requested") throw new Error("Bài đang chờ sửa lại, chưa thể đổi lịch.");
       return row;
     }).filter((row) => manual || !row.scheduledAt || !Number.isFinite(Date.parse(row.scheduledAt)) || Date.parse(row.scheduledAt) <= Date.now() + 2 * 60000);
   }

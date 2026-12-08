@@ -2804,7 +2804,7 @@ def main() -> int:
             return emit({"ok": False, "error": str(exc)})
     if args.set_schedule:
         try:
-            require_web_actor(args.set_schedule, args.actor_username, "admin")
+            require_web_actor(args.set_schedule, args.actor_username)
             return emit(set_post_schedule(args.set_schedule, args.scheduled_at, args.actor_username))
         except (ValueError, PermissionError) as exc:
             return emit({"ok": False, "error": str(exc)})
