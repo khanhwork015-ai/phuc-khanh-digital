@@ -3,6 +3,7 @@
 import { Menu, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ScrollProgress } from "@/components/motion/ScrollProgress";
 import { ButtonLink } from "@/components/ui/Button";
@@ -15,6 +16,13 @@ import { cn } from "@/lib/utils";
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const pathname = usePathname() ?? "/";
+  const isHome = pathname === "/";
+
+  const resolveHref = (href: string) => {
+    if (href.startsWith("#") && !isHome) return `/${href}`;
+    return href;
+  };
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -46,26 +54,33 @@ export function Navbar() {
         Bỏ qua điều hướng
       </a>
       <nav aria-label="Điều hướng chính" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
-        <Link href="#main" aria-label={`${siteConfig.name} - Về đầu trang`} className="shrink-0 rounded-lg">
+        <Link href={isHome ? "#main" : "/"} aria-label={`${siteConfig.name} - Về trang chủ`} className="shrink-0 rounded-lg">
           <Logo />
         </Link>
 
         <ul className="hidden items-center gap-1 lg:flex">
-          {siteConfig.nav.map((item) => (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                className="whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium text-fg-2 transition-colors duration-200 hover:text-fg"
-              >
-                {item.label}
-              </Link>
-            </li>
-          ))}
+          {siteConfig.nav.map((item) => {
+            const active = item.href === pathname;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={resolveHref(item.href)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-200",
+                    active ? "bg-accent-muted text-accent" : "text-fg-2 hover:text-fg",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
 
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle className="hidden sm:inline-flex" />
-          <ButtonLink href={siteConfig.cta.href} size="sm" className="hidden sm:inline-flex">
+          <ButtonLink href={resolveHref(siteConfig.cta.href)} size="sm" className="hidden sm:inline-flex">
             {siteConfig.cta.label}
           </ButtonLink>
           <button
@@ -93,24 +108,31 @@ export function Navbar() {
             className="border-t border-line bg-canvas/95 px-5 pb-6 pt-2 backdrop-blur-xl lg:hidden"
           >
             <ul className="flex flex-col">
-              {siteConfig.nav.map((item) => (
-                <li key={item.href} className="border-b border-line">
-                  <Link
-                    href={item.href}
-                    onClick={() => setOpen(false)}
-                    className="block py-3.5 text-[15px] font-medium text-fg-2 hover:text-fg"
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
+              {siteConfig.nav.map((item) => {
+                const active = item.href === pathname;
+                return (
+                  <li key={item.href} className="border-b border-line">
+                    <Link
+                      href={resolveHref(item.href)}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "block py-3.5 text-[15px] font-medium",
+                        active ? "text-accent" : "text-fg-2 hover:text-fg",
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
             <div className="mt-5 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-fg-2">Giao diện</span>
                 <ThemeToggle />
               </div>
-              <ButtonLink href={siteConfig.cta.href} onClick={() => setOpen(false)} className="w-full">
+              <ButtonLink href={resolveHref(siteConfig.cta.href)} onClick={() => setOpen(false)} className="w-full">
                 {siteConfig.cta.label}
               </ButtonLink>
             </div>
