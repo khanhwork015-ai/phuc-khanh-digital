@@ -11,45 +11,45 @@ export type GuardrailItem = {
 
 export const guardrailsContent = {
   eyebrow: "Cam kết chất lượng",
-  title: "4 chốt chặn kiểm duyệt trước khi bài viết xuất hiện trên trang của bạn",
+  title: "Mỗi bài đều được kiểm tra 4 lần trước khi lên Fanpage của bạn",
   description:
-    "Mỗi bài viết và hình ảnh đều đi qua đủ 4 lớp rà soát thực tế trên khung nhìn điện thoại trước khi được gửi sang cổng duyệt riêng.",
+    "Bài viết và hình ảnh đều được kiểm tra trên điện thoại thật qua 4 bước dưới đây, rồi mới gửi cho bạn duyệt.",
 } as const;
 
 export const guardrailItems: GuardrailItem[] = [
   {
     number: "01",
     key: "spelling",
-    title: "Chính tả tiếng Việt chuẩn 100%",
+    title: "Đúng chính tả, đúng dấu tiếng Việt",
     description:
-      "Kiểm tra từng dấu thanh trên cả hình ảnh lẫn caption ngay trên màn hình điện thoại thật, đảm bảo không mất dấu, không ngắt dòng vô duyên.",
+      "Chúng tôi kiểm tra từng dấu trên cả hình ảnh lẫn nội dung bài viết, ngay trên điện thoại thật, để không sai dấu, không xuống dòng lộn xộn.",
     badge: "Rà dấu & ngắt dòng",
     checks: ["Đúng dấu tiếng Việt trên ảnh", "Không dính ký tự lạ khi lên Facebook"],
   },
   {
     number: "02",
     key: "clean-visual",
-    title: "Không dị dạng, không watermark",
+    title: "Ảnh sạch, không lỗi, không dính logo lạ",
     description:
-      "Loại bỏ hoàn toàn hình ảnh lỗi chi tiết bàn tay, khuôn mặt thiếu tự nhiên, vật thể biến dạng hoặc dính logo nguồn lạ.",
+      "Loại bỏ ảnh bị lỗi như bàn tay méo, khuôn mặt thiếu tự nhiên, vật thể biến dạng hoặc dính logo của nơi khác.",
     badge: "Ánh sáng đời thực",
     checks: ["Tỉ lệ người và vật chuẩn xác", "Sạch dấu vết nguồn ngoài"],
   },
   {
     number: "03",
     key: "safe-logo",
-    title: "Logo gốc đúng vùng an toàn",
+    title: "Logo của bạn đặt đúng chỗ",
     description:
-      "Luôn ghép từ file logo gốc PNG hoặc SVG của thương hiệu bạn, căn đúng khoảng cách lề an toàn và kiểm tra độ tương phản với nền ảnh.",
+      "Luôn dùng file logo gốc của bạn, đặt cách lề hợp lý và dễ nhìn trên nền ảnh, không bị méo chữ hay đổi màu.",
     badge: "File gốc PNG / SVG",
     checks: ["Không méo chữ hay đổi màu logo", "Không bị che khi cắt khung feed"],
   },
   {
     number: "04",
     key: "fact-check",
-    title: "Trung thực dữ kiện & sạch dấu vết",
+    title: "Thông tin đúng sự thật",
     description:
-      "Tuyệt đối không tự bịa bảng giá, địa chỉ hay chương trình khuyến mãi khi thiếu thông tin. Mọi văn bản được làm sạch định dạng trước khi đăng.",
+      "Chúng tôi không tự bịa giá, địa chỉ hay khuyến mãi. Thiếu thông tin thì hỏi lại bạn. Văn bản cũng được làm gọn trước khi đăng.",
     badge: "Đối chiếu Brand Kit",
     checks: ["Giá và địa chỉ khớp hồ sơ gốc", "Bỏ định dạng thừa trước khi đăng"],
   },

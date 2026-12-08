@@ -52,7 +52,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col justify-between gap-4 border-t border-line pt-6 text-[13px] text-fg-3 sm:flex-row sm:items-center">
-          <p>© 2026 Phúc Khánh Digital. Dịch vụ vận hành Fanpage trọn gói cho SME.</p>
+          <p>© 2026 Phúc Khánh Digital. Dịch vụ quản lý Fanpage Facebook trọn gói cho cửa hàng và doanh nghiệp nhỏ.</p>
           <div className="flex items-center gap-5">
             <a href={contactConfig.zaloUrl} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-fg-2">
               Zalo

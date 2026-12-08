@@ -7,7 +7,7 @@ import { siteConfig } from "@/data/site-config";
 export const metadata: Metadata = {
   title: "Hồ sơ năng lực (Profile)",
   description:
-    "Hồ sơ năng lực đối tác Phúc Khánh Digital: Giải pháp vận hành Fanpage & Quảng cáo Facebook trọn gói cho SME Việt Nam.",
+    "Hồ sơ năng lực đối tác Phúc Khánh Digital: Giải pháp quản lý Fanpage & chạy quảng cáo Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ.",
   alternates: {
     canonical: "/profile",
   },
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     siteName: siteConfig.name,
     title: `Hồ sơ năng lực (Profile) | ${siteConfig.name}`,
     description:
-      "Hồ sơ năng lực đối tác Phúc Khánh Digital: Giải pháp vận hành Fanpage & Quảng cáo Facebook trọn gói cho SME Việt Nam.",
+      "Hồ sơ năng lực đối tác Phúc Khánh Digital: Giải pháp quản lý Fanpage & chạy quảng cáo Facebook trọn gói cho cửa hàng, doanh nghiệp nhỏ.",
     images: ["/brand/og-thumbnail.jpg"],
   },
 };

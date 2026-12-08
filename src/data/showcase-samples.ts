@@ -39,13 +39,13 @@ export type VisualSample = {
 
 export const showcaseContent = {
   eyebrow: "Sản phẩm mẫu",
-  title: "Khác biệt nhìn thấy ngay trên từng câu chữ và khung hình",
+  title: "Xem sự khác biệt giữa bài viết làm cho có và bài do chúng tôi làm",
   description:
-    "So sánh trực tiếp một bài viết mẫu rập khuôn với bài đã biên tập 2 lượt theo hồ sơ thương hiệu riêng, cùng cách đặt logo gốc đúng vùng an toàn.",
+    "Bên trái là bài viết rập khuôn thường gặp, bên phải là bài chúng tôi viết và chỉnh 2 lần theo đúng thương hiệu của khách, kèm cách đặt logo đúng chỗ.",
   note: "Nội dung và hình ảnh mẫu sử dụng tài liệu tham chiếu của Hoa Sữa và SHIN AIOS. Bản trước biên tập là ví dụ minh họa.",
   tabs: [
-    { key: "caption" as const, label: "So sánh Caption" },
-    { key: "visual" as const, label: "Ảnh gắn Logo gốc" },
+    { key: "caption" as const, label: "So sánh bài viết" },
+    { key: "visual" as const, label: "Ảnh gắn logo" },
   ],
 } as const;
 
@@ -64,7 +64,7 @@ export const captionSamples: CaptionSample[] = [
       ],
     },
     after: {
-      label: "Sau biên tập 2 lượt",
+      label: "Sau khi chúng tôi chỉnh sửa 2 lần",
       text: hoaSuaPost.caption,
       highlights: [
         "Nêu rõ thông báo hoạt động ngày 24/11 ngay từ đầu",
@@ -87,7 +87,7 @@ export const captionSamples: CaptionSample[] = [
       ],
     },
     after: {
-      label: "Sau biên tập 2 lượt",
+      label: "Sau khi chúng tôi chỉnh sửa 2 lần",
       text: "Thuê ngoài viết bài mà ký hợp đồng xong vẫn phải tự viết nháp ý chính gửi qua thì cũng mệt không kém tự làm.\n\nỞ SHIN AIOS, ngay sau khi chốt hợp đồng, đội ngũ trực tiếp thu thập Brand Kit, sản xuất bài viết, thiết kế ảnh gắn logo và gửi bạn duyệt bằng 1 chạm.\n\n#SHINAIOS #DichVuFanpage #VanHanhNoiDung",
       highlights: [
         "Chạm đúng nỗi đau thực tế của chủ doanh nghiệp khi thuê ngoài",

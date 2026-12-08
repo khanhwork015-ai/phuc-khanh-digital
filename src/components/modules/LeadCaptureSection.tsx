@@ -18,9 +18,9 @@ import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const nextSteps = [
-  "Đội ngũ liên hệ qua Zalo hoặc điện thoại trong giờ làm việc",
-  "Trao đổi 15 phút về ngành hàng, hiện trạng Fanpage và mục tiêu đăng bài",
-  "Đề xuất lộ trình 1 tháng kèm chi phí phù hợp, bạn thấy ổn mới bắt đầu",
+  "Chúng tôi gọi hoặc nhắn Zalo cho bạn trong giờ làm việc",
+  "Trao đổi 15 phút về cửa hàng, Fanpage hiện tại và điều bạn muốn đạt được",
+  "Gửi bạn kế hoạch 1 tháng và báo giá rõ ràng, bạn thấy ổn mới bắt đầu",
 ];
 
 export function LeadCaptureSection() {
@@ -119,8 +119,8 @@ export function LeadCaptureSection() {
           <SectionHeader
             index="07"
             eyebrow="Đăng ký tư vấn"
-            title="Trao đổi 15 phút để xem Fanpage của bạn cần gì"
-            description="Để lại thông tin, đội ngũ xem trước Fanpage hiện tại của bạn rồi hẹn lịch trao đổi ngắn gọn."
+            title="Trao đổi 15 phút để biết Fanpage của bạn cần gì"
+            description="Để lại tên và số điện thoại. Chúng tôi xem trước Fanpage của bạn rồi liên hệ tư vấn miễn phí, không ràng buộc."
             id="lead-title"
           />
 

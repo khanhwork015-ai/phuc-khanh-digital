@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, ChevronDown, Gift, Handshake } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Handshake } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 import { Parallax } from "@/components/motion/Parallax";
@@ -99,23 +99,6 @@ export function PricingFaqSection() {
             ))}
 
             <div className="flex h-full flex-col gap-5">
-              <Reveal
-                delay={0.08}
-                className="rounded-2xl border border-line-accent bg-accent-muted/20 p-6 md:p-7"
-              >
-                <div className="flex items-center gap-2.5 text-accent">
-                  <Gift size={18} strokeWidth={1.75} aria-hidden />
-                  <h3 className="text-base font-semibold tracking-tight text-fg">
-                    {pricingContent.openingOffer.badge}
-                  </h3>
-                </div>
-                <div className="mt-4 space-y-3 text-[14px] leading-relaxed text-fg-2">
-                  {pricingContent.openingOffer.paragraphs.map((p) => (
-                    <p key={p}>{p}</p>
-                  ))}
-                </div>
-              </Reveal>
-
               <Reveal
                 delay={0.12}
                 className="flex flex-1 flex-col justify-between rounded-2xl border border-line bg-surface/60 p-6 md:p-7"

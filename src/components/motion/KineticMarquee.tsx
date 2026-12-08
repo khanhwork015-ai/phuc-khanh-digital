@@ -12,11 +12,12 @@ import {
 import { useRef } from "react";
 
 const ITEMS = [
-  "BRAND KIT ĐỘC BẢN",
-  "VIẾT BÀI TỰ NHIÊN",
-  "GẮN LOGO GỐC AN TOÀN",
-  "DUYỆT BÀI 1 CHẠM",
+  "VIẾT BÀI ĐÚNG GIỌNG CỬA HÀNG",
+  "THIẾT KẾ ẢNH GẮN LOGO",
+  "QUAY CHỤP TẠI CỬA HÀNG",
+  "BẠN DUYỆT RỒI MỚI ĐĂNG",
   "ĐĂNG ĐÚNG GIỜ",
+  "CHẠY QUẢNG CÁO FACEBOOK",
   "BÁO CÁO SỐ LIỆU THẬT",
 ];
 
