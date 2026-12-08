@@ -84,10 +84,10 @@ test("valid PIN unlocks only the current session and locks again at expiry", asy
   const f = fixture();
   try {
     assert.equal((await f.verify({ pin: "5678" })).status, 200);
-    assert.equal(f.verification(), "2026-12-06T10:10:00.000Z");
+    assert.equal(f.verification(), "2026-12-06T11:00:00.000Z");
     assert.equal(f.verification(otherSessionId), null);
     assert.equal((await f.guard()).ok, true);
-    f.setClock(Date.parse("2026-12-06T10:10:00.000Z"));
+    f.setClock(Date.parse("2026-12-06T11:00:00.000Z"));
     assert.equal((await f.guard()).response?.status, 403);
   } finally { f.db.close(); }
 });
@@ -119,7 +119,7 @@ test("first PIN requires matching confirmation and grants a bounded verification
     assert.equal((await f.verify({ pin: "5678", confirmPin: "1234" })).status, 400);
     assert.equal(f.verification(), null);
     assert.equal((await f.verify({ pin: "5678", confirmPin: "5678" })).status, 200);
-    assert.equal(f.verification(), "2026-12-06T10:10:00.000Z");
+    assert.equal(f.verification(), "2026-12-06T11:00:00.000Z");
     assert.equal((await f.guard()).ok, true);
   } finally { f.db.close(); }
 });
