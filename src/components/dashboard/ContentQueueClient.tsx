@@ -391,7 +391,7 @@ export function ContentQueueClient({
     return <PostReviewModal
       inline={inline}
       title={item.title} code={item.code}
-      statusLabel={overdue ? "Quá hạn · cần đặt lại" : item.status === "pending_review" && item.customerApproved ? "Chờ duyệt (Khách đã duyệt)" : statusLabel[item.status] || item.rawStatus || item.status}
+      statusLabel={overdue ? "Quá hạn · cần đặt lại" : item.status === "approved" && item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? "Đã duyệt · Chưa xếp đăng" : item.status === "pending_review" && item.customerApproved ? "Chờ duyệt (Khách đã duyệt)" : statusLabel[item.status] || item.rawStatus || item.status}
       pageName={item.customerName} logoUrl={brandAvatar(item.customerName, item.logoUrl)}
       timeLabel={formatPostTime(item.publishedAt || item.scheduledAt)} caption={item.caption} mediaUrls={item.mediaUrls}
       actions={editable ? item.actions.filter((action) => !(invalidSchedule && action === "retry_schedule")) : []}
