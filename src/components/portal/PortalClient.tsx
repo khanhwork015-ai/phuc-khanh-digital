@@ -241,7 +241,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
       inline={inline}
       onClose={inline ? undefined : () => setCalendarSelection(null)}
       title={item.title}
-      statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : item.status === "pending_review" && item.customerApproved ? "Bạn đã duyệt · Chờ Admin" : data?.fanpageConnected === false && (item.status === "pending_client" || item.status === "pending_review") ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
+      statusLabel={overdue ? "Quá hạn · cần xếp lại lịch" : item.status === "approved" && item.scheduledAt && Number.isFinite(Date.parse(item.scheduledAt)) ? "Đã duyệt · Chưa xếp đăng" : item.status === "pending_review" && item.customerApproved ? "Bạn đã duyệt · Chờ Admin" : data?.fanpageConnected === false && (item.status === "pending_client" || item.status === "pending_review") ? "Bài mẫu demo" : contentStatusLabel[item.status] ?? item.status}
       pageName={item.fanpageName || data?.customer.businessName || "Fanpage"}
       logoUrl={brandAvatar(item.fanpageName || data?.customer.businessName || "Fanpage", item.logoUrl)}
       scheduleDisabledReason={undefined}
