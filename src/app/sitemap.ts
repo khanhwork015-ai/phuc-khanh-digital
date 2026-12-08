@@ -11,5 +11,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 1,
     },
+    {
+      url: `${siteConfig.url}/profile`,
+      lastModified: new Date("2026-12-08"),
+      changeFrequency: "monthly",
+      priority: 0.9,
+    },
   ];
 }

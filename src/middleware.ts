@@ -15,7 +15,7 @@ export function middleware(req: NextRequest) {
   const surface = appSurface(host);
   if (surface === "approval" && /^\/[a-zA-Z0-9_.-]+\/?$/.test(pathname)) {
     const username = pathname.replace(/^\/|\/$/g, "");
-    const reserved = ["login", "review", "dashboard", "portal", "api", "_next", "favicon.ico", "robots.txt", "sitemap.xml", "icon.svg", "opengraph-image", "twitter-image"];
+    const reserved = ["login", "review", "dashboard", "portal", "profile", "api", "_next", "favicon.ico", "robots.txt", "sitemap.xml", "icon.svg", "opengraph-image", "twitter-image"];
     if (!reserved.includes(username.toLowerCase())) {
       const loginUrl = new URL("/login", publicOrigin);
       loginUrl.search = req.nextUrl.search;
