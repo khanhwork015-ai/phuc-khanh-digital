@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-const PIN_TTL_MS = 10 * 60_000;
+const PIN_TTL_MS = 60 * 60_000;
 
 function isoTime(value: unknown): number {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return NaN;
