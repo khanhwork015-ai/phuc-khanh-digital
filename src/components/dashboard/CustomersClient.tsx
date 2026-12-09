@@ -133,8 +133,13 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
     e.preventDefault();
     setFormError(null);
 
-    if (form.fullName.trim().length < 2 || form.businessName.trim().length < 2 || form.phone.trim().length < 8) {
-      setFormError("Vui lòng nhập đầy đủ họ tên, tên thương hiệu và số điện thoại hợp lệ.");
+    if (form.fullName.trim().length < 2 || form.businessName.trim().length < 2) {
+      setFormError("Vui lòng nhập đầy đủ họ tên và tên thương hiệu.");
+      return;
+    }
+    const phone = form.phone.trim();
+    if (phone && (phone.length < 8 || phone.length > 20)) {
+      setFormError("Số điện thoại cần từ 8 đến 20 ký tự hoặc để trống.");
       return;
     }
 
@@ -301,7 +306,7 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                   </span>
                 </div>
                 <p className="text-sm text-fg-2">
-                  {c.fullName} · {c.phone}
+                  {c.fullName}{c.phone ? ` · ${c.phone}` : ""}
                 </p>
                 <p className="text-xs text-fg-3">
                   Nguồn: {c.source === "online_lead" ? "Lead Online" : "Hợp đồng Offline"}
@@ -364,9 +369,10 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Số điện thoại *</label>
+                <label htmlFor="customer-phone" className="mb-1 block text-xs font-medium text-fg-2">Số điện thoại (không bắt buộc)</label>
                 <input
-                  required
+                  id="customer-phone"
+                  type="tel"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"

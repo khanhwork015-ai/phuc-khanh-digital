@@ -21,7 +21,7 @@ export const convertLeadSchema = z.object({
 export const createCustomerSchema = z.object({
   fullName: z.string().trim().min(2, "Họ tên tối thiểu 2 ký tự.").max(100),
   businessName: z.string().trim().min(2, "Tên thương hiệu tối thiểu 2 ký tự.").max(120),
-  phone: z.string().trim().min(8, "Số điện thoại chưa hợp lệ.").max(20),
+  phone: z.string().trim().max(20).refine((value) => value === "" || value.length >= 8, "Số điện thoại chưa hợp lệ.").optional(),
   email: z.string().trim().email("Email không hợp lệ.").max(120).optional().or(z.literal("")),
   fanpageUrl: z.string().trim().max(300).optional().or(z.literal("")),
   plan: z.enum(leadPlanValues).default("standard"),
