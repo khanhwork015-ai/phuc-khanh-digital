@@ -6,6 +6,7 @@ import {
   canManageContent,
   canManageCustomers,
   canManageLeads,
+  canReadOverview,
   isDashboardRole,
 } from "./permissions.ts";
 
@@ -14,6 +15,10 @@ test("Ma trận phân quyền 4 vai trò hoạt động chính xác", () => {
   assert.equal(isDashboardRole("DIRECTOR"), true);
   assert.equal(isDashboardRole("MODERATOR"), true);
   assert.equal(isDashboardRole("CUSTOMER"), false);
+  assert.equal(canReadOverview("ADMIN"), true);
+  assert.equal(canReadOverview("DIRECTOR"), true);
+  assert.equal(canReadOverview("MODERATOR"), false);
+  assert.equal(canReadOverview("CUSTOMER"), false);
 
   assert.equal(canManageContent("ADMIN"), true);
   assert.equal(canManageContent("DIRECTOR"), true);

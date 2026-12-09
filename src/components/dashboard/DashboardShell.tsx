@@ -24,12 +24,12 @@ import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import type { UserRole } from "@/db/types";
 import { useToast } from "@/components/ui/ToastProvider";
-import { roleLabels } from "@/lib/permissions";
+import { canReadOverview, roleLabels } from "@/lib/permissions";
 import { easeOutExpo } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true },
+  { href: "/dashboard/overview", label: "Tổng quan", icon: BarChart3, exact: true, overviewOnly: true },
   { href: "/dashboard/fanpages", label: "Fanpages", icon: Globe, exact: false, moderatorHidden: true },
   { href: "/dashboard/content-requests", label: "Yêu cầu nội dung", icon: MessageSquarePlus, exact: false },
   { href: "/dashboard/brand-kit", label: "Brand Kit", icon: BookOpen, exact: false, studioOnly: true },
@@ -139,7 +139,7 @@ export function DashboardShell({
         </div>
 
         <div className="mt-6 flex-1 space-y-1 overflow-y-auto">
-          {navItems.filter((item) => (!item.adminOnly || role === "ADMIN") && (!item.moderatorHidden || role !== "MODERATOR") && (!item.studioOnly || studioEnabled)).map((item) => {
+          {navItems.filter((item) => (!item.overviewOnly || canReadOverview(role)) && (!item.adminOnly || role === "ADMIN") && (!item.moderatorHidden || role !== "MODERATOR") && (!item.studioOnly || studioEnabled)).map((item) => {
             const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
             const Icon = item.icon;
             return (
