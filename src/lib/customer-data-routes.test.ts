@@ -120,6 +120,21 @@ function fixture(databasePath = ":memory:") {
   return { db, state, files, load, call };
 }
 
+test("API Tổng quan chỉ cho Admin và Ban lãnh đạo, yêu cầu đăng nhập", async () => {
+  const { db, state, load } = fixture();
+  try {
+    const guard = load("src/lib/api-auth.ts").requireOverviewReadApi as () => Promise<{ ok: boolean; response?: Response }>;
+    for (const role of ["ADMIN", "DIRECTOR", "MODERATOR", "CUSTOMER"] as const) {
+      state.role = role;
+      const result = await guard();
+      assert.equal(result.ok, role === "ADMIN" || role === "DIRECTOR");
+      if (!result.ok) assert.equal(result.response!.status, 403);
+    }
+    state.authorized = false;
+    assert.equal((await guard()).response!.status, 401);
+  } finally { db.close(); }
+});
+
 test("MOD tạo khách được gán quyền Brand, giữ quyền cũ và không cấp cho MOD khác", async () => {
   const { db, state, call } = fixture();
   try {

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { UserRole } from "@/db/types";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
-import { canManageBrandAssets, canManageContent, canManageCustomers, isDashboardRole } from "@/lib/permissions";
+import { canManageBrandAssets, canManageContent, canManageCustomers, canReadOverview, isDashboardRole } from "@/lib/permissions";
 import { isPinVerifiedUntil } from "@/lib/pin-session";
 
 export async function requireSessionApi(): Promise<
@@ -59,7 +59,7 @@ export function requireContentManageApi() {
 }
 
 export function requireOverviewReadApi() {
-  return requireRoleApi((role) => role === "ADMIN" || role === "DIRECTOR");
+  return requireRoleApi(canReadOverview);
 }
 
 export function verifyJavisSyncKey(req: Request): boolean {
