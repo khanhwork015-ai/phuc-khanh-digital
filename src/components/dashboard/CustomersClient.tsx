@@ -5,7 +5,6 @@ import { m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog, type ConfirmChangeItem } from "@/components/ui/ConfirmDialog";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
-import { leadPlanLabels, leadPlanValues, type LeadPlanValue } from "@/lib/lead-fields";
 import { easeOutExpo } from "@/lib/theme";
 
 type CustomerRow = {
@@ -17,10 +16,8 @@ type CustomerRow = {
   phone: string;
   email: string | null;
   fanpageUrl: string | null;
-  plan: LeadPlanValue;
   source: "online_lead" | "offline_contract";
   contractStatus: "active" | "paused" | "completed";
-  monthlyFee: number;
   notes: string | null;
 };
 
@@ -30,10 +27,8 @@ type CustomerFormState = {
   phone: string;
   email: string;
   fanpageUrl: string;
-  plan: LeadPlanValue;
   source: "online_lead" | "offline_contract";
   contractStatus: "active" | "paused" | "completed";
-  monthlyFee: string;
   javisClientSlug: string;
   notes: string;
 };
@@ -44,10 +39,8 @@ const emptyForm: CustomerFormState = {
   phone: "",
   email: "",
   fanpageUrl: "",
-  plan: "standard",
   source: "offline_contract",
   contractStatus: "active",
-  monthlyFee: "0",
   javisClientSlug: "",
   notes: "",
 };
@@ -127,10 +120,8 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
       phone: customer.phone,
       email: customer.email ?? "",
       fanpageUrl: customer.fanpageUrl ?? "",
-      plan: customer.plan,
       source: customer.source,
       contractStatus: customer.contractStatus,
-      monthlyFee: String(customer.monthlyFee),
       javisClientSlug: customer.javisClientSlug ?? "",
       notes: customer.notes ?? "",
     });
@@ -142,14 +133,18 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
     e.preventDefault();
     setFormError(null);
 
-    if (form.fullName.trim().length < 2 || form.businessName.trim().length < 2 || form.phone.trim().length < 8) {
-      setFormError("Vui lòng nhập đầy đủ họ tên, tên thương hiệu và số điện thoại hợp lệ.");
+    if (form.fullName.trim().length < 2 || form.businessName.trim().length < 2) {
+      setFormError("Vui lòng nhập đầy đủ họ tên và tên thương hiệu.");
+      return;
+    }
+    const phone = form.phone.trim();
+    if (phone && (phone.length < 8 || phone.length > 20)) {
+      setFormError("Số điện thoại cần từ 8 đến 20 ký tự hoặc để trống.");
       return;
     }
 
     const payload = {
       ...form,
-      monthlyFee: Number(form.monthlyFee) || 0,
     };
 
     if (modalMode === "create") {
@@ -175,13 +170,6 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
       const changes: ConfirmChangeItem[] = [];
       if (form.businessName !== target.businessName) {
         changes.push({ label: "Thương hiệu", before: target.businessName, after: form.businessName });
-      }
-      if (form.plan !== target.plan) {
-        changes.push({
-          label: "Gói",
-          before: leadPlanLabels[target.plan],
-          after: leadPlanLabels[form.plan],
-        });
       }
       if (form.contractStatus !== target.contractStatus) {
         changes.push({
@@ -318,7 +306,7 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                   </span>
                 </div>
                 <p className="text-sm text-fg-2">
-                  {c.fullName} · {c.phone} · {leadPlanLabels[c.plan] ?? c.plan}
+                  {c.fullName}{c.phone ? ` · ${c.phone}` : ""}
                 </p>
                 <p className="text-xs text-fg-3">
                   Nguồn: {c.source === "online_lead" ? "Lead Online" : "Hợp đồng Offline"}
@@ -381,9 +369,10 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Số điện thoại *</label>
+                <label htmlFor="customer-phone" className="mb-1 block text-xs font-medium text-fg-2">Số điện thoại (không bắt buộc)</label>
                 <input
-                  required
+                  id="customer-phone"
+                  type="tel"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
@@ -408,15 +397,6 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 </p>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Gói dịch vụ</label>
-                <SelectDropdown
-                  ariaLabel="Chọn gói dịch vụ"
-                  value={form.plan}
-                  onChange={(val) => setForm({ ...form, plan: val as LeadPlanValue })}
-                  options={leadPlanValues.map((p) => ({ value: p, label: leadPlanLabels[p] }))}
-                />
-              </div>
-              <div>
                 <label className="mb-1 block text-xs font-medium text-fg-2">Trạng thái hợp đồng</label>
                 <SelectDropdown
                   ariaLabel="Chọn trạng thái hợp đồng"
@@ -427,16 +407,6 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                     { value: "paused", label: "Tạm dừng" },
                     { value: "completed", label: "Đã hoàn thành" },
                   ]}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-fg-2">Phí hàng tháng (VNĐ)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.monthlyFee}
-                  onChange={(e) => setForm({ ...form, monthlyFee: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
                 />
               </div>
               <div>

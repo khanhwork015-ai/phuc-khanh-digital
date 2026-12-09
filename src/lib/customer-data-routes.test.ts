@@ -110,6 +110,33 @@ function fixture(databasePath = ":memory:") {
   return { db, state, files, load, call };
 }
 
+test("Customer cho phép thiếu hoặc xóa số điện thoại, vẫn từ chối số quá ngắn", async () => {
+  for (const phone of [undefined, "", "   "]) {
+    const { db, call } = fixture();
+    try {
+      const response = await call("admin/customers", "POST", {
+        fullName: "Khách mới", businessName: "Brand mới", javisClientSlug: "no-phone",
+        ...(phone === undefined ? {} : { phone }),
+      });
+      assert.equal(response.status, 201);
+      assert.equal((await response.json()).customer.phone, "");
+    } finally { db.close(); }
+  }
+  const { db, call } = fixture();
+  try {
+    const original = db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone;
+    assert.equal((await call("admin/customers/[id]", "PATCH", { notes: "Giữ số hiện có" }, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone, original);
+    assert.equal((await call("admin/customers/[id]", "PATCH", { phone: "" }, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone, "");
+    for (const phone of ["123", "1".repeat(21)]) {
+      assert.equal((await call("admin/customers", "POST", { fullName: "Khách mới", businessName: "Brand mới", phone })).status, 400);
+      assert.equal((await call("admin/customers/[id]", "PATCH", { phone }, "brand")).status, 400);
+    }
+    assert.equal((await call("admin/customers/[id]", "PATCH", { phone: "0900000000" }, "brand")).status, 200);
+  } finally { db.close(); }
+});
+
 test("Customer slug đã gắn không đổi hoặc xóa; customer chưa có slug được gắn một lần", async () => {
   const { db, state, call } = fixture();
   try {

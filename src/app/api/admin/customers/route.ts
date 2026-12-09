@@ -84,7 +84,7 @@ export async function POST(req: Request) {
       slug,
       parsed.data.fullName,
       parsed.data.businessName,
-      parsed.data.phone,
+      parsed.data.phone ?? "",
       parsed.data.email || null,
       parsed.data.fanpageUrl || null,
       parsed.data.plan,
