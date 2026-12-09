@@ -13,7 +13,7 @@ export const convertLeadSchema = z.object({
     .string()
     .trim()
     .max(80)
-    .regex(/^[a-z0-9-]*$/, "Slug Javis chỉ chứa chữ thường, số và dấu gạch ngang.")
+    .regex(/^[a-zA-Z0-9-]*$/, "Slug Javis chỉ chứa chữ hoa, chữ thường, số và dấu gạch ngang.")
     .optional(),
   monthlyFee: z.coerce.number().int().min(0).max(500_000_000).default(0),
 });
@@ -32,7 +32,7 @@ export const createCustomerSchema = z.object({
     .string()
     .trim()
     .max(80)
-    .regex(/^[a-z0-9-]*$/, "Slug Javis chỉ chứa chữ thường, số và dấu gạch ngang.")
+    .regex(/^[a-zA-Z0-9-]*$/, "Slug Javis chỉ chứa chữ hoa, chữ thường, số và dấu gạch ngang.")
     .optional()
     .or(z.literal("")),
   notes: z.string().max(2000).optional().or(z.literal("")),

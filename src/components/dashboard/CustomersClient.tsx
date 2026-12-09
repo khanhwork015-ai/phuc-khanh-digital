@@ -379,9 +379,10 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 />
               </div>
               <div>
-                <label htmlFor="customer-javis-slug" className="mb-1 block text-xs font-medium text-fg-2">Slug Javis (VD: shin-aios)</label>
+                <label htmlFor="customer-javis-slug" className="mb-1 block text-xs font-medium text-fg-2">Slug Javis (VD: PKD-HAPPYHOME)</label>
                 <input
                   id="customer-javis-slug"
+                  placeholder="PKD-HAPPYHOME"
                   value={form.javisClientSlug}
                   readOnly={Boolean(editingCustomer?.javisClientSlug)}
                   aria-describedby="customer-javis-slug-hint"
