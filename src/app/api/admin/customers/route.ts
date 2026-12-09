@@ -96,6 +96,10 @@ export async function POST(req: Request) {
       now,
     );
 
+    if (auth.user.role === "MODERATOR") {
+      db.prepare("INSERT INTO user_fanpage_access (user_id, customer_id) VALUES (?, ?)").run(auth.user.id, id);
+    }
+
     queueCustomerSourceUpsert(db, {
       slug,
       businessName: parsed.data.businessName,
