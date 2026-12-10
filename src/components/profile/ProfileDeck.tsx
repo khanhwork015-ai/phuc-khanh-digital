@@ -3,7 +3,6 @@
 import { Check, ChevronLeft, ChevronRight, Mail, MapPin, Phone, Clock, Globe } from "lucide-react";
 import { m } from "motion/react";
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ButtonLink } from "@/components/ui/Button";
 import { LogoFull } from "@/components/ui/Logo";
@@ -627,10 +626,10 @@ export function ProfileDeck() {
       >
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Sản phẩm mẫu đã triển khai cho <span className="text-accent">các thương hiệu</span>
+            Cách làm nội dung cho <span className="text-accent">các thương hiệu</span>
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-fg-2 sm:text-base">
-            Mỗi bài viết đều được biên tập tự nhiên theo đúng giọng thương hiệu, kết hợp hình ảnh thực tế và gắn logo gốc trong vùng an toàn.
+            Mỗi bài viết đều được biên tập tự nhiên theo đúng giọng thương hiệu, có quy tắc riêng về hình ảnh và logo cho từng thương hiệu.
           </p>
         </div>
 
@@ -638,24 +637,36 @@ export function ProfileDeck() {
           {[
             {
               brand: "Hoa Sữa Coffee & Tea",
-              meta: "F&B · Bài đăng thực tế",
+              meta: "F&B · Quán cà phê",
               metaClass: "text-emerald-400",
-              img: "/profile-assets/sample-hoa-sua.jpg",
-              alt: "Mẫu bài đăng Hoa Sữa Coffee & Tea",
+              voice: "Giọng thủ thỉ, ấm áp, gần gũi với khách quen",
+              points: [
+                "Mỗi ngày một bài, chuẩn bị trước cho cả tuần",
+                "Mỗi bài có từ 3 ảnh trở lên",
+                "Cập nhật xu hướng cà phê, đồ uống, không gian quán",
+              ],
             },
             {
               brand: "KPD Projects",
               meta: "Kiến trúc & Xây dựng",
               metaClass: "text-amber-400",
-              img: "/profile-assets/sample-kpd-projects.jpg",
-              alt: "Mẫu bài đăng KPD Projects",
+              voice: "Giọng nhẹ nhàng, tinh tế, ưu tiên cảm giác an yên",
+              points: [
+                "Bài ngắn gọn, dễ đọc, không dùng từ kỹ thuật khô cứng",
+                "Logo đặt ở khoảng trống tự nhiên trong ảnh",
+                "Ảnh chọn đúng ngữ cảnh cảm xúc của bài",
+              ],
             },
             {
               brand: "Phúc Khánh Studio",
               meta: "Creative Studio",
               metaClass: "text-accent",
-              img: "/profile-assets/sample-phuc-khanh-studio.jpg",
-              alt: "Mẫu bài đăng Phúc Khánh Studio",
+              voice: "Kể chuyện thật, không viết theo kiểu bán hàng",
+              points: [
+                "Ảnh phong cách chibi đồng bộ với avatar của cả nhóm",
+                "Kết hợp tin tức mới hữu ích và câu chuyện của nhóm",
+                "Ít nhất một bài mỗi ngày gửi duyệt",
+              ],
             },
           ].map((sample) => (
             <article key={sample.brand} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface/90">
@@ -663,17 +674,16 @@ export function ProfileDeck() {
                 <h3 className="text-sm font-bold text-fg">{sample.brand}</h3>
                 <span className={cn("font-mono text-[11px]", sample.metaClass)}>{sample.meta}</span>
               </div>
-              <div className="flex flex-1 items-center justify-center bg-elevated/70 p-3">
-                <Image
-                  src={sample.img}
-                  alt={sample.alt}
-                  width={640}
-                  height={800}
-                  loading="lazy"
-                  decoding="async"
-                  unoptimized
-                  className="max-h-[360px] w-auto rounded-lg object-contain transition-transform duration-500 hover:scale-[1.02]"
-                />
+              <div className="flex flex-1 flex-col gap-4 bg-elevated/70 p-5">
+                <p className="text-base font-semibold leading-snug text-fg">{sample.voice}</p>
+                <ul className="flex flex-col gap-2.5">
+                  {sample.points.map((point) => (
+                    <li key={point} className="flex gap-2 text-sm leading-relaxed text-fg-2">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </article>
           ))}
