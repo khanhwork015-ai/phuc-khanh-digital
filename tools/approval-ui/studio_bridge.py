@@ -50,7 +50,7 @@ def write_json(file: Path, value: Any):
 def read_json(file: Path):
     if file.is_symlink() or file.stat().st_size > 2 * 1024 * 1024:
         raise ValueError("Kết quả không hợp lệ hoặc quá lớn.")
-    return json.loads(file.read_text(encoding="utf-8"))
+    return json.loads(file.read_text(encoding="utf-8-sig"))
 
 
 def authorize(db, request):
