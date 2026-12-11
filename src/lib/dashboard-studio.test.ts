@@ -254,3 +254,18 @@ test("profile comparison includes notes, logos, imported proposals and field con
     assets:[{id:"logo-new",role:"logo_light" as const}],confirmations:{phone:{status:"confirmed" as const,source:"Khách xác nhận"}}};
   assert.deepEqual(brandFormDiff(before,after).map((field)=>field.key).sort(),["assets","confirmations","importedGuideline","internalNotes","logoRules","notesForAi"].sort());
 });
+
+test("a QA-failed AI draft can be reworked automatically with its failed reasons, and only when it failed QA",()=>{
+  const db=fixture();try{
+    const batch=createStudioBatch(db,mod,{requestId:crypto.randomUUID(),customerId:"a",mode:"ai",prompt:"Viết bài mở cửa",count:1,referenceIds:[]});
+    const id=batch.items[0].id;
+    assert.throws(()=>createStudioJob(db,mod,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id,rework:true,prompt:""}),denied(409));
+    const first=createStudioJob(db,mod,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id,prompt:""});
+    completeStudioJob(db,mod,first.id,{items:[{id,title:"Bài",caption:"Chỉ còn 4 ngày.",mediaIds:[]}]});
+    db.prepare("UPDATE studio_drafts SET status='qa_failed',qa=? WHERE id=?").run(JSON.stringify({digest:draftDigest(db,id),checks:[{key:"accuracy",passed:false,evidence:"Ngày không có nguồn"},{key:"language",passed:true,evidence:"ok"}]}),id);
+    const redo=createStudioJob(db,mod,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id,rework:true,prompt:""});
+    const target=(redo.payload.items as Array<{qaFeedback:string[];currentCaption:string}>)[0];
+    assert.deepEqual(target.qaFeedback,["accuracy: Ngày không có nguồn"]);assert.equal(target.currentCaption,"Chỉ còn 4 ngày.");
+    assert.equal(getStudioBatch(db,mod,batch.id).items[0].status,"waiting_ai");
+  }finally{db.close();}
+});
