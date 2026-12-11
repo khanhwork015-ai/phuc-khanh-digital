@@ -150,7 +150,10 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "Preserve proportions and safe logo placement; verify actual file dimensions before returning paths. "
             "Run clean_before_post.py on new AI images after logo composition and final export. Never alter a reference original. "
             "Return {items:[{id,title,caption,images:[brain-relative image paths]} or {id,error}]}. "
-            "Each requested ID must occur exactly once, including failures. Do not substitute fake image paths."
+            "Each requested ID must occur exactly once, including failures. Do not substitute fake image paths. "
+            "REWORK: if an item has qaFeedback, it failed QA before. Rewrite it using currentTitle/currentCaption as a base and fix every listed reason: "
+            "remove or soften any claim not confirmed in the Brand Kit or activeProfile (dates, countdowns, quotes, time-of-day or on-site details); never invent facts to satisfy QA; "
+            "regenerate images that break the size/layout rule; run clean_before_post.py on new images."
         )
     return common + (
         "Review the exact caption and actual image pixels with cs-qa-approval's six-criterion SOP. "

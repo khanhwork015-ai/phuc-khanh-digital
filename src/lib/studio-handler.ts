@@ -44,9 +44,23 @@ async function autoQaAfterContent(db:DatabaseSync,actor:StudioActor,job:{custome
     }catch{/* bài này để người dùng bấm QA thủ công */}
   }
 }
+const MAX_AUTO_REWORKS=2;
+// Bài rớt QA -> tự giao AI viết lại theo lý do rớt (tối đa MAX_AUTO_REWORKS vòng), rồi QA lại. Chỉ chạy khi cả đợt đã QA xong và không còn việc AI đang chạy.
+async function autoReworkBatch(db:DatabaseSync,actor:StudioActor,customerId:string,batchId:string){
+  try{
+    const busy=db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE customer_id=? AND status IN ('created','submitting','queued','running','unknown') AND (kind='content' OR (kind='qa' AND json_extract(payload,'$.item.batchId')=?))").get(customerId,batchId);
+    if(Number(busy?.n)>0)return;
+    const failed=(db.prepare("SELECT id FROM studio_drafts WHERE batch_id=? AND status='qa_failed'").all(batchId) as Array<{id:string}>).filter((row)=>
+      Number(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE kind='content' AND json_extract(payload,'$.rework')=1 AND instr(payload,?)>0").get(row.id)?.n)<MAX_AUTO_REWORKS);
+    if(!failed.length)return;
+    await queueStudioJob(db,actor,{requestId:crypto.randomUUID(),customerId,kind:"content",batchId,rework:true,prompt:""});
+  }catch{/* để người dùng xem lý do rớt và xử lý */}
+}
 async function autoSubmitAfterQa(db:DatabaseSync,actor:StudioActor,itemId:string){
   try{const row=db.prepare("SELECT status,version FROM studio_drafts WHERE id=?").get(itemId);
     if(row?.status==="qa_passed")await submitDraftToReview(db,actor,itemId,{version:Number(row.version)});
+    else if(row?.status==="qa_failed"){const d=db.prepare("SELECT batch_id AS batchId FROM studio_drafts WHERE id=?").get(itemId),b=db.prepare("SELECT customer_id AS customerId FROM studio_batches WHERE id=?").get(String(d?.batchId));
+      if(d&&b)await autoReworkBatch(db,actor,String(b.customerId),String(d.batchId));}
   }catch{/* giữ ở trạng thái đạt QA để gửi thủ công */}
 }
 

@@ -273,7 +273,7 @@ export function getStudioJob(db:DatabaseSync,actor:StudioActor,id:string):Studio
 }
 export function listStudioJobs(db:DatabaseSync,actor:StudioActor,customerId:string){studioCustomer(db,actor,customerId);return db.prepare("SELECT j.id,j.kind,j.status,j.error,j.created_at AS createdAt,json_extract(j.payload,'$.itemId') AS itemId,COALESCE(json_extract(j.payload,'$.batchId'),(SELECT d.batch_id FROM studio_drafts d WHERE d.id=json_extract(j.payload,'$.itemId'))) AS batchId FROM studio_jobs j WHERE j.customer_id=? ORDER BY j.created_at DESC LIMIT 60").all(customerId);}
 export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):StudioJob{
-  const input=z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),kind:z.enum(["brand_analysis","content","qa"]),batchId:z.string().uuid().optional(),itemId:z.string().uuid().optional(),prompt:z.string().max(20000).default("")}).strict().parse(raw);
+  const input=z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),kind:z.enum(["brand_analysis","content","qa"]),batchId:z.string().uuid().optional(),itemId:z.string().uuid().optional(),rework:z.boolean().optional(),prompt:z.string().max(20000).default("")}).strict().parse(raw);
   const customer=studioCustomer(db,actor,input.customerId);if(!customer.slug)throw new StudioError("Brand chưa có mã Javis.",409);
   transaction(db,()=>{
     const existing=db.prepare("SELECT payload_hash FROM studio_jobs WHERE id=?").get(input.requestId);
@@ -290,12 +290,12 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
     if(input.kind==="content"){
       if(!input.batchId)throw new StudioError("Thiếu đợt bài AI.");const batch=getStudioBatch(db,actor,input.batchId);
       if(batch.customerId!==input.customerId || batch.mode!=="ai")throw new StudioError("Đợt bài không thuộc Brand.",404);
-      const items=batch.items.filter((i)=>input.itemId?i.id===input.itemId:i.status==="waiting_ai");
-      if(!items.length || items.some((i)=>!["waiting_ai","failed"].includes(i.status)))throw new StudioError("Không có bài AI cần tạo.",409);
+      const items=batch.items.filter((i)=>input.rework?(i.status==="qa_failed"&&(!input.itemId||i.id===input.itemId)):(input.itemId?i.id===input.itemId:i.status==="waiting_ai"));
+      if(!items.length || items.some((i)=>!(input.rework?["qa_failed"]:["waiting_ai","failed"]).includes(i.status)))throw new StudioError("Không có bài AI cần tạo.",409);
       const active=db.prepare("SELECT payload FROM studio_jobs WHERE customer_id=? AND kind='content' AND status IN ('created','submitting','queued','running','unknown')").all(input.customerId);
       if(active.length)throw new StudioError("Brand đang có yêu cầu AI chưa kết thúc. Kiểm tra lại tiến độ.",409);
       for(const item of items)db.prepare("UPDATE studio_drafts SET status='waiting_ai',version=version+1,qa=NULL,error='',updated_at=? WHERE id=?").run(new Date().toISOString(),item.id);
-      payload.items=items.map((i)=>({id:i.id,key:i.key,version:i.version+1}));payload.prompt=batch.prompt;payload.references=assertStudioMedia(db,input.customerId,batch.referenceIds,["reference","document"]);
+      payload.items=items.map((i)=>input.rework?{id:i.id,key:i.key,version:i.version+1,currentTitle:i.title,currentCaption:i.caption,qaFeedback:(i.qa?.checks||[]).filter((c)=>!c.passed).map((c)=>`${c.key}: ${c.evidence}`)}:{id:i.id,key:i.key,version:i.version+1});payload.prompt=batch.prompt;payload.references=assertStudioMedia(db,input.customerId,batch.referenceIds,["reference","document"]);
     }
     if(input.kind==="qa"){
       if(profile.activeRevision==null || !/^\d+$/.test(String(profileVersion(db,actor,input.customerId,profile.activeRevision).minImages??"")))throw new StudioError("Brand chưa có Brand Kit đã kích hoạt kèm số ảnh tối thiểu. Vào Brand Kit, điền số ảnh tối thiểu, lưu và kích hoạt rồi mới chạy QA.",409);
