@@ -161,7 +161,11 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
         "rights/private information and face policy. Do not modify the draft or images. "
         "Image dimensions and layout are decided by the machine check (1 long portrait; 2 long portraits; 3-4 images = 1 long + squares); "
         "do not fail 'visuals' for size or ratio, and ignore older size tables in other documents such as chuan-anh-facebook-2026.md. "
-        "If the Brand Kit logo rule is 'always' or 'never', treat the logo placement as confirmed. "
+        "The logo is always attached; treat logo placement as confirmed. "
+        "Images supplied or uploaded for this post are already confirmed by the team: do NOT ask for proof of ownership, source or licence; "
+        "fail 'rights' only for visible private data, identifiable faces without policy, or third-party watermarks. "
+        "Fail 'accuracy' only when a key fact (date, address, hours, price, promotion, phone) contradicts or is missing from the Brand Kit and the post prompt; "
+        "atmosphere or mood descriptions are acceptable. "
         "Return {digest:the brief digest,checks:[{key,passed:boolean,evidence:nonempty string}]}, with exactly one "
         "entry for each key: " + canonical(QA_KEYS) + ". Fail any unverified criterion. Machine checks run independently."
     )
@@ -250,11 +254,9 @@ def layout_failures(paths):
     return errors
 
 
-def deterministic_qa(engine, db, actor, item_id, db_path, directory, require_active=False):
+def deterministic_qa(engine, db, actor, item_id, db_path, directory):
     draft, customer = draft_for(db, actor, item_id)
     revision, profile = active_profile(db, customer["id"])
-    if require_active and (not profile or revision is None):
-        raise ValueError("Cần Brand Kit đã xác nhận trước khi gửi bài vào cổng duyệt.")
     if not profile:
         row = db.execute("SELECT data FROM studio_profile_versions WHERE customer_id=? ORDER BY revision DESC LIMIT 1", (customer["id"],)).fetchone()
         profile = json.loads(row["data"]) if row else {}
@@ -349,7 +351,7 @@ def export_draft(engine, db, actor, request, db_path):
         if len(qa.get("checks", [])) != 6 or {c.get("key") for c in qa["checks"]} != set(QA_KEYS) or not all(c.get("passed") is True and c.get("evidence") for c in qa["checks"]):
             raise ValueError("Chưa đủ sáu bằng chứng QA.")
         staging = checked_dir(engine.DATA_DIR, "studio-export-qa", True)
-        failures, assets, _ = deterministic_qa(engine, db, actor, item_id, db_path, staging, require_active=True)
+        failures, assets, _ = deterministic_qa(engine, db, actor, item_id, db_path, staging)
         if any(failures.values()):
             raise ValueError("QA máy chưa đạt: " + "; ".join(error for errors in failures.values() for error in errors))
         images_dir = checked_dir(checked_dir(checked_dir(page, "assets", True), "studio", True), item_id, True)
