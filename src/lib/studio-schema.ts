@@ -8,7 +8,7 @@ export function studioValidationMessage(issues:ReadonlyArray<{message:string;pat
   return (issue.path.map(String).reverse().map((key)=>labels[key]).find(Boolean)||"Thông tin biểu mẫu")+" còn thiếu hoặc chưa đúng định dạng. Vui lòng kiểm tra lại.";
 }
 const text = (max = 4000) => z.string().max(max).default("");
-const url = z.string().max(1000).refine((value) => !value || /^https?:\/\//i.test(value) && URL.canParse(value), "Chỉ nhận URL http hoặc https.").default("");
+const multiUrl = z.string().max(4000).refine((value) => !value.trim() || value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).every((line) => /^https?:\/\//i.test(line) && URL.canParse(line)), "Chỉ nhận URL http hoặc https (mỗi link một dòng).").default("");
 const color = z.string().regex(/^(|#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6})$/, "Màu cần mã HEX #RGB hoặc #RRGGBB.").default("");
 const date = z.string().refine((value) => !value || /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value, "Ngày không hợp lệ.").default("");
 export const mediaRoles = ["avatar", "logo_light", "logo_dark", "logo_transparent", "reference", "final", "document"] as const;
@@ -16,7 +16,7 @@ export const brandTypeLabels = {customer:"Khách hàng",internal:"Brand nội b�
 export const brandFormSchema = z.object({
   brandType:z.enum(["customer","internal"]).default("customer"),postingPlan:text(),
   brandName:text(240),legalName:text(240),shortName:text(160),industry:text(240),description:text(),
-  fanpageUrl:url,pageId:text(100),website:url,socialLinks:text(),contactName:text(160),phone:text(100),email:text(240),
+  fanpageUrl:multiUrl,pageId:text(100),website:multiUrl,socialLinks:text(),contactName:text(160),phone:text(100),email:text(240),
   address:text(1000),serviceArea:text(),openingHours:text(1000),products:text(10000),pricing:text(10000),differentiators:text(),promises:text(),
   audience:text(10000),positioning:text(),contentGoals:text(),businessGoals:text(),references:text(),comparisonRestrictions:text(),
   pronouns:text(400),tone:text(),writingStyle:text(10000),preferredWords:text(),forbiddenWords:text(),sensitiveInfo:text(),claimLimits:text(),cta:text(),hashtags:text(1000),
@@ -39,7 +39,7 @@ export const batchSchema = z.discriminatedUnion("mode",[
   z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),mode:z.literal("ai"),prompt:z.string().trim().min(3).max(20000),count:z.number().int().min(1).max(30),referenceIds:z.array(z.string().max(160)).max(10).default([])}).strict(),
 ]);
 export const brandSections: Array<{label:string;brandType?:BrandForm["brandType"];fields:Array<{key:keyof BrandForm;label:string;type?:"url"|"date"|"color"|"time";long?:boolean}>}> = [
-  {label:"Nhận diện và liên hệ",fields:[{key:"brandType",label:"Loại hồ sơ"},{key:"brandName",label:"Tên thương hiệu"},{key:"legalName",label:"Tên pháp nhân"},{key:"shortName",label:"Tên gọi ngắn"},{key:"industry",label:"Ngành hàng"},{key:"description",label:"Mô tả hoạt động",long:true},{key:"fanpageUrl",label:"Link Fanpage",type:"url"},{key:"pageId",label:"Page ID"},{key:"website",label:"Website",type:"url"},{key:"socialLinks",label:"Kênh mạng xã hội khác",long:true},{key:"contactName",label:"Người liên hệ"},{key:"phone",label:"Số điện thoại công khai"},{key:"email",label:"Email"},{key:"address",label:"Địa chỉ"},{key:"serviceArea",label:"Khu vực phục vụ"},{key:"openingHours",label:"Giờ mở cửa"}]},
+  {label:"Nhận diện và liên hệ",fields:[{key:"brandType",label:"Loại hồ sơ"},{key:"brandName",label:"Tên thương hiệu"},{key:"legalName",label:"Tên pháp nhân"},{key:"shortName",label:"Tên gọi ngắn"},{key:"industry",label:"Ngành hàng"},{key:"description",label:"Mô tả hoạt động",long:true},{key:"fanpageUrl",label:"Link Fanpage",type:"url",long:true},{key:"pageId",label:"Page ID"},{key:"website",label:"Website",type:"url"},{key:"socialLinks",label:"Kênh mạng xã hội khác",long:true},{key:"contactName",label:"Người liên hệ"},{key:"phone",label:"Số điện thoại công khai"},{key:"email",label:"Email"},{key:"address",label:"Địa chỉ"},{key:"serviceArea",label:"Khu vực phục vụ"},{key:"openingHours",label:"Giờ mở cửa"}]},
   {label:"Sản phẩm, khách hàng và mục tiêu",fields:[{key:"products",label:"Sản phẩm/dịch vụ chủ lực",long:true},{key:"pricing",label:"Giá đã xác nhận",long:true},{key:"differentiators",label:"Điểm khác biệt",long:true},{key:"promises",label:"Cam kết có bằng chứng",long:true},{key:"audience",label:"Chân dung khách hàng, nhu cầu và dịp mua",long:true},{key:"positioning",label:"Định vị",long:true},{key:"contentGoals",label:"Mục tiêu nội dung",long:true},{key:"businessGoals",label:"Mục tiêu kinh doanh",long:true},{key:"references",label:"Nguồn và mẫu bài đã duyệt",long:true},{key:"comparisonRestrictions",label:"Giới hạn so sánh đối thủ",long:true}]},
   {label:"Giọng văn và điều cần tránh",fields:[{key:"pronouns",label:"Xưng hô thương hiệu - khách hàng"},{key:"tone",label:"Giọng điệu",long:true},{key:"writingStyle",label:"Phong cách, cấu trúc và độ dài",long:true},{key:"preferredWords",label:"Từ nên dùng",long:true},{key:"forbiddenWords",label:"Từ cấm riêng, cần xác nhận riêng với khách",long:true},{key:"sensitiveInfo",label:"Chủ đề và thông tin nhạy cảm cần tránh",long:true},{key:"claimLimits",label:"Giới hạn tuyên bố và chính sách",long:true},{key:"cta",label:"Lời kêu gọi hành động",long:true},{key:"hashtags",label:"Hashtag"}]},
   {label:"Nhận diện hình ảnh",fields:[{key:"primaryColor",label:"Màu Primary",type:"color"},{key:"secondaryColor",label:"Màu Secondary",type:"color"},{key:"accentColor",label:"Màu nhấn",type:"color"},{key:"fonts",label:"Font đã xác nhận"},{key:"imageStyle",label:"Phong cách ảnh, vị trí logo và vùng an toàn",long:true}]},
@@ -50,13 +50,13 @@ export const brandSections: Array<{label:string;brandType?:BrandForm["brandType"
 export function brandSectionsFor(data:BrandForm){
   return brandSections.filter((section)=>!section.brandType || section.brandType===(data.brandType||"customer"));
 }
-export const basicBrandFields:ReadonlyArray<keyof BrandForm>=["brandType","brandName","contactName","phone","fanpageUrl","products","pronouns","tone","forbiddenWords","primaryColor","secondaryColor","accentColor","contractMonths","postsPerMonth","postingPlan","minImages"];
+export const basicBrandFields:ReadonlyArray<keyof BrandForm>=["brandType","brandName","contactName","phone","fanpageUrl","products","pronouns","forbiddenWords","primaryColor","secondaryColor","accentColor","minImages"];
 export function basicBrandSections(data:BrandForm){
+  void data;
   const groups=[
     {label:"Thông tin thương hiệu",keys:["brandType","brandName","contactName","phone","fanpageUrl"]},
-    {label:"Nội dung bài viết",keys:["products","pronouns","tone","forbiddenWords"]},
+    {label:"Nội dung bài viết",keys:["products","pronouns","forbiddenWords"]},
     {label:"Màu sắc và hình ảnh",keys:["primaryColor","secondaryColor","accentColor","minImages"]},
-    {label:data.brandType==="internal"?"Kế hoạch nội bộ":"Gói bài viết",keys:data.brandType==="internal"?["postingPlan"]:["contractMonths","postsPerMonth"]},
   ];
   const fields=new Map(brandSections.flatMap((section)=>section.fields).map((field)=>[field.key,field]));
   const labels:Partial<Record<keyof BrandForm,string>>={products:"Sản phẩm / dịch vụ chính",pronouns:"Cách xưng hô",tone:"Giọng viết mong muốn",forbiddenWords:"Từ / cụm từ cần tránh (nếu có)",contractMonths:"Số tháng hợp đồng (nếu có)",postsPerMonth:"Số bài mỗi tháng (nếu có)",minImages:"Số ảnh tối thiểu mỗi bài"};

@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import type { UserRole } from "../db/types.ts";
 import { canEditCustomer } from "./fanpage-access.ts";
+import { parseStudioBrandKit } from "./javis-markdown.ts";
 import { batchSchema, brandFormSchema, basicBrandSections, brandTypeLabels, emptyBrandForm, qaKeys, qaResultSchema, type BrandForm, type QaResult } from "./studio-schema.ts";
 
 export type StudioActor = {id:string;username:string;role:UserRole;customerIds:string[]};
@@ -53,13 +56,31 @@ export function listStudioBrands(db:DatabaseSync,actor:StudioActor){
     ORDER BY c.business_name LIMIT 500`).all(...args) as Array<{id:string;name:string;slug:string|null;revision:number|null;activeRevision:number|null;updatedAt:string|null}>;
 }
 export type StudioProfile = {customerId:string;revision:number;activeRevision:number|null;data:BrandForm;versions:Array<{revision:number;actor:string;createdAt:string}>};
-function prefill(db:DatabaseSync,customer:ReturnType<typeof studioCustomer>):BrandForm {
-  const data=emptyBrandForm();Object.assign(data,{brandName:customer.name,phone:customer.phone,contactName:customer.contactName,fanpageUrl:customer.fanpageUrl||"",planName:customer.plan});
+function isPlaceholderPhone(value: string | null | undefined): boolean {
+  const v = (value || "").trim();
+  return !v || /^0{8,}$/.test(v.replace(/\s+/g, "")) || /chưa cập nhật|chưa có/i.test(v);
+}
+
+export function buildJavisPrefill(db:DatabaseSync,customer:ReturnType<typeof studioCustomer>):BrandForm {
+  const data=emptyBrandForm();
+  Object.assign(data,{
+    brandType:customer.slug==="phuc-khanh-digital"||customer.slug==="phuc-khanh-studio"?"internal":"customer",
+    brandName:customer.name,
+    phone:isPlaceholderPhone(customer.phone)?"":customer.phone,
+    contactName:customer.contactName===customer.slug?"":customer.contactName,
+    fanpageUrl:customer.fanpageUrl||"",
+    planName:customer.plan,
+  });
   const assets=db.prepare("SELECT metadata FROM brand_assets WHERE customer_id=? ORDER BY updated_at DESC").all(customer.id);
   for(const asset of assets){
     let meta:Record<string,unknown>;try{meta=JSON.parse(String(asset.metadata||"{}"));}catch{continue;}
-    for(const [from,to] of [["content","importedGuideline"],["hotline","phone"],["address","address"],["pronouns","pronouns"],["tone","tone"],["style","writingStyle"]] as const)
-      if(typeof meta[from]==="string" && (!data[to] || to==="phone")) data[to]=String(meta[from]);
+    for(const [from,to] of [["content","importedGuideline"],["hotline","phone"],["address","address"],["pronouns","pronouns"],["tone","tone"],["style","writingStyle"]] as const){
+      if(typeof meta[from]==="string"){
+        const val=String(meta[from]);
+        if(to==="phone" && isPlaceholderPhone(val))continue;
+        if(!data[to] || to==="phone") data[to]=val;
+      }
+    }
     if(!data.forbiddenWords && Array.isArray(meta.avoidWords))data.forbiddenWords=meta.avoidWords.filter((s)=>typeof s==="string").join("\n");
     if(!data.primaryColor && Array.isArray(meta.colors)){
       const colors=meta.colors.filter((c):c is string=>typeof c==="string"&&/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c));
@@ -69,10 +90,45 @@ function prefill(db:DatabaseSync,customer:ReturnType<typeof studioCustomer>):Bra
       if(!line || typeof line!=="object")return "";const l=line as Record<string,unknown>;return `${String(l.name||"")} | ${String(l.price||"")}`;
     }).filter(Boolean).join("\n");
   }
+
+  const fanpagesDir=process.env.JAVIS_FANPAGES_DIR?.trim();
+  if(fanpagesDir && customer.slug && /^[a-zA-Z0-9_-]+$/.test(customer.slug)){
+    const bkPath=path.join(fanpagesDir,customer.slug,"brand-kit.md");
+    const knPath=path.join(fanpagesDir,customer.slug,"ket-noi.md");
+    const bkText=existsSync(bkPath)?readFileSync(bkPath,"utf8"):"";
+    const knText=existsSync(knPath)?readFileSync(knPath,"utf8"):"";
+    if(bkText || knText){
+      const parsed=parseStudioBrandKit(bkText,knText);
+      const urls=Array.from(new Set([...data.fanpageUrl.split(/\r?\n/).map((s)=>s.trim()).filter(Boolean),...parsed.fanpageUrls]));
+      if(urls.length)data.fanpageUrl=urls.join("\n");
+      if(!data.products && parsed.products)data.products=parsed.products;
+      if(parsed.pronouns)data.pronouns=parsed.pronouns;
+      if(parsed.tone)data.tone=parsed.tone;
+      if(parsed.avoidWords.length)data.forbiddenWords=parsed.avoidWords.join("\n");
+      if(parsed.hotline && isPlaceholderPhone(data.phone))data.phone=parsed.hotline;
+      if(parsed.minImages)data.minImages=parsed.minImages;
+      if(parsed.logoRules)data.logoRules=parsed.logoRules;
+      if(!data.primaryColor && bkText){
+        const hexes=Array.from(new Set((bkText.match(/#[0-9a-fA-F]{6}\b/g)||[]).map((c)=>c.toUpperCase())));
+        [data.primaryColor,data.secondaryColor,data.accentColor]=[hexes[0]||"",hexes[1]||"",hexes[2]||""];
+      }
+      if(!data.importedGuideline && bkText)data.importedGuideline=bkText.slice(0,24000);
+    }
+  }
+
+  for(const role of ["avatar","logo_light","logo_dark"] as const){
+    const media=db.prepare("SELECT id FROM studio_media WHERE customer_id=? AND role=? ORDER BY created_at DESC LIMIT 1").get(customer.id,role) as {id:string}|undefined;
+    if(media)data.assets.push({id:media.id,role});
+  }
+
   if(!data.pronouns)data.pronouns=customer.name+" - Anh/Chị";
   if(!data.minImages)data.minImages="1";
   if(!data.logoRules)data.logoRules="always";
   return data;
+}
+
+function prefill(db:DatabaseSync,customer:ReturnType<typeof studioCustomer>):BrandForm {
+  return buildJavisPrefill(db,customer);
 }
 export function getStudioProfile(db:DatabaseSync,actor:StudioActor,customerId:string):StudioProfile{
   const customer=studioCustomer(db,actor,customerId);
@@ -116,6 +172,7 @@ export function brandProfileMarkdown(data:BrandForm,revision:number):string{
   const lines=["---","type: brand-kit",`dashboard_revision: ${revision}`,"data_origin: dashboard-form","forbidden_words_status: nhập từ Dashboard",`forbidden_words: ${JSON.stringify(forbidden)}`,"---","","# Brand Kit: "+data.brandName,"","Thông tin do người vận hành nhập. Mục còn trống không được AI tự suy đoán."];
   for(const section of basicBrandSections(data)){lines.push("",`## ${section.label}`);for(const field of section.fields){const value=field.key==="brandType"?brandTypeLabels[data.brandType||"customer"]:data[field.key];if(typeof value!=="string"||!value)continue;
     lines.push("",`### ${field.label}`,value);}}
+  if(data.brandType==="internal"&&data.postingPlan)lines.push("","## Kế hoạch nội bộ",data.postingPlan);
   lines.push("","## Quy tắc logo",data.logoRules,"","## Tài sản đã đăng ký",...data.assets.map((a)=>`- ${a.role}: ${a.id}`));
   if(data.notesForAi)lines.push("","## Chỉ dẫn thêm cho cộng sự",data.notesForAi);
   if(data.importedGuideline)lines.push("","## Tài liệu gốc để đối chiếu",data.importedGuideline);

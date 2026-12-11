@@ -215,7 +215,7 @@ export function DashboardShell({
   return (
     <div className="min-h-dvh bg-canvas text-fg">
       <div className="flex min-h-dvh w-full">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface/60 p-4 lg:flex">
+        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 self-start flex-col border-r border-line bg-surface/60 p-4 lg:flex">
           {renderSidebarContent(false)}
         </aside>
 

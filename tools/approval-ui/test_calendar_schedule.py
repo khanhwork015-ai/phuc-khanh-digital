@@ -23,7 +23,7 @@ class CalendarScheduleTests(unittest.TestCase):
         for p in [patch.object(e,'FANPAGES_DIR',self.root), patch.object(e,'DATA_DIR',self.root/'data'),
                   patch.object(e,'audit'), patch.object(e,'sync_pending_queue_file'),
                   patch.object(e,'publish_now',lambda:self.now), patch.object(e,'needs_customer_approval',lambda _:False),
-                  patch.object(e,'get_page_info',lambda _: {'connected':True,'name':'Brand','preferred_post_hours':['12:00','20:00']}),
+                  patch.object(e,'get_page_info',lambda _: {'slug':'brand','page_id':'123','connected':True,'name':'Brand','preferred_post_hours':['12:00','20:00']}),
                   patch.dict(e.os.environ,{'PK_WEB_DB_PATH':str(self.db)})]:
             p.start(); self.addCleanup(p.stop)
 
@@ -91,14 +91,16 @@ class CalendarScheduleTests(unittest.TestCase):
         times=[e.parse_dt(item['scheduledAt'].replace('T',' ')[:16]) for item in data['items']]
         self.assertGreaterEqual(times[1]-times[0],timedelta(days=3))
 
-    def test_scheduled_post_requires_confirmed_cancellation_and_preserves_valid_approval(self):
+    def test_scheduled_post_requires_confirmed_cancellation_and_reschedules_valid_approval(self):
         self.add_post('one',status='Chờ đăng',scheduled_at=self.fmt(self.now-timedelta(hours=1)),publish_at=self.fmt(self.now-timedelta(hours=1)),publish_token='old',publish_job_id='job',admin_approved_by='Admin',admin_approved_at=self.fmt(self.now-timedelta(days=1)))
         meta=self.read('one');meta['approval_digest']=e.approval_digest(meta,'Caption');e.write_post(self.posts/'one.md',meta,'Caption')
-        with patch.object(e,'cancel_javis_job',return_value=True), patch.object(e,'create_javis_job') as create:
+        with patch.object(e,'cancel_javis_job',return_value=True) as cancel, patch.object(e,'create_javis_job',return_value={'ok':True,'id':'job-new'}) as create:
             data=e.set_post_schedule('brand/bai-nhap/one.md',self.fmt(self.now+timedelta(days=1)),'Admin')
-            self.assertTrue(data['ok'],data);create.assert_not_called()
-        meta=self.read('one');self.assertEqual(meta['status'],'Đã duyệt');self.assertFalse(meta['publish_token']);self.assertFalse(meta['publish_job_id'])
+            self.assertTrue(data['ok'],data);cancel.assert_called_once_with('job');create.assert_called_once()
+        meta=self.read('one');self.assertEqual(meta['status'],'Chờ đăng');self.assertEqual(meta['publish_job_id'],'job-new');self.assertNotEqual(meta['publish_token'],'old')
         self.assertEqual(meta['admin_approved_by'],'Admin')
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT status FROM content_items WHERE id="one"').fetchone()[0],'scheduled')
 
     def test_unknown_claim_remains_blocked_even_when_cancellation_available(self):
         self.add_post('one',status='Chờ đăng',publish_job_id='job',publishing_started_at=self.fmt(self.now))
@@ -176,5 +178,24 @@ class CalendarScheduleTests(unittest.TestCase):
             result=e.set_post_schedules(['brand/bai-nhap/one.md','brand/bai-nhap/two.md'],'Admin')
         self.assertTrue(result['ok'],result)
         self.assertEqual([item['scheduledAt'] for item in result['items']],['2027-03-02T12:00:00+07:00','2027-03-03T12:00:00+07:00'])
+
+    def test_approved_post_auto_schedules_publish_job_on_save(self):
+        self.add_post('one',status='Đã duyệt',admin_approved_by='Admin',admin_approved_at=self.fmt(self.now-timedelta(days=1)))
+        meta=self.read('one');meta['approval_digest']=e.approval_digest(meta,'Caption');e.write_post(self.posts/'one.md',meta,'Caption')
+        with patch.object(e,'create_javis_job',return_value={'ok':True,'id':'job-1'}) as create:
+            data=e.set_post_schedule('brand/bai-nhap/one.md',self.fmt(self.now+timedelta(days=1)),'Admin')
+            self.assertTrue(data['ok'],data);create.assert_called_once()
+        meta=self.read('one');self.assertEqual(meta['status'],'Chờ đăng');self.assertEqual(meta['publish_job_id'],'job-1')
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT status FROM content_items WHERE id="one"').fetchone()[0],'scheduled')
+
+    def test_approved_post_keeps_schedule_with_warning_when_job_creation_fails(self):
+        self.add_post('one',status='Đã duyệt',admin_approved_by='Admin',admin_approved_at=self.fmt(self.now-timedelta(days=1)))
+        meta=self.read('one');meta['approval_digest']=e.approval_digest(meta,'Caption');e.write_post(self.posts/'one.md',meta,'Caption')
+        target_time=self.fmt(self.now+timedelta(days=1))
+        with patch.object(e,'create_javis_job',return_value={'ok':False,'error':'Javis offline'}):
+            data=e.set_post_schedule('brand/bai-nhap/one.md',target_time,'Admin')
+            self.assertTrue(data['ok'],data);self.assertIn('Javis offline',data.get('warning',''))
+        meta=self.read('one');self.assertEqual(meta['status'],'Đã duyệt');self.assertEqual(meta['scheduled_at'],target_time)
 
 if __name__=='__main__':unittest.main()

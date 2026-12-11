@@ -1,4 +1,4 @@
-"""Create only the CRM scaffold for a newly saved Brand; never send or delete messages."""
+"""Create only the CRM Forum posts for a newly saved Brand; never delete anything."""
 import ast
 import hashlib
 import json
@@ -12,7 +12,18 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-CHANNEL_NAMES = ("🎨・brand-kit", "🖼️・hinh-anh", "📝・note", "📂・tai-lieu", "✍️・giong-van", "🧠・gop-y-khach-hang", "📢・bai-da-dang")
+# Từ 11/12/2026: mỗi Brand = 1 bài trong Forum hồ sơ + 1 bài trong Forum thư viện ảnh (không tạo danh mục/kênh mới).
+FORUMS = {"profile": "📇・ho-so-khach-hang", "images": "🖼️・thu-vien-anh"}
+
+
+def post_title(category_name):
+    code, _, brand = category_name.partition(" - CRM - ")
+    return (code + " - " + brand)[:100] if brand else category_name[:100]
+
+
+def legacy_name(title):
+    match = re.match(r"^(\d{2,3}[A-Z]|0[A-Z]) - (.+)$", title)
+    return match.group(1) + " - CRM - " + match.group(2) if match else title
 
 
 class RemoteFailure(Exception):
@@ -125,59 +136,57 @@ def provision_brand(engine, db_path, request, authorize, customer_for, active_pr
             remote = transport("GET", "/guilds/" + guild_id + "/channels")
             if not isinstance(remote, list) or len(remote) > 500:
                 raise ValueError("Danh sách kênh Discord không hợp lệ.")
-            categories = [c for c in remote if c.get("type") == 4]
-            configured_template = os.environ.get("DISCORD_CRM_TEMPLATE_CATEGORY_ID", "")
-            templates = [c for c in categories if c.get("id") == configured_template] if configured_template else [c for c in categories if c.get("name") == "0A - CRM - Phúc Khánh Digital"]
-            if len(templates) != 1:
-                raise ValueError("Chưa xác định được danh mục CRM mẫu của Phúc Khánh Digital.")
-            matches = [c for c in categories if c.get("id") == state["category_id"]] if state["category_id"] else [c for c in categories if c.get("name") == state["category_name"]] if state["category_name"] else [c for c in categories if c.get("name", "").partition(" - CRM - ")[2].casefold() == profile["brandName"].strip().casefold()]
-            if len(matches) > 1:
-                raise ValueError("Có nhiều danh mục trùng thương hiệu; cần kiểm tra trước khi khởi tạo.")
-            category = matches[0] if matches else None
-            if category and db.execute("SELECT 1 FROM studio_discord WHERE category_id=? AND customer_id<>?", (category["id"], customer["id"])).fetchone():
-                raise ValueError("Danh mục Discord đã thuộc một hồ sơ thương hiệu khác; cần kiểm tra lại.")
-            if not category:
-                if pending or state["category_id"]:
-                    raise RemoteFailure("Chưa tìm thấy danh mục sau lượt chưa rõ kết quả. Giữ nguyên yêu cầu để đối chiếu, không tự tạo lại.", True)
+            forums = {key: [c for c in remote if c.get("type") == 15 and c.get("name") == name] for key, name in FORUMS.items()}
+            if any(len(found) != 1 for found in forums.values()):
+                raise ValueError("Chưa có đủ 2 Forum CRM (hồ sơ, thư viện ảnh); chạy sync_crm_discord.py --forum-now trước.")
+            threads = transport("GET", "/guilds/" + guild_id + "/threads/active").get("threads", [])
+            for forum in forums.values():
+                archived = transport("GET", "/channels/" + forum[0]["id"] + "/threads/archived/public?limit=100")
+                threads += archived.get("threads", []) if isinstance(archived, dict) else []
+            known = [c["name"] for c in remote if c.get("type") == 4] + [legacy_name(t.get("name", "")) for t in threads]
+            channel_ids = json.loads(state["channels"])
+            name = state["category_name"]
+            if not name:
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     reserved = [r[0] for r in db.execute("SELECT category_name FROM studio_discord WHERE category_name<>''")]
-                    name = state["category_name"] or new_category_name([c["name"] for c in categories] + reserved, profile.get("brandType"), profile["brandName"], now.year)
-                    db.execute("UPDATE studio_discord SET category_name=?,pending_name='category',uncertain=1 WHERE customer_id=? AND attempt_id=?", (name, customer["id"], attempt))
+                    same = sorted({n for n in known if n.partition(" - CRM - ")[2].casefold() == profile["brandName"].strip().casefold()})
+                    name = same[0] if len(same) == 1 else new_category_name(known + reserved, profile.get("brandType"), profile["brandName"], now.year)
+                    db.execute("UPDATE studio_discord SET category_name=? WHERE customer_id=? AND attempt_id=?", (name, customer["id"], attempt))
                     db.commit()
                 except Exception:
                     db.rollback()
                     raise
-                pending = "category"
-                check_current_access()
-                category = transport("POST", "/guilds/" + guild_id + "/channels", {"name": name, "type": 4, "permission_overwrites": templates[0].get("permission_overwrites", [])})
-                if not isinstance(category, dict) or category.get("type") != 4 or not re.fullmatch(r"\d{16,22}", str(category.get("id", ""))):
-                    raise RemoteFailure("Discord chưa xác nhận mã danh mục.", True)
-            pending = "" if pending == "category" else pending
-            update(category_id=category["id"], category_name=category["name"], pending_name=pending, uncertain=int(bool(pending)))
-            channel_ids = json.loads(state["channels"])
-            for name in CHANNEL_NAMES:
-                matches = [c for c in remote if c.get("parent_id") == category["id"] and c.get("name") == name and c.get("type") == 0]
+            title = post_title(name)
+            update(category_name=name)
+            for key, forum in forums.items():
+                forum = forum[0]
+                matches = [t for t in threads if t.get("parent_id") == forum["id"] and t.get("name") == title]
                 if len(matches) > 1:
-                    raise ValueError("Có kênh trùng trong danh mục; cần kiểm tra thủ công.")
+                    raise ValueError("Có bài Forum trùng tên Brand; cần kiểm tra thủ công.")
                 if matches:
-                    channel_ids[name] = matches[0]["id"]
-                    if pending == name:
+                    channel_ids[key] = matches[0]["id"]
+                    if pending == key:
                         pending = ""
-                elif pending == name:
-                    raise RemoteFailure("Chưa tìm thấy kênh sau lượt chưa rõ kết quả. Giữ nguyên yêu cầu, không tự tạo lại.", True)
-                elif name in channel_ids:
-                    raise ValueError("Kênh đã ghi nhận không còn trong danh mục. Cần kiểm tra trước khi tạo lại.")
+                elif pending == key:
+                    raise RemoteFailure("Chưa tìm thấy bài Forum sau lượt chưa rõ kết quả. Giữ nguyên yêu cầu, không tự tạo lại.", True)
+                elif key in channel_ids:
+                    raise ValueError("Bài Forum đã ghi nhận không còn. Cần kiểm tra trước khi tạo lại.")
                 else:
-                    pending = name
-                    update(pending_name=name, uncertain=1)
-                    marker = hashlib.sha256(customer["id"].encode()).hexdigest()[:20]
-                    channel = transport("POST", "/guilds/" + guild_id + "/channels", {"name": name, "type": 0, "parent_id": category["id"], "topic": "CRM · " + profile["brandName"][:180] + " | pkd-studio:" + marker, "permission_overwrites": category.get("permission_overwrites", [])})
-                    if not isinstance(channel, dict) or channel.get("parent_id") != category["id"] or not re.fullmatch(r"\d{16,22}", str(channel.get("id", ""))):
-                        raise RemoteFailure("Discord chưa xác nhận mã kênh.", True)
-                    channel_ids[name] = channel["id"]
+                    pending = key
+                    update(pending_name=key, uncertain=1)
+                    check_current_access()
+                    intro = ("# 📌 " if key == "profile" else "# 🖼️ Thư viện ảnh\n**") + profile["brandName"][:180] + ("" if key == "profile" else "**")
+                    intro += "\nBrand mới từ Dashboard. Bot sẽ bổ sung hồ sơ/ảnh ở đợt 18:00."
+                    tags = [t["id"] for t in forum.get("available_tags", []) if t.get("name") == ("Nội bộ" if profile.get("brandType") == "internal" else "Khách hàng")]
+                    thread = transport("POST", "/channels/" + forum["id"] + "/threads", {"name": title, "auto_archive_duration": 10080, "applied_tags": tags,
+                                                                                          "message": {"content": intro, "allowed_mentions": {"parse": []}, "flags": 4096}})
+                    if not isinstance(thread, dict) or not re.fullmatch(r"\d{16,22}", str(thread.get("id", ""))):
+                        raise RemoteFailure("Discord chưa xác nhận mã bài Forum.", True)
+                    channel_ids[key] = thread["id"]
                     pending = ""
                 update(channels=json.dumps(channel_ids, ensure_ascii=False), pending_name=pending, uncertain=int(bool(pending)))
+            update(category_id=channel_ids.get("profile", ""))
             update(status="ready", lease_until="", error="", pending_name="", uncertain=0)
             return {"ok": True, "status": "ready"}
         except (RemoteFailure, ValueError) as error:

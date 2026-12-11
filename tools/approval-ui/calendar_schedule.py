@@ -133,11 +133,27 @@ def set_schedules(e, files, actor, manual=None):
                 meta['scheduled_at']=when.strftime('%Y-%m-%d %H:%M');e.write_post(target,meta,body)
                 items.append({'file':rel,'scheduledAt':when.strftime('%Y-%m-%dT%H:%M:00')+'+07:00','status':mapping[e.normalize_status(str(meta.get('status') or ''))]})
             mirrored=e.mirror_web_schedules(items)
-            # The mirror committed: later audit failures must not undo only the source.
+            # The mirror committed: later audit or publish-job failures must not undo only the source.
             written.clear(); cancelled.clear()
             audit_ok = all([audit_safely(e,actor,'schedule_changed',f"{item['file']} -> {item['scheduledAt']}; tối thiểu 4 giờ, giữ dấu duyệt") for item in items])
+            scheduled_items = []; schedule_failures = []
+            for target,rel,meta,body,when in changes:
+                if e.normalize_status(str(meta.get('status') or '')) == e.STATUS_DA_DUYET and not e.approval_error(meta,body,target.parent.parent.name):
+                    sched = e.schedule_publish(target,actor)
+                    if sched.get('ok'):
+                        scheduled_items.append({'file':rel,'scheduledAt':when.strftime('%Y-%m-%dT%H:%M:00')+'+07:00','status':'scheduled'})
+                    else:
+                        schedule_failures.append(f"{target.stem}: {sched.get('error') or 'chưa hẹn được job đăng'}")
+            if scheduled_items:
+                try:
+                    e.mirror_web_schedules(scheduled_items)
+                except (ValueError,OSError,sqlite3.Error):
+                    schedule_failures.append('Đã hẹn job đăng nhưng chưa đồng bộ hết trạng thái Chờ đăng về web.')
+            warnings = []
+            if not audit_ok: warnings.append('Đã lưu lịch nguồn và web; chưa ghi được đầy đủ nhật ký thao tác.')
+            if schedule_failures: warnings.append('Đã lưu lịch nhưng chưa hẹn được job đăng tự động: ' + '; '.join(schedule_failures))
             result={'ok':True,'items':[{'file':item['file'],'scheduledAt':item['scheduledAt']} for item in items],'mirrorUpdated':mirrored}
-            if not audit_ok: result['warning']='Đã lưu lịch nguồn và web; chưa ghi được đầy đủ nhật ký thao tác.'
+            if warnings: result['warning']=' '.join(warnings)
             if manual is not None:result['scheduledAt']=items[0]['scheduledAt']
             return result
         except (ValueError,OSError,sqlite3.Error) as exc:
