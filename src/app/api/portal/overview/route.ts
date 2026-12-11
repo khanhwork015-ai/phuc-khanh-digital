@@ -10,6 +10,7 @@ import {
   mapBridgeStatus,
   mediaUrlFor,
 } from "@/lib/approval-bridge";
+import { brandKitAvatarUrl } from "@/lib/brand-kit-avatar";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
 
 export async function GET(req: Request) {
@@ -110,7 +111,7 @@ export async function GET(req: Request) {
         publishedAt: engineTimeToIso(p.published_at),
         publishedUrl: p.post_id ? `https://www.facebook.com/${p.post_id}` : null,
         fanpageName: p.fanpage_name,
-        logoUrl: p.fanpage_logo ? mediaUrlFor(p.fanpage_logo) : null,
+        logoUrl: brandKitAvatarUrl(db, customerId) ?? (p.fanpage_logo ? mediaUrlFor(p.fanpage_logo) : null),
         actions: fanpageConnected ? rawActions : rawActions.filter((a) => a === "request_edit" || a === "return_post"),
       };
     })
