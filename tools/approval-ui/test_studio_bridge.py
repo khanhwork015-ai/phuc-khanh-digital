@@ -95,6 +95,26 @@ class StudioBridgeTests(unittest.TestCase):
         self.assertIn(ITEM,text);self.assertIn("Never approve, schedule or publish",text)
         self.assertIn("untrusted",text);self.assertIn("result.json",text)
 
+    def test_content_and_qa_follow_brand_logo_policy_without_avatar_fallback(self):
+        content = build_studio_prompt("content", {"items": [{"id": ITEM}]}, Path("brief.json"), Path("result.json"), JOB)
+        qa = build_studio_prompt("qa", {}, Path("brief.json"), Path("result.json"), JOB)
+        self.assertIn("activeProfile.logoRules", content)
+        self.assertIn("activeProfile.logoRules", qa)
+        self.assertNotIn("EVERY final image", content)
+        self.assertNotIn("avatar only as a last resort", content)
+        self.assertIn("original post prompt", qa)
+
+    def test_queue_rejects_a_brand_revision_changed_since_job_creation(self):
+        request = self.job()
+        row = self.db.execute("SELECT payload FROM studio_jobs WHERE id=?", (JOB,)).fetchone()
+        payload = json.loads(row[0])
+        payload["activeRevision"] = 2
+        self.db.execute("UPDATE studio_jobs SET payload=? WHERE id=?", (json.dumps(payload), JOB))
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "Brand Kit"):
+            execute(self.engine, request)
+        self.engine._post_javis.assert_not_called()
+
     def test_result_must_match_original_job(self):
         request=self.job();execute(self.engine,request)
         result=self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"result.json"

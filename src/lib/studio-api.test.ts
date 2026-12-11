@@ -18,11 +18,11 @@ function fixture(){
     INSERT INTO customers VALUES('a','Brand A','','','','brand-a','standard'),('b','Brand B','','','','brand-b','standard');
     INSERT INTO users VALUES('admin','ADMIN',NULL),('mod','MODERATOR',NULL);`);
   migrateFanpageAccess(db);replaceUserCustomers(db,"mod",["a"]);migrateDashboardStudio(db);
-  const state={actor:"admin",enabled:true,bridgeCalls:0,sourceAvailable:true,syncFails:false,bridgeInputs:[] as Record<string,unknown>[]};
+  const state={actor:"admin",enabled:true,bridgeCalls:0,sourceAvailable:true,syncFails:false,bridgeInputs:[] as Record<string,unknown>[],statusResult:null as Record<string,unknown>|null};
   const cache=new Map<string,{exports:Record<string,unknown>}>();
   const overrides:Record<string,unknown>={"@/db/sqlite":{getSqliteDb:()=>db},"@/lib/auth":{getSessionUser:async()=>state.actor==="missing"?null:({id:state.actor,username:state.actor,role:state.actor==="mod"?"MODERATOR":state.actor==="client"?"CUSTOMER":"ADMIN",customerIds:state.actor==="mod"?["a"]:[],hasPin:true})},
-    "@/lib/studio-flags":{studioEnabledFor:()=>state.enabled},"@/lib/approval-bridge":{runStudioBridge:async(input:Record<string,unknown>)=>{state.bridgeCalls++;state.bridgeInputs.push(input);return state.syncFails&&input.action==="sync"?{ok:false,message:"Source changed before synchronization"}:{ok:true,id:"job"};}},
-    "@/lib/studio-files":{studioMediaRoot:()=>"unavailable-in-tests",studioMediaForJob:()=>[],readStudioSource:()=>({hash:state.sourceAvailable?"a".repeat(64):null,content:state.sourceAvailable?"Existing detailed guidance":"",available:state.sourceAvailable})}};
+    "@/lib/studio-flags":{studioEnabledFor:()=>state.enabled},"@/lib/approval-bridge":{runStudioBridge:async(input:Record<string,unknown>)=>{state.bridgeCalls++;state.bridgeInputs.push(input);if(input.action==="status"&&state.statusResult)return state.statusResult;return state.syncFails&&input.action==="sync"?{ok:false,message:"Source changed before synchronization"}:{ok:true,id:"job"};}},
+    "@/lib/studio-files":{studioMediaRoot:()=>"unavailable-in-tests",studioMediaForJob:()=>[],importStudioImage:async()=>{const ErrorClass=load("src/lib/dashboard-studio.ts").StudioError as new(message:string,status:number)=>Error;throw new ErrorClass("Không tìm thấy ảnh của bài.",404);},readStudioSource:()=>({hash:state.sourceAvailable?"a".repeat(64):null,content:state.sourceAvailable?"Existing detailed guidance":"",available:state.sourceAvailable})}};
   function load(filename:string):Record<string,unknown>{filename=path.resolve(filename);if(cache.has(filename))return cache.get(filename)!.exports;
     const mod={exports:{}};cache.set(filename,mod);const code=ts.transpileModule(readFileSync(filename,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
     vm.runInNewContext("(function(require,module,exports){"+code+"\n})",{crypto,URL,Buffer,console,process,Response,Request,fetch,AbortSignal})((name:string)=>{
@@ -108,4 +108,53 @@ test("saving a shared profile rejects stale source and preserves a saved revisio
     assert.equal(state.bridgeInputs.at(-1)!.mergeSource,true);assert.equal(db.prepare("SELECT count(*) AS n FROM studio_discord").get()!.n,0);
     state.actor="mod";assert.equal((await call("POST",{action:"sync_profile",customerId:"b",revision:1,expectedHash:null})).status,404);
   }finally{if(previous===undefined)delete process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY;else process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY=previous;db.close();}
+});
+
+
+test("simultaneous refreshes complete a content result once and queue one QA",async()=>{
+  const {db,state,call}=fixture();try{
+    const requestId=crypto.randomUUID();
+    const batch=await (await call("POST",{action:"create_batch",requestId,customerId:"a",mode:"ai",count:1,prompt:"Original brief",referenceIds:[]},"",undefined,"content")).json();
+    assert.equal((await call("POST",{action:"create_job",requestId,customerId:"a",kind:"content",batchId:requestId},"",undefined,"content")).status,202);
+    state.statusResult={ok:true,status:"completed",result:{items:[{id:batch.batch.items[0].id,title:"Title",caption:"Caption",images:[]}]}};
+    const refresh=()=>call("POST",{action:"refresh_job",id:requestId},"",undefined,"content");
+    const responses=await Promise.all([refresh(),refresh()]);
+    assert.deepEqual(responses.map((r)=>r.status),[200,200]);
+    assert.equal(state.bridgeInputs.filter((i)=>i.action==="status").length,1);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE kind='qa'").get()!.n,1);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM studio_events WHERE target=? AND action='job_completed'").get(requestId)!.n,1);
+  }finally{db.close();}
+});
+
+test("invalid AI result becomes a retryable failure with a format diagnostic",async()=>{
+  const {db,state,call}=fixture();try{
+    const requestId=crypto.randomUUID();
+    await call("POST",{action:"create_batch",requestId,customerId:"a",mode:"ai",count:1,prompt:"Original brief",referenceIds:[]},"",undefined,"content");
+    await call("POST",{action:"create_job",requestId,customerId:"a",kind:"content",batchId:requestId},"",undefined,"content");
+    state.statusResult={ok:true,status:"completed",result:{items:[{title:"Missing item ID"}]}};
+    assert.equal((await call("POST",{action:"refresh_job",id:requestId},"",undefined,"content")).status,400);
+    const job=db.prepare("SELECT status,error FROM studio_jobs WHERE id=?").get(requestId)!;
+    assert.equal(job.status,"failed");assert.match(String(job.error),/định dạng/);
+    assert.equal(db.prepare("SELECT status FROM studio_drafts WHERE batch_id=?").get(requestId)!.status,"failed");
+  }finally{db.close();}
+});
+
+
+test("one missing generated image does not discard the other posts in a batch",async()=>{
+  const {db,state,call}=fixture();try{
+    const requestId=crypto.randomUUID();
+    const batch=await (await call("POST",{action:"create_batch",requestId,customerId:"a",mode:"ai",count:2,prompt:"Original brief",referenceIds:[]},"",undefined,"content")).json();
+    await call("POST",{action:"create_job",requestId,customerId:"a",kind:"content",batchId:requestId},"",undefined,"content");
+    state.statusResult={ok:true,status:"completed",result:{items:[
+      {id:batch.batch.items[0].id,title:"Missing photo",caption:"Caption",images:["brand-a/missing.jpg"]},
+      {id:batch.batch.items[1].id,title:"Retained draft",caption:"Retained caption",images:[]}
+    ]}};
+    assert.equal((await call("POST",{action:"refresh_job",id:requestId},"",undefined,"content")).status,200);
+    const failed=db.prepare("SELECT status,error FROM studio_drafts WHERE id=?").get(batch.batch.items[0].id)!;
+    assert.equal(failed.status,"failed");assert.match(String(failed.error),/ảnh/);
+    const kept=db.prepare("SELECT status,caption FROM studio_drafts WHERE id=?").get(batch.batch.items[1].id)!;
+    assert.equal(kept.status,"draft");assert.equal(kept.caption,"Retained caption");
+    assert.equal(db.prepare("SELECT status FROM studio_jobs WHERE id=?").get(requestId)!.status,"completed");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE kind='qa'").get()!.n,1);
+  }finally{db.close();}
 });

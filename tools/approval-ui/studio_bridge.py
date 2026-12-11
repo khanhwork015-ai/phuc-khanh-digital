@@ -151,6 +151,8 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
         )
     if kind == "content":
         return common + (
+            "FIRST read activeProfile and currentBrandKit before writing or generating images. Extract the brand name, products, pronouns, tone, forbidden words, verified contact facts, minimum image count and logo policy into your working checklist. "
+            "Use that same checklist to validate every item before returning it; fix detected violations in the draft itself. Missing facts must be omitted, never invented. "
             "Read currentBrandKit for the detailed brand guidance already in use, plus brand feedback, humanizer and image SOPs. "
             "Follow this DASHBOARD STUDIO REQUEST as your active task: produce the requested items directly into result.json using brief.json, without stopping for contract/monthly-plan gates or writing to bai-nhap/. "
             "The Dashboard section and activeProfile contain the latest basic updates; retain the other detailed guidance. The activeProfile contains facts entered "
@@ -163,8 +165,9 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "4 images = either image 1 long + 3 square 1200x1200, or 4 square 1200x1200; "
             "more than 4 images = the first 4 follow the 4-image layout (1 long + 3 square, or 4 square), later images may be any allowed size (1200x1200, 960x1200, 1080x1350, 1200x800). "
             "Preserve proportions; verify actual file dimensions before returning paths. "
-            "EVERY final image, both AI-made and supplied photos, must carry the brand logo taken ONLY from logoAssets (role logo_light for light areas, logo_dark for dark areas, whichever reads better on that image). "
-            "NEVER composite the 'avatar' role onto images: it has a solid coloured background and is only the profile picture. If logoAssets is empty, use the avatar only as a last resort and say so in the item note. "
+            "Read activeProfile.logoRules and currentBrandKit before composing images. The Brand Kit decides whether a logo is required, optional or forbidden; never override it with a generic logo requirement. "
+            "When a logo is required, take it ONLY from logoAssets (role logo_light for light areas, logo_dark for dark areas, whichever reads better on that image). "
+            "NEVER composite the 'avatar' role onto images: it is only the profile picture. If a required logo is missing, return an item error describing the missing asset. "
             "Use ONE uniform logo size across every image in the post (about 14% of image width, ~160px wide on 1080-1200px images; never larger on one image and smaller on another), "
             "and prioritize placing the logo in open, uncluttered empty space (such as sky, clean wall, yard, or margin) that covers no key content. Compose the logo onto a COPY saved as a new final file and keep the supplied original untouched. "
             "Run clean_before_post.py on new AI images after logo composition and final export. Never alter a reference original. "
@@ -175,12 +178,13 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "regenerate images that break the size/layout rule; run clean_before_post.py on new images."
         )
     return common + (
+        "First read activeProfile and currentBrandKit, then the original post prompt and reference assets in the brief. "
         "Review the exact caption and actual image pixels with cs-qa-approval's six-criterion SOP. "
         "Check confirmed facts, language, dimensions/layout, logo/palette, plagiarism/forbidden words, "
         "rights/private information and face policy. Do not modify the draft or images. "
         "Image dimensions and layout are decided by the machine check (1 long portrait; 2 long portraits; 3 images = 1 long + 2 squares; 4+ images = 1 long + 3 squares or 4 squares); "
         "do not fail 'visuals' for size or ratio, and ignore older size tables in other documents such as chuan-anh-facebook-2026.md. "
-        "The logo must be visibly attached to every image (supplied photos too); fail 'brand' if an image has no logo. Its exact placement is not otherwise judged. "
+        "Judge logo usage and placement against activeProfile.logoRules and currentBrandKit only. Do not require a logo when the Brand Kit makes it optional or forbids it. "
         "Images supplied or uploaded for this post are already confirmed by the team: do NOT ask for proof of ownership, source or licence; "
         "fail 'rights' only for visible private data, identifiable faces without policy, or third-party watermarks. "
         "Fail 'accuracy' only when a key fact (date, address, hours, price, promotion, phone) contradicts or is missing from the Brand Kit and the post prompt; "
@@ -199,6 +203,8 @@ def queue_job(engine, db, actor, job, payload, db_path):
         profile = payload.get("profile") or {}
         profile.pop("internalNotes", None)
         revision, active = active_profile(db, job["customer_id"])
+        if "activeRevision" in payload and revision != payload["activeRevision"]:
+            raise ValueError("Brand Kit đã đổi trước khi giao việc. Tạo yêu cầu mới với hồ sơ hiện hành.")
         active_ids = [a["id"] for a in (active or {}).get("assets", [])]
         proposed_ids = [a["id"] for a in profile.get("assets", [])]
         ids = active_ids + proposed_ids + [a["id"] for a in payload.get("references", [])] + [a["id"] for a in payload.get("media", [])]

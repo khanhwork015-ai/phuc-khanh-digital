@@ -284,7 +284,8 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
     const recent=Number(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE created_by=? AND created_at>?").get(actor.username,new Date(Date.now()-3600000).toISOString())!.n);
     if(recent>=60)throw new StudioError("Đã đạt giới hạn yêu cầu AI trong một giờ. Vui lòng thử lại sau.",429);
     const profile=getStudioProfile(db,actor,input.customerId);
-    const {internalNotes: _privateNotes,...aiProfile}=profile.data;void _privateNotes;
+    const contentProfile=input.kind!=="brand_analysis" && profile.activeRevision ? profileVersion(db,actor,input.customerId,profile.activeRevision) : profile.data;
+    const {internalNotes: _privateNotes,...aiProfile}=contentProfile;void _privateNotes;
     const payload:Record<string,unknown>={...input,brandSlug:customer.slug,brandName:customer.name,profile:aiProfile,profileRevision:profile.revision,activeRevision:profile.activeRevision};
     if(input.kind==="content"){
       if(!input.batchId)throw new StudioError("Thiếu đợt bài AI.");const batch=getStudioBatch(db,actor,input.batchId);
@@ -299,6 +300,8 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
     if(input.kind==="qa"){
       if(!input.itemId)throw new StudioError("Thiếu bài cần QA.");const {item,customerId}=ownDraft(db,actor,input.itemId);
       if(customerId!==input.customerId || !["draft","qa_failed","qa_passed"].includes(item.status))throw new StudioError("Bài không sẵn sàng cho QA.",409);
+      const batch=getStudioBatch(db,actor,item.batchId);
+      payload.prompt=batch.prompt;payload.references=assertStudioMedia(db,customerId,batch.referenceIds,["reference","document"]);
       payload.item=item;payload.digest=draftDigest(db,item.id);payload.media=assertStudioMedia(db,customerId,item.mediaIds,["final"]);
     }
     const now=new Date().toISOString();db.prepare("INSERT INTO studio_jobs(id,customer_id,kind,payload,payload_hash,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,'created',?,?,?)").run(input.requestId,input.customerId,input.kind,JSON.stringify(payload),hash(input),actor.username,now,now);
@@ -331,7 +334,7 @@ export function completeStudioJob(db:DatabaseSync,actor:StudioActor,id:string,ra
 }
 export function failStudioJob(db:DatabaseSync,actor:StudioActor,id:string,message:string){
   transaction(db,()=>{
-    const job=getStudioJob(db,actor,id);if(job.status==="completed")return;
+    const job=getStudioJob(db,actor,id);if(job.status==="completed" || job.status==="failed")return;
     db.prepare("UPDATE studio_jobs SET status='failed',error=?,updated_at=? WHERE id=?").run(message.slice(0,1000),new Date().toISOString(),id);
     if(job.kind==="content")for(const item of job.payload.items as Array<{id:string;version:number}>)
       db.prepare("UPDATE studio_drafts SET status='failed',error=?,updated_at=? WHERE id=? AND version=? AND status='waiting_ai'").run(message.slice(0,1000),new Date().toISOString(),item.id,item.version);

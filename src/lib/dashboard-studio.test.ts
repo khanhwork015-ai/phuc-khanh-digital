@@ -268,3 +268,43 @@ test("a QA-failed AI draft can be reworked automatically with its failed reasons
     assert.equal(getStudioBatch(db,mod,batch.id).items[0].status,"waiting_ai");
   }finally{db.close();}
 });
+
+
+test("content uses the active Brand Kit rather than a newer unsaved-for-content revision",()=>{
+  const db=fixture();try{
+    const active=confirmedInternalProfile(db);
+    saveStudioProfile(db,admin,"a",{revision:0,data:active},{useForContent:true});
+    saveStudioProfile(db,admin,"a",{revision:1,data:{...active,products:"Unapproved product",internalNotes:"Private"}});
+    const batch=createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId:"a",mode:"ai",count:1,prompt:"A sourced brief",referenceIds:[]});
+    const job=createStudioJob(db,admin,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id});
+    assert.equal((job.payload.profile as {products:string}).products,active.products);
+    assert.equal("internalNotes" in (job.payload.profile as object),false);
+    assert.equal(job.payload.activeRevision,1);
+    const analysis=createStudioJob(db,admin,{requestId:crypto.randomUUID(),customerId:"a",kind:"brand_analysis"});
+    assert.equal((analysis.payload.profile as {products:string}).products,"Unapproved product");
+  }finally{db.close();}
+});
+
+test("QA receives the original batch prompt and scoped references",()=>{
+  const db=fixture();try{
+    const batch=createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId:"a",mode:"ai",count:1,prompt:"Opening date confirmed in this brief",referenceIds:[]});
+    const job=createStudioJob(db,admin,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id});
+    completeStudioJob(db,admin,job.id,{items:[{id:batch.items[0].id,title:"Opening",caption:"Opening soon",mediaIds:[]}]});
+    const qa=createStudioJob(db,admin,{requestId:crypto.randomUUID(),customerId:"a",kind:"qa",itemId:batch.items[0].id,prompt:""});
+    assert.equal(qa.payload.prompt,batch.prompt);
+    assert.deepEqual(qa.payload.references,[]);
+    assert.equal(qa.payload.digest,draftDigest(db,batch.items[0].id));
+  }finally{db.close();}
+});
+
+test("a later failure callback preserves the original diagnostic and emits no duplicate failure",()=>{
+  const db=fixture();try{
+    const batch=createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId:"a",mode:"ai",count:1,prompt:"A sourced brief",referenceIds:[]});
+    const job=createStudioJob(db,admin,{requestId:crypto.randomUUID(),customerId:"a",kind:"content",batchId:batch.id});
+    failStudioJob(db,admin,job.id,"Original failure");
+    failStudioJob(db,admin,job.id,"Later stale callback");
+    assert.equal(listStudioJobs(db,admin,"a")[0].error,"Original failure");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM studio_events WHERE target=? AND action='job_failed'").get(job.id)!.n,1);
+    assert.equal(getStudioBatch(db,admin,batch.id).items[0].error,"Original failure");
+  }finally{db.close();}
+});
