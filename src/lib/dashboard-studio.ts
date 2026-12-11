@@ -271,7 +271,7 @@ export function getStudioJob(db:DatabaseSync,actor:StudioActor,id:string):Studio
   if(!row)throw new StudioError("Không tìm thấy yêu cầu.",404);studioCustomer(db,actor,String(row.customerId));
   return {...row,payload:JSON.parse(String(row.payload)),result:row.result?JSON.parse(String(row.result)):null} as StudioJob;
 }
-export function listStudioJobs(db:DatabaseSync,actor:StudioActor,customerId:string){studioCustomer(db,actor,customerId);return db.prepare("SELECT id,kind,status,error,created_at AS createdAt FROM studio_jobs WHERE customer_id=? ORDER BY created_at DESC LIMIT 30").all(customerId);}
+export function listStudioJobs(db:DatabaseSync,actor:StudioActor,customerId:string){studioCustomer(db,actor,customerId);return db.prepare("SELECT j.id,j.kind,j.status,j.error,j.created_at AS createdAt,json_extract(j.payload,'$.itemId') AS itemId,COALESCE(json_extract(j.payload,'$.batchId'),(SELECT d.batch_id FROM studio_drafts d WHERE d.id=json_extract(j.payload,'$.itemId'))) AS batchId FROM studio_jobs j WHERE j.customer_id=? ORDER BY j.created_at DESC LIMIT 60").all(customerId);}
 export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):StudioJob{
   const input=z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),kind:z.enum(["brand_analysis","content","qa"]),batchId:z.string().uuid().optional(),itemId:z.string().uuid().optional(),prompt:z.string().max(20000).default("")}).strict().parse(raw);
   const customer=studioCustomer(db,actor,input.customerId);if(!customer.slug)throw new StudioError("Brand chưa có mã Javis.",409);
@@ -298,6 +298,7 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
       payload.items=items.map((i)=>({id:i.id,key:i.key,version:i.version+1}));payload.prompt=batch.prompt;payload.references=assertStudioMedia(db,input.customerId,batch.referenceIds,["reference","document"]);
     }
     if(input.kind==="qa"){
+      if(profile.activeRevision==null || !/^\d+$/.test(String(profileVersion(db,actor,input.customerId,profile.activeRevision).minImages??"")))throw new StudioError("Brand chưa có Brand Kit đã kích hoạt kèm số ảnh tối thiểu. Vào Brand Kit, điền số ảnh tối thiểu, lưu và kích hoạt rồi mới chạy QA.",409);
       if(!input.itemId)throw new StudioError("Thiếu bài cần QA.");const {item,customerId}=ownDraft(db,actor,input.itemId);
       if(customerId!==input.customerId || !["draft","qa_failed","qa_passed"].includes(item.status))throw new StudioError("Bài không sẵn sàng cho QA.",409);
       payload.item=item;payload.digest=draftDigest(db,item.id);payload.media=assertStudioMedia(db,customerId,item.mediaIds,["final"]);

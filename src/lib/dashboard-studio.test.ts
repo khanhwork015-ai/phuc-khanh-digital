@@ -5,7 +5,7 @@ import { migrateFanpageAccess, replaceUserCustomers } from "./fanpage-access.ts"
 import { basicBrandSections, brandFormSchema, brandSectionsFor, countWords, emptyBrandForm, brandFormDiff } from "./studio-schema.ts";
 import { migrateDashboardStudio, getStudioProfile, saveStudioProfile, listStudioBrands,
   createStudioBatch, getStudioBatch, updateStudioDraft, createStudioJob, completeStudioJob,
-  saveQaResult, submitQaDraft, StudioError, draftDigest, activateStudioProfile, missingBrandFields, brandProfileMarkdown, profileVersion, failStudioJob } from "./dashboard-studio.ts";
+  saveQaResult, listStudioJobs, submitQaDraft, StudioError, draftDigest, activateStudioProfile, missingBrandFields, brandProfileMarkdown, profileVersion, failStudioJob } from "./dashboard-studio.ts";
 
 const admin = { id: "admin", username: "admin", role: "ADMIN" as const, customerIds: [] as string[] };
 const mod = { ...admin, id: "mod", username: "mod", role: "MODERATOR" as const, customerIds: ["a"] };
@@ -209,8 +209,12 @@ test("late QA never reopens submitted drafts; duplicate in-flight QA and analysi
   const db=fixture();try{
     const batch=createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId:"a",mode:"manual",prompt:"",posts:[post()],referenceIds:[]});
     const input={requestId:crypto.randomUUID(),customerId:"a",kind:"qa",itemId:batch.items[0].id,prompt:""};
+    assert.throws(()=>createStudioJob(db,admin,input),denied(409));
+    activateStudioProfile(db,admin,"a",saveStudioProfile(db,admin,"a",{revision:0,data:confirmedInternalProfile(db)}).revision);
     createStudioJob(db,admin,input);
     assert.throws(()=>createStudioJob(db,mod,{...input,requestId:crypto.randomUUID()}),denied(409));
+    const listed=listStudioJobs(db,admin,"a")[0] as {kind:string;itemId:string;batchId:string};
+    assert.equal(listed.kind,"qa");assert.equal(listed.itemId,batch.items[0].id);assert.equal(listed.batchId,batch.id);
     db.prepare("UPDATE studio_drafts SET status='in_review' WHERE id=?").run(batch.items[0].id);
     const result={digest:draftDigest(db,batch.items[0].id),checks:["accuracy","language","visuals","brand","originality","rights"].map((key)=>({key,passed:true,evidence:"Source checked"}))};
     assert.throws(()=>saveQaResult(db,admin,batch.items[0].id,result),denied(409));

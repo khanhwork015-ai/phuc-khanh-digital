@@ -70,24 +70,49 @@ export function StudioMediaPicker({customerId,role,selected,onChange,multiple=tr
   </fieldset>;
 }
 const jobLabels:Record<string,string>={created:"Chưa gửi",submitting:"Đang gửi",queued:"Đã xếp hàng",running:"Đang xử lý",unknown:"Chưa xác nhận, cần kiểm tra",completed:"Hoàn tất",failed:"Lỗi"};
-type JobSummary={id:string;kind:string;status:string;error:string;createdAt:string};
+const activeStatuses=["created","submitting","queued","running","unknown"];
+type JobSummary={id:string;kind:string;status:string;error:string;createdAt:string;batchId?:string|null;itemId?:string|null};
+const jobName=(kind:string)=>kind==="brand_analysis"?"Phân tích Brand Kit":kind==="content"?"Viết bài AI":"Kiểm tra QA";
+type JobGroup={key:string;createdAt:string;jobs:JobSummary[]};
+function groupJobs(jobs:JobSummary[]):JobGroup[]{
+  const map=new Map<string,JobGroup>();
+  for(const job of jobs){const key=job.batchId||job.id,g=map.get(key);if(g){g.jobs.push(job);if(job.createdAt<g.createdAt)g.createdAt=job.createdAt;}else map.set(key,{key,createdAt:job.createdAt,jobs:[job]});}
+  return [...map.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+}
+function groupSummary(g:JobGroup){
+  const content=g.jobs.find((j)=>j.kind==="content"),qa=g.jobs.filter((j)=>j.kind==="qa"),single=g.jobs.length===1&&!content&&!qa.length;
+  const failed=g.jobs.filter((j)=>j.status==="failed").length,active=g.jobs.some((j)=>activeStatuses.includes(j.status));
+  const parts:string[]=[];
+  if(content)parts.push("Viết bài: "+(jobLabels[content.status]||content.status));
+  if(qa.length)parts.push("QA: "+qa.filter((j)=>j.status==="completed").length+"/"+qa.length+" xong"+(qa.some((j)=>j.status==="failed")?", "+qa.filter((j)=>j.status==="failed").length+" lỗi":""));
+  if(single)parts.push(jobName(g.jobs[0].kind)+": "+(jobLabels[g.jobs[0].status]||g.jobs[0].status));
+  return {text:parts.join(" · "),failed,active,done:!failed&&!active};
+}
 export function StudioJobs({customerId,refresh,onProposal,onUpdated,onFinished}:{customerId:string;refresh:number;onProposal?:(markdown:string)=>void;onUpdated?:()=>void;onFinished?:()=>void}){
   const studioFetch=useStudioFetch();
-  const [jobs,setJobs]=useState<JobSummary[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(""),[result,setResult]=useState<{markdown?:string;missingFields?:string[];sources?:string[]}|null>(null);
+  const [jobs,setJobs]=useState<JobSummary[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[result,setResult]=useState<{markdown?:string;missingFields?:string[];sources?:string[]}|null>(null);
   const pending=useRef<AbortController|null>(null);
   const load=useCallback(async(signal?:AbortSignal)=>{try{const data=await studioFetch<{jobs:JobSummary[]}>("?view=jobs&customerId="+encodeURIComponent(customerId),undefined,signal);if(!signal?.aborted)setJobs(data.jobs);}catch(e){if(!signal?.aborted)setError((e as Error).message);}},[customerId,studioFetch]);
-  useEffect(()=>{const c=new AbortController();setResult(null);setJobs([]);setError("");setBusy("");void load(c.signal);return()=>{c.abort();pending.current?.abort();};},[load,refresh]);
-  async function check(job:JobSummary){pending.current?.abort();const controller=new AbortController();pending.current=controller;setBusy(job.id);setError("");try{
-    const data=await studioFetch<{job:JobSummary&{result:typeof result}}>("",{action:"refresh_job",id:job.id},controller.signal);
-    if(controller.signal.aborted)return;if(data.job.kind==="brand_analysis"&&data.job.result)setResult(data.job.result);await load(controller.signal);
-    if(controller.signal.aborted)return;onUpdated?.();if(["completed","failed"].includes(data.job.status))onFinished?.();
-  }catch(e){if(!controller.signal.aborted)setError((e as Error).message);}finally{if(!controller.signal.aborted)setBusy("");}}
-  const checkRef=useRef(check);checkRef.current=check;
-  const active=jobs.find((job)=>["queued","running","unknown","submitting"].includes(job.status));
-  useEffect(()=>{if(!active)return;const t=setInterval(()=>{void checkRef.current(active);},10000);return()=>clearInterval(t);},[active?.id,active?.status]);
-  return <section className="space-y-3 rounded-2xl border border-line bg-surface p-4 sm:p-5"><h2 className="text-lg font-semibold">Yêu cầu AI và QA</h2>
-    {!jobs.length&&<p className="text-base text-fg-2">Chưa có yêu cầu. Khi gửi, kết quả được theo dõi bằng mã riêng.</p>}
-    {jobs.map((job)=><div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3"><div className="min-w-0"><p className="text-base">{job.kind==="brand_analysis"?"Phân tích Brand Kit":job.kind==="content"?"Tạo bài AI":"Kiểm tra QA"}: {jobLabels[job.status]||job.status}</p><p className="break-all text-xs text-fg-2">Mã: {job.id}</p>{job.error&&<p className="text-sm text-red-500">{job.error}</p>}</div><button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={()=>void check(job)}>{busy===job.id?<Loader2 size={17} className="animate-spin"/>:<RefreshCw size={17}/>}Kiểm tra kết quả</button></div>)}
+  useEffect(()=>{const c=new AbortController();setResult(null);setJobs([]);setError("");setBusy(false);void load(c.signal);return()=>{c.abort();pending.current?.abort();};},[load,refresh]);
+  const checkAll=useCallback(async(targets:JobSummary[])=>{if(!targets.length)return;pending.current?.abort();const controller=new AbortController();pending.current=controller;setBusy(true);setError("");try{
+    for(const job of targets){const data=await studioFetch<{job:JobSummary&{result:typeof result}}>("",{action:"refresh_job",id:job.id},controller.signal);
+      if(controller.signal.aborted)return;if(data.job.kind==="brand_analysis"&&data.job.result)setResult(data.job.result);
+      if(["completed","failed"].includes(data.job.status))onFinished?.();}
+    await load(controller.signal);if(!controller.signal.aborted)onUpdated?.();
+  }catch(e){if(!controller.signal.aborted)setError((e as Error).message);}finally{if(!controller.signal.aborted)setBusy(false);}},[studioFetch,load,onUpdated,onFinished]);
+  const activeJobs=jobs.filter((j)=>["queued","running","unknown","submitting"].includes(j.status)),activeKey=activeJobs.map((j)=>j.id+j.status).join(",");
+  const checkRef=useRef(checkAll);checkRef.current=checkAll;const activeRef=useRef(activeJobs);activeRef.current=activeJobs;
+  useEffect(()=>{if(!activeKey)return;const t=setInterval(()=>{void checkRef.current(activeRef.current);},10000);return()=>clearInterval(t);},[activeKey]);
+  const groups=groupJobs(jobs).map((g)=>({g,s:groupSummary(g)})),attention=groups.filter((x)=>!x.s.done),history=groups.filter((x)=>x.s.done);
+  const row=(job:JobSummary)=><div key={job.id} className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm"><span>{jobName(job.kind)}: {jobLabels[job.status]||job.status}</span>{job.error&&<span className="w-full text-red-500">{job.error}</span>}</div>;
+  const card=({g,s}:{g:JobGroup;s:ReturnType<typeof groupSummary>})=><details key={g.key} open={!s.done} className="rounded-xl border border-line p-3"><summary className="min-h-9 cursor-pointer text-base"><span className="font-medium">{new Date(g.createdAt).toLocaleString("vi-VN")}</span><span className={"ml-2 "+(s.failed?"text-red-500":"text-fg-2")}>{s.text}</span></summary>
+    <div className="mt-2 space-y-1.5">{g.jobs.map(row)}<details className="text-xs text-fg-2"><summary className="cursor-pointer">Chi tiết</summary>{g.jobs.map((j)=><p key={j.id} className="break-all">{jobName(j.kind)}: {j.id}</p>)}</details></div></details>;
+  return <section className="space-y-3 rounded-2xl border border-line bg-surface p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Tiến độ AI và QA</h2>
+      <button type="button" className={buttonClass} disabled={busy||!activeJobs.length} onClick={()=>void checkAll(activeJobs)}>{busy?<Loader2 size={17} className="animate-spin"/>:<RefreshCw size={17}/>}Làm mới</button></div>
+    {!jobs.length&&<p className="text-base text-fg-2">Chưa có yêu cầu. Khi gửi, tiến độ tự cập nhật ở đây.</p>}
+    {jobs.length>0&&!attention.length&&<p className="text-base text-fg-2">Không có việc nào đang chạy hoặc lỗi.</p>}
+    {attention.map(card)}
+    {history.length>0&&<details className="rounded-xl border border-line p-3"><summary className="min-h-9 cursor-pointer text-base text-fg-2">Lịch sử ({history.length} đợt đã xong)</summary><div className="mt-2 space-y-2">{history.slice(0,5).map(card)}{history.length>5&&<p className="text-xs text-fg-2">Chỉ hiện 5 đợt gần nhất.</p>}</div></details>}
     {result?.markdown&&<div className="space-y-3 rounded-xl border border-accent/40 p-4"><h3 className="font-semibold">Đề xuất của Cộng sự</h3><pre className="max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{result.markdown}</pre>{Boolean(result.missingFields?.length)&&<ul className="list-inside list-disc text-base text-fg-2">{result.missingFields!.map((field,i)=><li key={i}>{field}</li>)}</ul>}{result.sources?.length?<p className="whitespace-pre-wrap text-sm text-fg-2">Nguồn: {result.sources.join("\n")}</p>:null}{onProposal&&<button type="button" className={buttonClass} onClick={()=>onProposal(result.markdown!)}>Đưa vào bản nháp để chỉnh sửa</button>}</div>}
     <StudioMessage error={error}/>
   </section>;
