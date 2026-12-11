@@ -64,6 +64,45 @@ async function autoSubmitAfterQa(db:DatabaseSync,actor:StudioActor,itemId:string
   }catch{/* giữ ở trạng thái đạt QA để gửi thủ công */}
 }
 
+async function refreshStudioJob(db:DatabaseSync,actor:StudioActor,job:ReturnType<typeof getStudioJob>){
+    if(job.status==="completed" || job.status==="failed")return;
+    const result=await runStudioBridge({action:"status",job,actor:actor.username,mediaRoot:studioMediaRoot()});
+    if(!result.ok)throw new StudioError(result.message||"Chưa đọc được tiến độ.",503);
+    if(result.status==="failed")failStudioJob(db,actor,job.id,result.message||"Cộng sự không hoàn thành yêu cầu.");
+    else if(result.status==="running")db.prepare("UPDATE studio_jobs SET status='running' WHERE id=? AND status IN ('submitting','queued','unknown','running')").run(job.id);
+    else if(result.status==="completed"){
+      let output=result.result;
+      if(job.kind==="content"){
+        const parsed=z.object({items:z.array(z.union([z.object({id:z.string().uuid(),error:z.string().max(1000)}).strict(),z.object({id:z.string().uuid(),title:z.string().max(240),caption:z.string().max(20000),images:z.array(z.string().max(1000)).max(10)}).strict()])).min(1).max(30)}).strict().parse(output);
+        const expected=(job.payload.items as Array<{id:string}>).map((i)=>i.id);
+        if(parsed.items.length!==expected.length || new Set(parsed.items.map((i)=>i.id)).size!==expected.length || parsed.items.some((i)=>!expected.includes(i.id)))throw new StudioError("Kết quả sai mã bài đã giao.",409);
+        const customer=studioCustomer(db,actor,job.customerId),items=[];
+        for(const item of parsed.items){if("error" in item)items.push(item);else{const mediaIds:string[]=[];for(const file of item.images)mediaIds.push((await importStudioImage(db,actor,customer,file)).id);items.push({id:item.id,title:item.title,caption:item.caption,mediaIds});}}
+        output={items};
+      }
+      try{completeStudioJob(db,actor,job.id,output);}catch(error){
+        if(error instanceof z.ZodError || error instanceof StudioError && [400,409].includes(error.status))failStudioJob(db,actor,job.id,"Kết quả không còn khớp bài đã giao. Cần kiểm tra và gửi yêu cầu mới.");
+        throw error;
+      }
+      if(job.kind==="content")await autoQaAfterContent(db,actor,job);
+      else if(job.kind==="qa")await autoSubmitAfterQa(db,actor,String(job.payload.itemId));
+    }
+}
+
+// Chạy nền trên server: tự cập nhật mọi việc AI/QA đang chờ để luồng tạo bài -> QA -> sửa -> gửi duyệt không phụ thuộc việc có ai đang mở trang.
+const systemActor:StudioActor={id:"system",username:"studio-auto",role:"ADMIN",customerIds:[]};
+let sweeping=false;
+export async function sweepStudioJobs(){
+  if(sweeping)return;sweeping=true;
+  try{
+    const db=getSqliteDb();
+    const rows=db.prepare("SELECT id FROM studio_jobs WHERE status IN ('queued','running','unknown') AND kind IN ('content','qa') AND created_at>? ORDER BY created_at LIMIT 30").all(new Date(Date.now()-86400000).toISOString()) as Array<{id:string}>;
+    for(const row of rows){try{await refreshStudioJob(db,systemActor,getStudioJob(db,systemActor,row.id));}catch{/* việc này thử lại ở lượt sau */}}
+    // Bài còn ở bản nháp mà chưa có việc QA nào (ví dụ lần xếp QA trước bị lỗi): xếp lại QA tự động.
+    const stuck=db.prepare("SELECT d.id,b.customer_id AS customerId FROM studio_drafts d JOIN studio_batches b ON b.id=d.batch_id WHERE b.mode='ai' AND d.status='draft' AND d.updated_at<? AND NOT EXISTS(SELECT 1 FROM studio_jobs j WHERE j.kind='qa' AND json_extract(j.payload,'$.itemId')=d.id AND j.status IN ('created','submitting','queued','running','unknown')) AND (SELECT count(*) FROM studio_jobs j2 WHERE j2.kind='qa' AND json_extract(j2.payload,'$.itemId')=d.id)<3 LIMIT 10").all(new Date(Date.now()-60000).toISOString()) as Array<{id:string;customerId:string}>;
+    for(const d of stuck){try{await queueStudioJob(db,systemActor,{requestId:crypto.randomUUID(),customerId:d.customerId,kind:"qa",itemId:d.id,prompt:""});}catch{/* thiếu điều kiện: bỏ qua */}}
+  }finally{sweeping=false;}
+}
 function allowedJob(kind:StudioKind,job:{kind:string}){if((kind==="brand")!==(job.kind==="brand_analysis"))throw new StudioError("Không tìm thấy yêu cầu trên cổng này.",404);}
 function syncMarkdown(profile:StudioProfile){return brandProfileMarkdown({...profile.data,importedGuideline:""},profile.activeRevision!);}
 async function autoAttachBrandMedia(db:DatabaseSync,actor:StudioActor,customer:ReturnType<typeof studioCustomer>,data:BrandForm,brandKitText:string){
@@ -231,28 +270,7 @@ export async function handleStudioPost(req:Request,kind:StudioKind){try{
   if(action==="refresh_job"){
     const inputId=z.object({id:z.string().uuid()}).strict().parse(input),job=getStudioJob(db,actor,inputId.id);
     allowedJob(kind,job);
-    if(job.status==="completed" || job.status==="failed")return studioJson({job});
-    const result=await runStudioBridge({action:"status",job,actor:actor.username,mediaRoot:studioMediaRoot()});
-    if(!result.ok)throw new StudioError(result.message||"Chưa đọc được tiến độ.",503);
-    if(result.status==="failed")failStudioJob(db,actor,job.id,result.message||"Cộng sự không hoàn thành yêu cầu.");
-    else if(result.status==="running")db.prepare("UPDATE studio_jobs SET status='running' WHERE id=? AND status IN ('submitting','queued','unknown','running')").run(job.id);
-    else if(result.status==="completed"){
-      let output=result.result;
-      if(job.kind==="content"){
-        const parsed=z.object({items:z.array(z.union([z.object({id:z.string().uuid(),error:z.string().max(1000)}).strict(),z.object({id:z.string().uuid(),title:z.string().max(240),caption:z.string().max(20000),images:z.array(z.string().max(1000)).max(10)}).strict()])).min(1).max(30)}).strict().parse(output);
-        const expected=(job.payload.items as Array<{id:string}>).map((i)=>i.id);
-        if(parsed.items.length!==expected.length || new Set(parsed.items.map((i)=>i.id)).size!==expected.length || parsed.items.some((i)=>!expected.includes(i.id)))throw new StudioError("Kết quả sai mã bài đã giao.",409);
-        const customer=studioCustomer(db,actor,job.customerId),items=[];
-        for(const item of parsed.items){if("error" in item)items.push(item);else{const mediaIds:string[]=[];for(const file of item.images)mediaIds.push((await importStudioImage(db,actor,customer,file)).id);items.push({id:item.id,title:item.title,caption:item.caption,mediaIds});}}
-        output={items};
-      }
-      try{completeStudioJob(db,actor,job.id,output);}catch(error){
-        if(error instanceof z.ZodError || error instanceof StudioError && [400,409].includes(error.status))failStudioJob(db,actor,job.id,"Kết quả không còn khớp bài đã giao. Cần kiểm tra và gửi yêu cầu mới.");
-        throw error;
-      }
-      if(job.kind==="content")await autoQaAfterContent(db,actor,job);
-      else if(job.kind==="qa")await autoSubmitAfterQa(db,actor,String(job.payload.itemId));
-    }
+    await refreshStudioJob(db,actor,job);
     return studioJson({job:getStudioJob(db,actor,job.id)});
   }
   if(action==="submit_review"){
