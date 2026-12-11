@@ -243,6 +243,19 @@ class StudioBridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):execute(self.engine,{"action":"sync","actor":"admin","customerId":"a","brandSlug":"brand","revision":1,"expectedHash":before,"markdown":"Basic","mergeSource":True})
         self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),before)
 
+    def test_content_routes_to_brand_crm_agent_when_present(self):
+        request=self.job("content")
+        execute(self.engine,request)
+        self.assertEqual(self.engine._post_javis.call_args[0][1]["agent"],"brain-agency-manager")
+        (self.root/"agents").mkdir()
+        (self.root/"agents/crm-brand.md").write_text("Brand Agent",encoding="utf-8")
+        (self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"submission.json").unlink()
+        execute(self.engine,request)
+        self.assertEqual(self.engine._post_javis.call_args[0][1]["agent"],"crm-brand")
+        from studio_bridge import agent_for_job
+        self.assertEqual(agent_for_job(self.root,"qa","brand"),"cs-qa-approval")
+        self.assertEqual(agent_for_job(self.root,"brand_analysis","brand"),"cs-brand-analyst")
+
 
 
 class LayoutRuleTests(unittest.TestCase):
