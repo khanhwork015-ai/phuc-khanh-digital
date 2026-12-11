@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 /** Avatar chọn trong Brand Kit (bản đang dùng, nếu chưa có thì bản mới nhất). Trả về id ảnh hoặc null. */
 export function brandKitAvatarId(db: DatabaseSync, customerId: string): string | null {
+  try {
   const p = db.prepare("SELECT active_revision AS a, revision AS r FROM studio_profiles WHERE customer_id=?").get(customerId) as { a: number | null; r: number } | undefined;
   if (!p) return null;
   const row = db.prepare("SELECT data FROM studio_profile_versions WHERE customer_id=? AND revision=?").get(customerId, p.a ?? p.r) as { data: string } | undefined;
@@ -14,6 +15,7 @@ export function brandKitAvatarId(db: DatabaseSync, customerId: string): string |
     }
   } catch {}
   return null;
+  } catch { return null; }
 }
 
 export function brandKitAvatarUrl(db: DatabaseSync, customerId: string): string | null {
