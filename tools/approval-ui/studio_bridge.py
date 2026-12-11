@@ -144,8 +144,9 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "Use activeAssets for logos and brand identity. proposedAssets are draft material and must never replace activeAssets without confirmation. "
             "Produce exactly these item IDs: " + canonical([item["id"] for item in payload["items"]]) + ". "
             "Create original captions and brand-specific images, use supplied references in their declared roles, "
-            "and export final images at exactly 1200x1200, 960x1200, 1080x1350 or 1200x800 pixels. "
-            "Choose the size that fits the confirmed brand brief and use one size per post. "
+            "and export final images at exactly these pixel sizes by post layout: 1 image = 1 long image (960x1200 or 1080x1350); "
+            "2 images = 2 long images of the same size; 3 or 4 images = image 1 long (960x1200, 1080x1350 or 1200x800) then the rest square 1200x1200; "
+            "more than 4 images = the first 4 follow the 4-image layout, later images may be any allowed size (1200x1200, 960x1200, 1080x1350, 1200x800). "
             "Preserve proportions and safe logo placement; verify actual file dimensions before returning paths. "
             "Run clean_before_post.py on new AI images after logo composition and final export. Never alter a reference original. "
             "Return {items:[{id,title,caption,images:[brain-relative image paths]} or {id,error}]}. "
@@ -211,6 +212,38 @@ def queue_job(engine, db, actor, job, payload, db_path):
     return result
 
 
+LONG_PORTRAIT = {(960,1200),(1080,1350),(800,1200),(1280,1920)}
+LONG_LANDSCAPE = {(1200,800),(1920,1280)}
+SQUARE = {(1200,1200),(1920,1920)}
+
+
+def layout_failures(paths):
+    """Bố cục ảnh Facebook: 1 ảnh = 1 ảnh dài; 2 ảnh = 2 ảnh dài; 3-4 ảnh = ảnh 1 dài + còn lại vuông; >4 ảnh = 4 ảnh đầu theo bố cục 4, ảnh sau tuỳ ý (kích thước hợp lệ)."""
+    sizes = []
+    for path in paths:
+        with Image.open(path) as image:
+            image.verify()
+        with Image.open(path) as image:
+            sizes.append(image.size)
+    anywhere = LONG_PORTRAIT | LONG_LANDSCAPE | SQUARE
+    errors = []
+    if any(size not in anywhere for size in sizes):
+        errors.append("Ảnh chưa đúng kích thước Facebook đã chốt.")
+    count = len(sizes)
+    if count == 1 and sizes[0] not in LONG_PORTRAIT:
+        errors.append("Bài 1 ảnh phải dùng 1 ảnh dài (960x1200 hoặc 1080x1350).")
+    elif count == 2 and any(size not in LONG_PORTRAIT for size in sizes):
+        errors.append("Bài 2 ảnh phải dùng 2 ảnh dài, cùng kích thước dọc.")
+    elif count == 2 and sizes[0] != sizes[1]:
+        errors.append("Bài 2 ảnh phải dùng 2 ảnh dài cùng kích thước.")
+    elif count >= 3:
+        if sizes[0] not in LONG_PORTRAIT | LONG_LANDSCAPE:
+            errors.append("Ảnh đầu tiên phải là ảnh dài.")
+        if any(size not in SQUARE for size in sizes[1:min(count, 4)]):
+            errors.append("Ảnh 2 đến 4 phải là ảnh vuông (1200x1200).")
+    return errors
+
+
 def deterministic_qa(engine, db, actor, item_id, db_path, directory):
     draft, customer = draft_for(db, actor, item_id)
     revision, profile = active_profile(db, customer["id"])
@@ -220,17 +253,7 @@ def deterministic_qa(engine, db, actor, item_id, db_path, directory):
     failures = {key:[] for key in QA_KEYS}
     if len(assets) < int(profile["minImages"]):
         failures["visuals"].append("Chưa đủ số ảnh tối thiểu của Brand.")
-    sizes = {(1200,1200),(960,1200),(1080,1350),(1200,800)}
-    actual_sizes = set()
-    for asset in assets:
-        with Image.open(asset["path"]) as image:
-            image.verify()
-        with Image.open(asset["path"]) as image:
-            actual_sizes.add(image.size)
-            if image.size not in sizes:
-                failures["visuals"].append("Ảnh chưa đúng kích thước Facebook đã chốt.")
-    if len(actual_sizes) > 1:
-        failures["visuals"].append("Các ảnh trong bài chưa đồng bộ tỷ lệ/kích thước.")
+    failures["visuals"].extend(layout_failures([asset["path"] for asset in assets]))
     if not draft["title"].strip() or not draft["caption"].strip():
         failures["language"].append("Thiếu tiêu đề hoặc caption.")
     for phrase in re.split(r"[\n,;]+", profile.get("forbiddenWords", "")):
