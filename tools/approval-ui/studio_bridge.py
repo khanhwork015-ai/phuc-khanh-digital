@@ -159,8 +159,9 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "Produce exactly these item IDs: " + canonical([item["id"] for item in payload["items"]]) + ". "
             "Create original captions and brand-specific images, use supplied references in their declared roles, "
             "and export final images at exactly these pixel sizes by post layout: 1 image = 1 long image (960x1200 or 1080x1350); "
-            "2 images = 2 long images of the same size; 3 or 4 images = image 1 long (960x1200, 1080x1350 or 1200x800) then the rest square 1200x1200; "
-            "more than 4 images = the first 4 follow the 4-image layout, later images may be any allowed size (1200x1200, 960x1200, 1080x1350, 1200x800). "
+            "2 images = 2 long images of the same size; 3 images = image 1 long (960x1200, 1080x1350 or 1200x800) then 2 square 1200x1200; "
+            "4 images = either image 1 long + 3 square 1200x1200, or 4 square 1200x1200; "
+            "more than 4 images = the first 4 follow the 4-image layout (1 long + 3 square, or 4 square), later images may be any allowed size (1200x1200, 960x1200, 1080x1350, 1200x800). "
             "Preserve proportions; verify actual file dimensions before returning paths. "
             "EVERY final image, both AI-made and supplied photos, must carry the brand logo taken ONLY from logoAssets (role logo_light for light areas, logo_dark for dark areas, whichever reads better on that image). "
             "NEVER composite the 'avatar' role onto images: it has a solid coloured background and is only the profile picture. If logoAssets is empty, use the avatar only as a last resort and say so in the item note. "
@@ -176,7 +177,7 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
         "Review the exact caption and actual image pixels with cs-qa-approval's six-criterion SOP. "
         "Check confirmed facts, language, dimensions/layout, logo/palette, plagiarism/forbidden words, "
         "rights/private information and face policy. Do not modify the draft or images. "
-        "Image dimensions and layout are decided by the machine check (1 long portrait; 2 long portraits; 3-4 images = 1 long + squares); "
+        "Image dimensions and layout are decided by the machine check (1 long portrait; 2 long portraits; 3 images = 1 long + 2 squares; 4+ images = 1 long + 3 squares or 4 squares); "
         "do not fail 'visuals' for size or ratio, and ignore older size tables in other documents such as chuan-anh-facebook-2026.md. "
         "The logo must be visibly attached to every image (supplied photos too); fail 'brand' if an image has no logo. Its exact placement is not otherwise judged. "
         "Images supplied or uploaded for this post are already confirmed by the team: do NOT ask for proof of ownership, source or licence; "
@@ -247,7 +248,7 @@ SQUARE = {(1200,1200),(1920,1920)}
 
 
 def layout_failures(paths):
-    """Bố cục ảnh Facebook: 1 ảnh = 1 ảnh dài; 2 ảnh = 2 ảnh dài; 3-4 ảnh = ảnh 1 dài + còn lại vuông; >4 ảnh = 4 ảnh đầu theo bố cục 4, ảnh sau tuỳ ý (kích thước hợp lệ)."""
+    """Bố cục ảnh Facebook: 1 ảnh = 1 ảnh dài; 2 ảnh = 2 ảnh dài; 3 ảnh = 1 dài + 2 vuông; 4 ảnh = (1 dài + 3 vuông) hoặc (4 vuông); >4 ảnh = 4 ảnh đầu theo bố cục 4, ảnh sau tuỳ ý."""
     sizes = []
     for path in paths:
         with Image.open(path) as image:
@@ -265,10 +266,15 @@ def layout_failures(paths):
         errors.append("Bài 2 ảnh phải dùng 2 ảnh dài, cùng kích thước dọc.")
     elif count == 2 and sizes[0] != sizes[1]:
         errors.append("Bài 2 ảnh phải dùng 2 ảnh dài cùng kích thước.")
-    elif count >= 3:
+    elif count == 3:
         if sizes[0] not in LONG_PORTRAIT | LONG_LANDSCAPE:
             errors.append("Ảnh đầu tiên phải là ảnh dài.")
-        if any(size not in SQUARE for size in sizes[1:min(count, 4)]):
+        if any(size not in SQUARE for size in sizes[1:3]):
+            errors.append("Ảnh 2 và 3 phải là ảnh vuông (1200x1200).")
+    elif count >= 4:
+        if sizes[0] not in LONG_PORTRAIT | LONG_LANDSCAPE | SQUARE:
+            errors.append("Ảnh đầu tiên phải là ảnh dài hoặc ảnh vuông (với bố cục 4 ảnh vuông).")
+        if any(size not in SQUARE for size in sizes[1:4]):
             errors.append("Ảnh 2 đến 4 phải là ảnh vuông (1200x1200).")
     return errors
 
