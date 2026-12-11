@@ -82,6 +82,9 @@ export function StudioJobs({customerId,refresh,onProposal,onUpdated,onFinished}:
     if(controller.signal.aborted)return;if(data.job.kind==="brand_analysis"&&data.job.result)setResult(data.job.result);await load(controller.signal);
     if(controller.signal.aborted)return;onUpdated?.();if(["completed","failed"].includes(data.job.status))onFinished?.();
   }catch(e){if(!controller.signal.aborted)setError((e as Error).message);}finally{if(!controller.signal.aborted)setBusy("");}}
+  const checkRef=useRef(check);checkRef.current=check;
+  const active=jobs.find((job)=>["queued","running","unknown","submitting"].includes(job.status));
+  useEffect(()=>{if(!active)return;const t=setInterval(()=>{void checkRef.current(active);},10000);return()=>clearInterval(t);},[active?.id,active?.status]);
   return <section className="space-y-3 rounded-2xl border border-line bg-surface p-4 sm:p-5"><h2 className="text-lg font-semibold">Yêu cầu AI và QA</h2>
     {!jobs.length&&<p className="text-base text-fg-2">Chưa có yêu cầu. Khi gửi, kết quả được theo dõi bằng mã riêng.</p>}
     {jobs.map((job)=><div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3"><div className="min-w-0"><p className="text-base">{job.kind==="brand_analysis"?"Phân tích Brand Kit":job.kind==="content"?"Tạo bài AI":"Kiểm tra QA"}: {jobLabels[job.status]||job.status}</p><p className="break-all text-xs text-fg-2">Mã: {job.id}</p>{job.error&&<p className="text-sm text-red-500">{job.error}</p>}</div><button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={()=>void check(job)}>{busy===job.id?<Loader2 size={17} className="animate-spin"/>:<RefreshCw size={17}/>}Kiểm tra kết quả</button></div>)}

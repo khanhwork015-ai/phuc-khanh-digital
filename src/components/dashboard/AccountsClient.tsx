@@ -29,6 +29,17 @@ type CustomerOption = {
   businessName: string;
 };
 
+const ACCOUNT_GROUPS: ReadonlyArray<{
+  role: UserRole;
+  title: string;
+  description: string;
+}> = [
+  { role: "ADMIN", title: "Admin", description: "Toàn quyền quản trị hệ thống" },
+  { role: "DIRECTOR", title: "Ban lãnh đạo", description: "Xem toàn bộ, thao tác Brand được cấp" },
+  { role: "MODERATOR", title: "Mod", description: "Xem toàn bộ, thao tác Brand được cấp" },
+  { role: "CUSTOMER", title: "Khách hàng", description: "Xem và duyệt nội dung Fanpage được gán" },
+];
+
 export function AccountsClient({
   canEdit = false,
   currentUserId,
@@ -320,142 +331,167 @@ export function AccountsClient({
           ))}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface/80">
-          <div className="lg:min-w-[940px]">
-            <div
-              className={
-                canEdit
-                  ? "hidden border-b border-line bg-canvas/50 px-5 py-3 text-[11px] font-mono uppercase tracking-[0.12em] text-fg-3 lg:grid lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px_368px] lg:items-center lg:gap-3"
-                  : "hidden border-b border-line bg-canvas/50 px-5 py-3 text-[11px] font-mono uppercase tracking-[0.12em] text-fg-3 lg:grid lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px] lg:items-center lg:gap-3"
-              }
-            >
-              <span>Tài khoản</span>
-              <span>Vai trò</span>
-              <span>Trạng thái</span>
-              <span>Mã PIN</span>
-              {canEdit && <span className="text-right">Thao tác</span>}
-            </div>
-
-            <div className="divide-y divide-line">
-              {accounts.map((acc, idx) => (
-                <m.div
-                  key={acc.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.15), ease: easeOutExpo }}
-                  className={
-                    canEdit
-                      ? "grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-canvas/30 lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px_368px] lg:items-center lg:gap-3 lg:px-5"
-                      : "grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-canvas/30 lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px] lg:items-center lg:gap-3 lg:px-5"
-                  }
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-fg">{acc.username}</p>
-                    <p className="truncate text-xs text-fg-3">
-                      {acc.customers.length > 0
-                        ? `${acc.customers.length} Fanpage: ${acc.customers.map((page) => page.businessName).join(", ")}`
-                        : "Tài khoản nội bộ"}
-                    </p>
+        <div className="space-y-6">
+          {ACCOUNT_GROUPS.map((group) => {
+            const groupAccounts = accounts.filter((acc) => acc.role === group.role);
+            return (
+              <section key={group.role} className="space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-base font-semibold text-fg">{group.title}</h2>
+                    <span className="text-xs text-fg-3">{group.description}</span>
                   </div>
+                  <span className="rounded-lg border border-line bg-surface px-2.5 py-0.5 font-mono text-[11px] text-fg-2">
+                    {groupAccounts.length} tài khoản
+                  </span>
+                </div>
 
-                  <div>
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-accent">
-                      <Shield size={11} />
-                      {roleLabels[acc.role] ?? acc.role}
-                    </span>
-                    {canEdit && acc.id !== currentUserId && (
-                      <button type="button" onClick={() => {
-                        setPermissionsTarget(acc); setPermissionRole(acc.role);
-                        setPermissionCustomerIds(acc.customerIds); setPermissionsError(null);
-                      }} className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs text-fg-2 hover:border-line-strong hover:text-fg">
-                        <Shield size={12} />Phân quyền
-                      </button>
+                <div className="overflow-x-auto rounded-2xl border border-line bg-surface/80">
+                  <div className="lg:min-w-[940px]">
+                    <div
+                      className={
+                        canEdit
+                          ? "hidden border-b border-line bg-canvas/50 px-5 py-3 text-[11px] font-mono uppercase tracking-[0.12em] text-fg-3 lg:grid lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px_368px] lg:items-center lg:gap-3"
+                          : "hidden border-b border-line bg-canvas/50 px-5 py-3 text-[11px] font-mono uppercase tracking-[0.12em] text-fg-3 lg:grid lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px] lg:items-center lg:gap-3"
+                      }
+                    >
+                      <span>Tài khoản</span>
+                      <span>Vai trò</span>
+                      <span>Trạng thái</span>
+                      <span>Mã PIN</span>
+                      {canEdit && <span className="text-right">Thao tác</span>}
+                    </div>
+
+                    {groupAccounts.length === 0 ? (
+                      <div className="px-5 py-6 text-center text-xs text-fg-3">
+                        Chưa có tài khoản nào trong nhóm {group.title}.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-line">
+                        {groupAccounts.map((acc, idx) => (
+                          <m.div
+                            key={acc.id}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.15), ease: easeOutExpo }}
+                            className={
+                              canEdit
+                                ? "grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-canvas/30 lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px_368px] lg:items-center lg:gap-3 lg:px-5"
+                                : "grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-canvas/30 lg:grid-cols-[minmax(150px,1.3fr)_minmax(180px,1.2fr)_120px_108px] lg:items-center lg:gap-3 lg:px-5"
+                            }
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-fg">{acc.username}</p>
+                              <p className="truncate text-xs text-fg-3">
+                                {acc.customers.length > 0
+                                  ? `${acc.customers.length} Fanpage: ${acc.customers.map((page) => page.businessName).join(", ")}`
+                                  : "Tài khoản nội bộ"}
+                              </p>
+                            </div>
+
+                            <div>
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-accent">
+                                <Shield size={11} />
+                                {roleLabels[acc.role] ?? acc.role}
+                              </span>
+                              {canEdit && acc.id !== currentUserId && (
+                                <button type="button" onClick={() => {
+                                  setPermissionsTarget(acc); setPermissionRole(acc.role);
+                                  setPermissionCustomerIds(acc.customerIds); setPermissionsError(null);
+                                }} className="mt-2 flex min-h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-xs text-fg-2 hover:border-line-strong hover:text-fg">
+                                  <Shield size={12} />Phân quyền
+                                </button>
+                              )}
+                            </div>
+
+                            <div>
+                              <span
+                                className={
+                                  acc.isActive
+                                    ? "inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300"
+                                    : "inline-flex items-center rounded-lg bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300"
+                                }
+                              >
+                                {acc.isActive ? "Đang hoạt động" : "Đã khóa"}
+                              </span>
+                            </div>
+
+                            <div>
+                              <span
+                                className={
+                                  acc.hasPin
+                                    ? "inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-fg-2"
+                                    : "inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-fg-3"
+                                }
+                              >
+                                {acc.hasPin ? "Đã đặt PIN" : "Chưa đặt PIN"}
+                              </span>
+                            </div>
+
+                            {canEdit && (
+                              <div className="flex flex-wrap items-center gap-2 lg:grid lg:grid-cols-[114px_104px_92px_36px] lg:items-center lg:gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setResetTarget(acc);
+                                    setCurrentPassword("");
+                                    setNewPassword("");
+                                  }}
+                                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg hover:border-line-strong"
+                                >
+                                  <KeyRound size={13} />
+                                  <span>Đổi mật khẩu</span>
+                                </button>
+
+                                {acc.hasPin ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => requestResetPin(acc)}
+                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg"
+                                  >
+                                    <RotateCcw size={13} />
+                                    <span>Đặt lại PIN</span>
+                                  </button>
+                                ) : (
+                                  <span className="hidden lg:block" aria-hidden />
+                                )}
+
+                                {acc.role !== "ADMIN" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => requestToggleActive(acc)}
+                                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg"
+                                  >
+                                    {acc.isActive ? <Lock size={13} /> : <Unlock size={13} />}
+                                    <span>{acc.isActive ? "Khóa" : "Mở khóa"}</span>
+                                  </button>
+                                ) : (
+                                  <span className="hidden lg:block" aria-hidden />
+                                )}
+
+                                {acc.id !== currentUserId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => requestDeleteAccount(acc)}
+                                    aria-label={`Xóa tài khoản ${acc.username}`}
+                                    className="inline-flex size-9 items-center justify-center rounded-xl border border-line text-fg-3 transition-colors hover:border-red-500/40 hover:text-red-400"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                ) : (
+                                  <span className="hidden lg:block" aria-hidden />
+                                )}
+                              </div>
+                            )}
+                          </m.div>
+                        ))}
+                      </div>
                     )}
                   </div>
-
-                  <div>
-                    <span
-                      className={
-                        acc.isActive
-                          ? "inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300"
-                          : "inline-flex items-center rounded-lg bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300"
-                      }
-                    >
-                      {acc.isActive ? "Đang hoạt động" : "Đã khóa"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span
-                      className={
-                        acc.hasPin
-                          ? "inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-fg-2"
-                          : "inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-fg-3"
-                      }
-                    >
-                      {acc.hasPin ? "Đã đặt PIN" : "Chưa đặt PIN"}
-                    </span>
-                  </div>
-
-                  {canEdit && (
-                    <div className="flex flex-wrap items-center gap-2 lg:grid lg:grid-cols-[114px_104px_92px_36px] lg:items-center lg:gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setResetTarget(acc);
-                          setCurrentPassword("");
-                          setNewPassword("");
-                        }}
-                        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg hover:border-line-strong"
-                      >
-                        <KeyRound size={13} />
-                        <span>Đổi mật khẩu</span>
-                      </button>
-
-                      {acc.hasPin ? (
-                        <button
-                          type="button"
-                          onClick={() => requestResetPin(acc)}
-                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg"
-                        >
-                          <RotateCcw size={13} />
-                          <span>Đặt lại PIN</span>
-                        </button>
-                      ) : (
-                        <span className="hidden lg:block" aria-hidden />
-                      )}
-
-                      {acc.role !== "ADMIN" ? (
-                        <button
-                          type="button"
-                          onClick={() => requestToggleActive(acc)}
-                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-line bg-elevated px-2.5 text-xs font-medium text-fg-2 hover:border-line-strong hover:text-fg"
-                        >
-                          {acc.isActive ? <Lock size={13} /> : <Unlock size={13} />}
-                          <span>{acc.isActive ? "Khóa" : "Mở khóa"}</span>
-                        </button>
-                      ) : (
-                        <span className="hidden lg:block" aria-hidden />
-                      )}
-
-                      {acc.id !== currentUserId ? (
-                        <button
-                          type="button"
-                          onClick={() => requestDeleteAccount(acc)}
-                          aria-label={`Xóa tài khoản ${acc.username}`}
-                          className="inline-flex size-9 items-center justify-center rounded-xl border border-line text-fg-3 transition-colors hover:border-red-500/40 hover:text-red-400"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      ) : (
-                        <span className="hidden lg:block" aria-hidden />
-                      )}
-                    </div>
-                  )}
-                </m.div>
-              ))}
-            </div>
-          </div>
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 

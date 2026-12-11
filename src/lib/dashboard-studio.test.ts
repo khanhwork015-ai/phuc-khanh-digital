@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { migrateFanpageAccess, replaceUserCustomers } from "./fanpage-access.ts";
-import { brandFormSchema, brandSectionsFor, countWords, emptyBrandForm, brandFormDiff } from "./studio-schema.ts";
+import { basicBrandSections, brandFormSchema, brandSectionsFor, countWords, emptyBrandForm, brandFormDiff } from "./studio-schema.ts";
 import { migrateDashboardStudio, getStudioProfile, saveStudioProfile, listStudioBrands,
   createStudioBatch, getStudioBatch, updateStudioDraft, createStudioJob, completeStudioJob,
   saveQaResult, submitQaDraft, StudioError, draftDigest, activateStudioProfile, missingBrandFields, brandProfileMarkdown, profileVersion, failStudioJob } from "./dashboard-studio.ts";
@@ -92,6 +92,8 @@ test("legacy profile versions default to customer without writing over existing 
     assert.deepEqual(brandFormDiff(history,current.data),[]);
     const fields=brandSectionsFor(current.data).flatMap((s)=>s.fields.map((f)=>f.key));
     assert.ok(fields.includes("contractMonths"));assert.equal(fields.includes("postingPlan"),false);
+    const basicFields=basicBrandSections(current.data).flatMap((s)=>s.fields.map((f)=>f.key));
+    assert.equal(basicFields.includes("contractMonths"),false);assert.equal(basicFields.includes("postsPerMonth"),false);
   }finally{db.close();}
 });
 
@@ -102,6 +104,8 @@ test("word limit is shared, preserves raw notes, and rejects 10001 words or inva
   assert.equal(brandFormSchema.safeParse({...emptyBrandForm(),internalNotes:notes+" dư"}).success,false);
   assert.equal(brandFormSchema.safeParse({...emptyBrandForm(),primaryColor:"red"}).success,false);
   assert.equal(brandFormSchema.safeParse({...emptyBrandForm(),website:"javascript:alert(1)"}).success,false);
+  assert.equal(brandFormSchema.safeParse({...emptyBrandForm(),fanpageUrl:"https://www.facebook.com/a\nhttps://www.facebook.com/b"}).success,true);
+  assert.equal(brandFormSchema.safeParse({...emptyBrandForm(),fanpageUrl:"https://www.facebook.com/a\njavascript:alert(1)"}).success,false);
 });
 
 test("migration is additive/idempotent, prefill preserves legacy records and scoped privacy", () => {

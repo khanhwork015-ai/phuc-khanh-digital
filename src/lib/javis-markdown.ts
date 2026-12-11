@@ -295,6 +295,87 @@ function pickMarkdownField(text: string, patterns: RegExp[], headingPatterns?: R
   return null;
 }
 
+export function parseFrontmatterMap(text: string): { meta: Record<string, string | string[]>; body: string } {
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) return { meta: {}, body: text };
+  const meta: Record<string, string | string[]> = {};
+  const lines = match[1].split(/\r?\n/);
+  let currentListKey = "";
+  for (const raw of lines) {
+    const listItem = raw.match(/^\s*-\s+(.*)$/);
+    if (listItem && currentListKey) {
+      const val = listItem[1].trim().replace(/^["']|["']$/g, "");
+      if (val) {
+        const existing = meta[currentListKey];
+        if (Array.isArray(existing)) existing.push(val);
+        else meta[currentListKey] = [val];
+      }
+      continue;
+    }
+    const kv = raw.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
+    if (!kv) {
+      currentListKey = "";
+      continue;
+    }
+    const key = kv[1].trim();
+    const rawVal = kv[2].trim();
+    if (!rawVal) {
+      meta[key] = [];
+      currentListKey = key;
+    } else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+      currentListKey = "";
+      try {
+        const parsed = JSON.parse(rawVal);
+        if (Array.isArray(parsed)) {
+          meta[key] = parsed.map((v) => String(v).trim()).filter(Boolean);
+          continue;
+        }
+      } catch { /* fallback below */ }
+      meta[key] = rawVal
+        .slice(1, -1)
+        .split(",")
+        .map((v) => v.trim().replace(/^["']|["']$/g, ""))
+        .filter(Boolean);
+    } else {
+      currentListKey = "";
+      meta[key] = rawVal.replace(/^["']|["']$/g, "");
+    }
+  }
+  return { meta, body: match[2] };
+}
+
+function collectBulletField(text: string, labelPatterns: RegExp[]): string | null {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const bulletIndent = raw.match(/^(\s*)(?:[-*]|\d+\.)\s+/)?.[1]?.length ?? -1;
+    const clean = cleanMarkdownLine(raw).replace(/^\d+\.\s+/, "");
+    for (const pat of labelPatterns) {
+      const m = clean.match(pat);
+      if (!m) continue;
+      const inline = (m[1] ?? "").trim();
+      const items: string[] = [];
+      if (inline && inline !== "-") items.push(inline);
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const nextRaw = lines[j];
+        const trimmed = nextRaw.trim();
+        if (!trimmed) {
+          if (items.length > 0) break;
+          continue;
+        }
+        if (/^#{1,6}\s+/.test(trimmed) || /^---+$/.test(trimmed)) break;
+        const nextIndent = nextRaw.match(/^(\s*)(?:[-*]|\d+\.)\s+/)?.[1]?.length ?? -1;
+        if (bulletIndent >= 0 && nextIndent >= 0 && nextIndent <= bulletIndent) break;
+        if (bulletIndent < 0 && nextIndent < 0) break;
+        const nextClean = cleanMarkdownLine(nextRaw);
+        if (nextClean && nextClean !== "-") items.push(nextClean);
+      }
+      if (items.length > 0) return items.join("\n");
+    }
+  }
+  return null;
+}
+
 export function parseBrandProfileFields(text: string | null | undefined) {
   if (!text) {
     return {
@@ -307,40 +388,119 @@ export function parseBrandProfileFields(text: string | null | undefined) {
       pricingLines: [] as Array<{ name: string; price: string }>,
     };
   }
-  const avoidRaw = pickMarkdownField(
-    text,
-    [/^(?:các\s+)?(?:từ cần tránh|từ ngữ cần tránh|ngôn từ cần tránh|từ cấm|tránh dùng|không dùng|forbidden(?:\s+words)?)\s*[:：]\s*(.+)$/i],
-    [/^(?:các\s+)?(?:từ cần tránh|từ ngữ cần tránh|ngôn từ cần tránh|từ cấm|tránh dùng|forbidden(?:\s+words)?)$/i],
-  );
-  const avoidWords = avoidRaw
+  const { meta, body } = parseFrontmatterMap(text);
+  const fmForbidden = Array.isArray(meta.forbidden_words) ? meta.forbidden_words : [];
+  const avoidRaw =
+    pickMarkdownField(
+      body,
+      [/^(?:các\s+)?(?:từ cần tránh|từ ngữ cần tránh|ngôn từ cần tránh|từ cấm|tránh dùng|không dùng|forbidden(?:\s+words)?)(?:\s*&[^:：]*)?\s*[:：]\s*(.+)$/i],
+      [/^(?:các\s+)?(?:từ cần tránh|từ ngữ cần tránh|ngôn từ cần tránh|từ cấm|tránh dùng|forbidden(?:\s+words)?)$/i],
+    ) ??
+    collectBulletField(body, [
+      /^(?:các\s+)?(?:từ cần tránh|từ ngữ cần tránh|ngôn từ cần tránh|từ cấm|tránh dùng|không dùng|forbidden(?:\s+words)?)(?:\s*&[^:：]*)?\s*[:：]\s*(.*)$/i,
+    ]);
+  const bodyAvoid = avoidRaw
     ? avoidRaw
-        .split(/[,;]+/)
+        .split(/[\n,;]+/)
         .map((w) => w.trim())
         .filter(Boolean)
     : [];
+  const avoidWords = Array.from(new Set([...fmForbidden, ...bodyAvoid]));
+
+  const rawHotline = pickMarkdownField(body, [
+    /^(?:hotline|sđt|điện thoại|số điện thoại)(?:\s*(?:\/\s*zalo|công khai|liên hệ))?\s*[:：]\s*(.+)$/i,
+  ]);
+  const hotline =
+    rawHotline && !/chưa cập nhật|chưa có|liên hệ trực tiếp|không niêm yết|0{8,}/i.test(rawHotline)
+      ? rawHotline
+      : null;
 
   return {
-    hotline: pickMarkdownField(text, [
-      /^(?:hotline|sđt|điện thoại|số điện thoại)\s*[:：]\s*(.+)$/i,
-    ]),
-    address: pickMarkdownField(text, [/^(?:địa chỉ|address)\s*[:：]\s*(.+)$/i]),
+    hotline,
+    address: pickMarkdownField(body, [/^(?:địa chỉ|address)\s*[:：]\s*(.+)$/i]),
     pronouns: pickMarkdownField(
-      text,
-      [/^(?:các\s+)?(?:xưng hô|cách xưng hô|đại từ xưng hô|tự xưng|người viết xưng|xưng)\s*[:：]\s*(.+)$/i],
-      [/^(?:các\s+)?(?:xưng hô|cách xưng hô|đại từ xưng hô|tự xưng)$/i],
+      body,
+      [/^(?:các\s+)?(?:quy tắc xưng hô|xưng hô đang dùng(?:\s+trên\s+fanpage)?|xưng hô|cách xưng hô|đại từ xưng hô|tự xưng)(?:\s*\([^)]*\))?\s*[:：]\s*(.+)$/i],
+      [/^(?:các\s+)?(?:quy tắc xưng hô|xưng hô|cách xưng hô|đại từ xưng hô|tự xưng)$/i],
     ),
     tone: pickMarkdownField(
-      text,
-      [/^(?:giọng văn|giọng điệu|văn phong|tone(?:\s+of\s+voice)?)\s*[:：]\s*(.+)$/i],
-      [/^(?:giọng văn|giọng điệu|văn phong|tone(?:\s+of\s+voice)?)$/i],
+      body,
+      [/^(?:giọng hiện hành(?:\s+[^:：(]+)?|giọng văn|giọng điệu(?:\s+(?:phù hợp|đề xuất))?|văn phong|tính cách nội dung|tone(?:\s+of\s+voice)?)(?:\s*\([^)]*\))?\s*[:：]\s*(.+)$/i],
+      [/^(?:giọng hiện hành|giọng văn|giọng điệu|văn phong|tính cách nội dung|tone(?:\s+of\s+voice)?)$/i],
     ),
     style: pickMarkdownField(
-      text,
-      [/^(?:phong cách|style|visual)\s*[:：]\s*(.+)$/i],
+      body,
+      [/^(?:phong cách|style|visual)(?:\s*\([^)]*\))?\s*[:：]\s*(.+)$/i],
       [/^(?:phong cách|style|visual)$/i],
     ),
     avoidWords,
     pricingLines: [] as Array<{ name: string; price: string }>,
+  };
+}
+
+export function extractFacebookUrls(text: string | null | undefined): string[] {
+  if (!text) return [];
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const matches = text.match(/https?:\/\/(?:www\.|m\.|mbasic\.)?(?:facebook\.com|fb\.com)\/[^\s`"'<>)\]]+/gi) ?? [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;]+$/, "");
+    if (!seen.has(cleaned) && !/developers\.facebook\.com|\/posts\/|substory_index=/i.test(cleaned)) {
+      seen.add(cleaned);
+      urls.push(cleaned);
+    }
+  }
+  return urls;
+}
+
+export function parseStudioBrandKit(brandKitText: string | null | undefined, ketNoiText?: string | null | undefined) {
+  const fields = parseBrandProfileFields(brandKitText);
+  const bkFm = brandKitText ? parseFrontmatterMap(brandKitText) : { meta: {}, body: "" };
+  const knFm = ketNoiText ? parseFrontmatterMap(ketNoiText) : { meta: {}, body: "" };
+
+  const fanpageUrlsFromKn = extractFacebookUrls(
+    collectBulletField(knFm.body, [/^(?:link\s+fanpage(?:\s+công khai)?|fanpage\s+url)\s*[:：]\s*(.*)$/i]) ?? knFm.body,
+  );
+  const fanpageUrlsFromBk = extractFacebookUrls(
+    collectBulletField(bkFm.body, [/^(?:link\s+fanpage(?:\s+công khai)?|page\s+id\s*&\s*link|fanpage)\s*[:：]\s*(.*)$/i]) ?? "",
+  );
+  const fanpageUrls = Array.from(new Set([...fanpageUrlsFromKn, ...fanpageUrlsFromBk]));
+
+  const products =
+    collectBulletField(bkFm.body, [
+      /^(?:sản phẩm\s*\/\s*dịch vụ(?:\s+chính|\s+chủ lực)?|sản phẩm\s+chủ lực|dịch vụ\s+chủ lực(?:\s*&\s*quy trình phục vụ)?|ngành hàng(?:\s*&\s*\d+\s*lĩnh vực chính)?)(?:\s*\([^)]*\))?\s*[:：]\s*(.*)$/i,
+    ]) ??
+    pickMarkdownField(bkFm.body, [
+      /^(?:ngành hàng|sản phẩm|dịch vụ)\s*[:：]\s*(.+)$/i,
+    ]);
+
+  let minImages: string | null = null;
+  const minImgMatch = bkFm.body.match(/(?:ít nhất|tối thiểu)\s+(\d{1,2})\s+ảnh/i);
+  if (minImgMatch) {
+    const n = Number(minImgMatch[1]);
+    if (n >= 1 && n <= 10) minImages = String(n);
+  }
+
+  const rawAttach = String(knFm.meta.default_attach_logo || "").trim().toLowerCase();
+  const logoRules: "" | "always" | "ask" | "never" =
+    rawAttach === "always" || rawAttach === "ask" || rawAttach === "never" ? rawAttach : "";
+
+  const cleanAssetRef = (v: unknown) => (typeof v === "string" ? v.trim().replace(/^`|`$/g, "") : "");
+  const logoFiles = {
+    avatar: cleanAssetRef(knFm.meta.avatar_file),
+    logo_light: cleanAssetRef(knFm.meta.logo_light_bg) || cleanAssetRef(knFm.meta.logo_file_light_bg),
+    logo_dark: cleanAssetRef(knFm.meta.logo_dark_bg),
+    logo_fallback: cleanAssetRef(knFm.meta.logo_file),
+  };
+
+  return {
+    ...fields,
+    fanpageUrls,
+    products,
+    minImages,
+    logoRules,
+    logoFiles,
+    pageName: typeof bkFm.meta.page_name === "string" ? bkFm.meta.page_name : null,
   };
 }
 

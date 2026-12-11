@@ -785,7 +785,7 @@ def build_publish_text(rel_file: str, page_info: dict[str, Any], title: str, tok
         f"   Đăng lỗi: chạy python {srv} --mark-failed \"{rel_file}\" --reason \"<lỗi ngắn>\" --token {token}.\n"
         f"4. Thông báo bài đã đăng (chỉ chạy khi bước 3 thành công):\n"
         f"   - Chạy: python workspace/scripts/notify_published.py --file \"{rel_file}\"\n"
-        f"   - Nếu JSON trả về notify_zalo=true và zalo_already_notified=false: gọi zalo-phuc-khanh-digital__zalo_send_message(threadId=<zalo_group_id>, threadType=1, text=<zalo_message>), sau đó chạy python workspace/scripts/notify_published.py --file \"{rel_file}\" --mark-zalo-sent.\n"
+        f"   - Nếu JSON trả về notify_zalo=true và zalo_already_notified=false: gọi zalo-phuc-khanh-digital__zalo_send_message(threadId=<zalo_group_id>, threadType=1, text=<zalo_message>). Nếu không thấy tool này trực tiếp, gọi qua MCP Hub bằng javis_search_tools (tìm zalo_send_message) rồi javis_run_tool với tên zalo-phuc-khanh-digital__zalo_send_message (không dùng zalo_send_mention thay thế). Sau khi gửi thành công mới chạy python workspace/scripts/notify_published.py --file \"{rel_file}\" --mark-zalo-sent.\n"
         f"5. Báo ngắn bằng tiếng Việt: mã bài, Post ID, giờ đăng, trạng thái thông báo Discord/Zalo. Không dùng ký tự gạch dài."
     )
 

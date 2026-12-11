@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
+import type { UserRole } from "../db/types.ts";
+import { canEditCustomer, getUserCustomerIds } from "./fanpage-access.ts";
 
 const nativeRequire = createRequire(import.meta.url);
 const sourceRoot = path.resolve("qa-fixture/fanpages");
@@ -30,7 +32,13 @@ function fixture(databasePath = ":memory:") {
     INSERT INTO customers VALUES('brand','OLD','old-brand',NULL,'Liên hệ','Brand cũ','0000000000',NULL,NULL,
       'standard','offline_contract','active',0,'Ghi chú cũ',1,'2026-01-01','2026-01-01');`);
   db.prepare("INSERT INTO leads VALUES(?, 'Khách mới', '0000000000', '', 'standard', 'new', NULL, 0, NULL, '2026-01-01', '2026-01-01')").run(leadId);
-  const state = { authorized: true, sourceAvailable: true, writeFailure: false, renameFailure: false, readFailure: false,
+  db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY);
+    INSERT INTO users VALUES ('admin'), ('mod'), ('other-mod');
+    CREATE TABLE user_fanpage_access(
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      PRIMARY KEY(user_id,customer_id));`);
+  const state = { authorized: true, role: "ADMIN" as UserRole, sourceAvailable: true, writeFailure: false, renameFailure: false, readFailure: false,
     writes: 0, renames: 0, beforeBegin: null as (() => void) | null };
   const files = new Map<string, string>([[sourceRegistry, registry]]);
   const cache = new Map<string, { exports: Record<string, unknown> }>();
@@ -56,8 +64,12 @@ function fixture(databasePath = ":memory:") {
     },
     unlinkSync: (filename: string) => { files.delete(path.resolve(filename)); },
   };
-  const auth = async () => state.authorized ? { ok: true, user: { id: "admin", username: "admin", role: "ADMIN", customerIds: [], hasPin: true, pinVerifiedUntil: "2099-01-01T00:00:00.000Z" } }
-    : { ok: false, response: Response.json({ ok: false }, { status: 401 }) };
+  const auth = async () => {
+    if (!state.authorized) return null;
+    const id = state.role === "MODERATOR" ? "mod" : "admin";
+    return { id, username: id, role: state.role, customerId: null, customerIds: getUserCustomerIds(db, id),
+      hasPin: true, pinVerifiedUntil: "2099-01-01T00:00:00.000Z" };
+  };
   const overrides: Record<string, unknown> = {
     "node:fs": sourceFs,
     "@/db/sqlite": { getSqliteDb: () => ({
@@ -70,9 +82,7 @@ function fixture(databasePath = ":memory:") {
       },
     }) },
     "next/server": { NextResponse: { json: Response.json } },
-    "@/lib/api-auth": { requireCustomerManageApi: auth, requireDashboardReadApi: auth, requireAdminApi: auth,
-      verifyJavisSyncKey: (req: Request) => req.headers.get("authorization") === "Bearer fixture-key" },
-    "@/lib/fanpage-access": { canAccessCustomer: () => true },
+    "@/lib/auth": { getSessionUser: auth },
     "@/lib/approval-bridge": { listBridgePosts: async () => [], engineTimeToIso: () => null, mapBridgeStatus: () => null, mediaUrlFor: (value: string) => value },
     "@/lib/activity-log": { recordActivity: () => {} },
     "@/lib/content-requests": { contentRequestSummary: () => ({}) },
@@ -86,7 +96,7 @@ function fixture(databasePath = ":memory:") {
       module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
     } }).outputText;
     const run = vm.runInNewContext("(function(require,module,exports){" + output + "\n})", {
-      crypto, URL, Buffer, Response, Request, console: { error() {} }, process: { env: { JAVIS_FANPAGES_DIR: sourceRoot } },
+      crypto, URL, Buffer, Response, Request, console: { error() {} }, process: { env: { JAVIS_FANPAGES_DIR: sourceRoot, JAVIS_SYNC_API_KEY: "fixture-key" } },
     });
     run((name: string) => {
       if (name in overrides) return overrides[name];
@@ -110,6 +120,133 @@ function fixture(databasePath = ":memory:") {
   return { db, state, files, load, call };
 }
 
+test("API Tổng quan chỉ cho Admin và Ban lãnh đạo, yêu cầu đăng nhập", async () => {
+  const { db, state, load } = fixture();
+  try {
+    const guard = load("src/lib/api-auth.ts").requireOverviewReadApi as () => Promise<{ ok: boolean; response?: Response }>;
+    for (const role of ["ADMIN", "DIRECTOR", "MODERATOR", "CUSTOMER"] as const) {
+      state.role = role;
+      const result = await guard();
+      assert.equal(result.ok, role === "ADMIN" || role === "DIRECTOR");
+      if (!result.ok) assert.equal(result.response!.status, 403);
+    }
+    state.authorized = false;
+    assert.equal((await guard()).response!.status, 401);
+  } finally { db.close(); }
+});
+
+test("MOD tạo khách được gán quyền Brand, giữ quyền cũ và không cấp cho MOD khác", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.role = "MODERATOR";
+    db.prepare("INSERT INTO user_fanpage_access VALUES ('mod','brand')").run();
+    const response = await call("admin/customers", "POST", {
+      fullName: "Khách mới", businessName: "Happy Home", javisClientSlug: "PKD-HAPPYHOME",
+      userId: "other-mod", customerIds: ["brand"],
+    });
+    assert.equal(response.status, 201);
+    const { customer } = await response.json();
+    const customerIds = getUserCustomerIds(db, "mod");
+    assert.ok(customerIds.includes("brand"));
+    assert.ok(customerIds.includes(customer.id));
+    assert.equal(customerIds.length, 2);
+    assert.deepEqual(getUserCustomerIds(db, "other-mod"), []);
+    assert.equal(canEditCustomer({ role: "MODERATOR", customerIds }, customer.id), true);
+    assert.equal(canEditCustomer({ role: "MODERATOR", customerIds: [] }, customer.id), false);
+    assert.equal(canEditCustomer({ role: "MODERATOR", customerIds }, "unassigned"), false);
+  } finally { db.close(); }
+});
+
+test("Tạo khách không cấp quyền cho Admin và chặn vai trò không được tạo", async () => {
+  for (const role of ["ADMIN", "DIRECTOR", "CUSTOMER"] as const) {
+    const { db, state, call } = fixture();
+    try {
+      state.role = role;
+      const response = await call("admin/customers", "POST", { fullName: "Khách mới", businessName: "Happy Home" });
+      assert.equal(response.status, role === "ADMIN" ? 201 : 403);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM user_fanpage_access").get()!.n, 0);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM customers").get()!.n, role === "ADMIN" ? 2 : 1);
+    } finally { db.close(); }
+  }
+  const { db, state, call } = fixture();
+  try {
+    state.authorized = false;
+    assert.equal((await call("admin/customers", "POST", { fullName: "Khách mới", businessName: "Happy Home" })).status, 401);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM customers").get()!.n, 1);
+  } finally { db.close(); }
+});
+
+test("Lỗi gán quyền hoặc outbox rollback cả khách mới và quyền MOD", async () => {
+  for (const table of ["user_fanpage_access", "customer_source_sync"]) {
+    const { db, state, call } = fixture();
+    try {
+      state.role = "MODERATOR";
+      db.exec(`CREATE TRIGGER reject_insert BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT,'fixture failure'); END;`);
+      assert.equal((await call("admin/customers", "POST", { fullName: "Khách mới", businessName: "Happy Home" })).status, 400);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM customers").get()!.n, 1);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM user_fanpage_access").get()!.n, 0);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM customer_source_sync").get()!.n, 0);
+      assert.equal(state.writes, 0);
+    } finally { db.close(); }
+  }
+});
+
+test("Customer cho phép thiếu hoặc xóa số điện thoại, vẫn từ chối số quá ngắn", async () => {
+  for (const phone of [undefined, "", "   "]) {
+    const { db, call } = fixture();
+    try {
+      const response = await call("admin/customers", "POST", {
+        fullName: "Khách mới", businessName: "Brand mới", javisClientSlug: "no-phone",
+        ...(phone === undefined ? {} : { phone }),
+      });
+      assert.equal(response.status, 201);
+      assert.equal((await response.json()).customer.phone, "");
+    } finally { db.close(); }
+  }
+  const { db, call } = fixture();
+  try {
+    const original = db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone;
+    assert.equal((await call("admin/customers/[id]", "PATCH", { notes: "Giữ số hiện có" }, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone, original);
+    assert.equal((await call("admin/customers/[id]", "PATCH", { phone: "" }, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT phone FROM customers WHERE id='brand'").get()!.phone, "");
+    for (const phone of ["123", "1".repeat(21)]) {
+      assert.equal((await call("admin/customers", "POST", { fullName: "Khách mới", businessName: "Brand mới", phone })).status, 400);
+      assert.equal((await call("admin/customers/[id]", "PATCH", { phone }, "brand")).status, 400);
+    }
+    assert.equal((await call("admin/customers/[id]", "PATCH", { phone: "0900000000" }, "brand")).status, 200);
+  } finally { db.close(); }
+});
+
+test("Customer và Lead giữ nguyên slug chữ hoa khi lưu và đồng bộ registry", async () => {
+  for (const route of ["admin/customers", "admin/leads/[id]/convert"]) {
+    const { db, files, call } = fixture();
+    try {
+      const response = await call(route, "POST", {
+        fullName: "Khách mới", businessName: "Happy Home", javisClientSlug: " PKD-HAPPYHOME ",
+      }, leadId);
+      assert.equal(response.status, 201);
+      assert.ok(db.prepare("SELECT id FROM customers WHERE javis_client_slug=?").get("PKD-HAPPYHOME"));
+      assert.ok(files.get(sourceRegistry)!.includes("`PKD-HAPPYHOME`"));
+    } finally { db.close(); }
+  }
+});
+
+test("Slug vẫn chặn ký tự đường dẫn và ký tự ngoài mã cho phép", async () => {
+  const { db, state, call } = fixture();
+  try {
+    for (const javisClientSlug of ["../brand", "PKD/BRAND", "PKD\\BRAND", "PKD BRAND", "PKD|BRAND", "PKD-ĐẸP"]) {
+      for (const route of ["admin/customers", "admin/leads/[id]/convert"]) {
+        assert.equal((await call(route, "POST", {
+          fullName: "Khách mới", businessName: "Happy Home", javisClientSlug,
+        }, leadId)).status, 400);
+      }
+      assert.equal((await call("admin/customers/[id]", "PATCH", { javisClientSlug }, "brand")).status, 400);
+    }
+    assert.equal(state.writes, 0);
+  } finally { db.close(); }
+});
+
 test("Customer slug đã gắn không đổi hoặc xóa; customer chưa có slug được gắn một lần", async () => {
   const { db, state, call } = fixture();
   try {
@@ -119,7 +256,8 @@ test("Customer slug đã gắn không đổi hoặc xóa; customer chưa có slu
     assert.equal(state.writes, 0);
     assert.equal((await call("admin/customers/[id]", "PATCH", { javisClientSlug: "old-brand", businessName: "Tên mới" }, "brand")).status, 200);
     db.prepare("UPDATE customers SET javis_client_slug=NULL WHERE id='brand'").run();
-    assert.equal((await call("admin/customers/[id]", "PATCH", { javisClientSlug: "bound-once" }, "brand")).status, 200);
+    assert.equal((await call("admin/customers/[id]", "PATCH", { javisClientSlug: "PKD-HAPPYHOME" }, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT javis_client_slug FROM customers WHERE id='brand'").get()!.javis_client_slug, "PKD-HAPPYHOME");
     assert.equal((await call("admin/customers/[id]", "PATCH", { javisClientSlug: "other" }, "brand")).status, 409);
   } finally { db.close(); }
 });

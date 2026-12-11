@@ -11,6 +11,10 @@ export function isDashboardRole(role: UserRole): boolean {
   return role === "ADMIN" || role === "DIRECTOR" || role === "MODERATOR";
 }
 
+export function canReadOverview(role: UserRole): boolean {
+  return role === "ADMIN" || role === "DIRECTOR";
+}
+
 export function canManageContent(role: UserRole): boolean {
   return role === "ADMIN" || role === "DIRECTOR" || role === "MODERATOR";
 }

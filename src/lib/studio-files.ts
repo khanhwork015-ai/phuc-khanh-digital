@@ -1,5 +1,5 @@
 import { createHash,randomUUID } from "node:crypto";
-import { mkdirSync,readFileSync,realpathSync,statSync,unlinkSync,writeFileSync } from "node:fs";
+import { existsSync,mkdirSync,readdirSync,readFileSync,realpathSync,statSync,unlinkSync,writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import sharp, { type Metadata } from "sharp";
@@ -53,10 +53,15 @@ export function resolveStudioBrandFile(fanpagesDir:string,slug:string,file:strin
 export async function importStudioImage(db:DatabaseSync,actor:StudioActor,customer:{id:string;slug:string|null},file:string,role:unknown="final"){
   const root=process.env.JAVIS_FANPAGES_DIR?.trim();if(!root||!customer.slug)throw new StudioError("Chưa cấu hình thư mục ảnh Javis.",409);
   const resolved=resolveStudioBrandFile(root,customer.slug,file);if(statSync(resolved).size>10*1024*1024)throw new StudioError("Ảnh AI quá lớn.",413);
-  const bytes=readFileSync(resolved),hash=createHash("sha256").update(bytes).digest("hex"),parsedRole=z.enum(mediaRoles).parse(role);
+  let bytes=readFileSync(resolved),filename=path.basename(resolved);
+  if(path.extname(resolved).toLowerCase()===".svg"){
+    bytes=await sharp(bytes,{density:300}).png().toBuffer();
+    filename=filename.replace(/\.svg$/i,".png");
+  }
+  const hash=createHash("sha256").update(bytes).digest("hex"),parsedRole=z.enum(mediaRoles).parse(role);
   const existing=db.prepare("SELECT * FROM studio_media WHERE customer_id=? AND role=? AND sha256=? LIMIT 1").get(customer.id,parsedRole,hash) as StudioMedia|undefined;
   if(existing){studioMediaFile(existing);return existing;}
-  return storeStudioUpload(db,actor,customer.id,bytes,path.basename(resolved),parsedRole);
+  return storeStudioUpload(db,actor,customer.id,bytes,filename,parsedRole);
 }
 export function legacyStudioPath(slug:string,fileUrl:string):string{
   if(!fileUrl.startsWith("/api/local-media?"))throw new StudioError("Chỉ nhập tài sản từ thư viện Javis đã lưu.");
@@ -77,6 +82,31 @@ export function readStudioSource(slug:string|null):{hash:string|null;content:str
     const file=resolveStudioBrandFile(root,slug,`${slug}/brand-kit.md`);if(statSync(file).size>1024*1024)throw new Error("oversize");
     const bytes=readFileSync(file);return {hash:createHash("sha256").update(bytes).digest("hex"),content:bytes.toString("utf8"),available:true};
   }catch{return {hash:null,content:"",available:false};}
+}
+export function readBrandConnectionSource(slug:string|null):string{
+  const root=process.env.JAVIS_FANPAGES_DIR?.trim();if(!slug||!root)return "";
+  try{
+    const file=resolveStudioBrandFile(root,slug,`${slug}/ket-noi.md`);if(statSync(file).size>1024*1024)return "";
+    return readFileSync(file,"utf8");
+  }catch{return "";}
+}
+export function listBrandLogoCandidates(slug:string|null):string[]{
+  const root=process.env.JAVIS_FANPAGES_DIR?.trim();if(!slug||!root)return [];
+  const assetsDir=path.join(root,slug,"assets");
+  if(!existsSync(assetsDir))return [];
+  const found:string[]=[];
+  try{
+    const entries=readdirSync(assetsDir,{withFileTypes:true,recursive:true});
+    for(const entry of entries){
+      if(!entry.isFile())continue;
+      const ext=path.extname(entry.name).toLowerCase();
+      if(![".png",".jpg",".jpeg",".webp",".svg"].includes(ext))continue;
+      const full=path.join(entry.parentPath,entry.name);
+      const rel=path.relative(root,full).replace(/\\/g,"/");
+      if(/logo|avatar/i.test(rel))found.push(rel);
+    }
+  }catch{return [];}
+  return found.sort();
 }
 export function deleteStudioMedia(db:DatabaseSync,actor:StudioActor,customerId:string,mediaId:string):void{
   const media=db.prepare("SELECT * FROM studio_media WHERE id=? AND customer_id=?").get(mediaId,customerId) as StudioMedia|undefined;

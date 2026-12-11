@@ -2,22 +2,114 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireStudioApi,readStudioJson,studioApiError,studioJson } from "@/lib/studio-api";
-import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,
+import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,buildJavisPrefill,
   createStudioBatch,listStudioBatches,getStudioBatch,updateStudioDraft,createStudioJob,getStudioJob,listStudioJobs,
   completeStudioJob,submitQaDraft,markStudioSubmitted,activateStudioProfile,brandProfileMarkdown,missingBrandFields,failStudioJob } from "@/lib/dashboard-studio";
 import { runStudioBridge } from "@/lib/approval-bridge";
-import { studioMediaRoot,studioMediaForJob,readStudioSource,importStudioImage,legacyStudioPath,deleteStudioMedia } from "@/lib/studio-files";
-import { mediaRoles } from "@/lib/studio-schema";
-import type { StudioProfile } from "@/lib/dashboard-studio";
+import { parseStudioBrandKit } from "@/lib/javis-markdown";
+import { studioMediaRoot,studioMediaForJob,readStudioSource,readBrandConnectionSource,listBrandLogoCandidates,importStudioImage,legacyStudioPath,deleteStudioMedia } from "@/lib/studio-files";
+import { mediaRoles, type BrandForm } from "@/lib/studio-schema";
+import type { StudioProfile, StudioActor } from "@/lib/dashboard-studio";
+import type { DatabaseSync } from "node:sqlite";
 
 type StudioKind="brand"|"content";
+async function queueStudioJob(db:DatabaseSync,actor:StudioActor,input:Record<string,unknown>){
+  const job=createStudioJob(db,actor,input);
+  const claim=db.prepare("UPDATE studio_jobs SET status='submitting' WHERE id=? AND status='created'").run(job.id);
+  if(!claim.changes)return null;
+  try{
+    const result=await runStudioBridge({action:"queue",job:{...job,payload:{...job.payload,assets:studioMediaForJob(db,job.customerId,job.payload)}},actor:actor.username,mediaRoot:studioMediaRoot()});
+    if(!result.ok){if(result.uncertain)db.prepare("UPDATE studio_jobs SET status='unknown',error=? WHERE id=?").run(result.message||"Chưa xác nhận giao việc.",job.id);
+      else failStudioJob(db,actor,job.id,result.message||"Javis chưa xác nhận yêu cầu.");throw new StudioError(result.message||"Javis chưa xác nhận yêu cầu.",502);}
+    db.prepare("UPDATE studio_jobs SET status='queued',engine_id=? WHERE id=?").run(result.id||"",job.id);
+  }catch(error){if(!(error instanceof StudioError))db.prepare("UPDATE studio_jobs SET status='unknown',error='Chưa xác nhận phản hồi, kiểm tra lại bằng mã yêu cầu.' WHERE id=?").run(job.id);throw error;}
+  return job;
+}
+async function submitDraftToReview(db:DatabaseSync,actor:StudioActor,id:string,version:{version:number}){
+  const {item,customerId}=submitQaDraft(db,actor,id,version),customer=studioCustomer(db,actor,customerId);
+  db.prepare("UPDATE studio_drafts SET status='submitting_review' WHERE id=? AND status='qa_passed'").run(id);
+  const result=await runStudioBridge({action:"export",customerId,brandSlug:customer.slug,item,actor:actor.username,mediaRoot:studioMediaRoot()});
+  if(!result.ok || !result.file){
+    if(!result.uncertain)db.prepare("UPDATE studio_drafts SET status='qa_passed' WHERE id=? AND status='submitting_review'").run(id);
+    throw new StudioError(result.message||"Chưa xác nhận bài vào cổng duyệt. Kiểm tra lại trước khi gửi lại.",502);
+  }
+  markStudioSubmitted(db,actor,id,result.file);return result.file;
+}
+// Tự động hoá: bài AI tạo xong -> tự QA -> đạt thì tự vào cổng duyệt. Lỗi từng bước không làm hỏng kết quả job.
+async function autoQaAfterContent(db:DatabaseSync,actor:StudioActor,job:{customerId:string;payload:Record<string,unknown>}){
+  for(const target of job.payload.items as Array<{id:string}>){
+    try{const row=db.prepare("SELECT status FROM studio_drafts WHERE id=?").get(target.id);
+      if(row?.status!=="draft")continue;
+      await queueStudioJob(db,actor,{requestId:crypto.randomUUID(),customerId:job.customerId,kind:"qa",itemId:target.id,prompt:""});
+    }catch{/* bài này để người dùng bấm QA thủ công */}
+  }
+}
+async function autoSubmitAfterQa(db:DatabaseSync,actor:StudioActor,itemId:string){
+  try{const row=db.prepare("SELECT status,version FROM studio_drafts WHERE id=?").get(itemId);
+    if(row?.status==="qa_passed")await submitDraftToReview(db,actor,itemId,{version:Number(row.version)});
+  }catch{/* giữ ở trạng thái đạt QA để gửi thủ công */}
+}
+
 function allowedJob(kind:StudioKind,job:{kind:string}){if((kind==="brand")!==(job.kind==="brand_analysis"))throw new StudioError("Không tìm thấy yêu cầu trên cổng này.",404);}
 function syncMarkdown(profile:StudioProfile){return brandProfileMarkdown({...profile.data,importedGuideline:""},profile.activeRevision!);}
-function sourceSync(profile:StudioProfile,source:ReturnType<typeof readStudioSource>){
+async function autoAttachBrandMedia(db:DatabaseSync,actor:StudioActor,customer:ReturnType<typeof studioCustomer>,data:BrandForm,brandKitText:string){
+  if(!customer.slug)return;
+  const knText=readBrandConnectionSource(customer.slug);
+  const parsed=parseStudioBrandKit(brandKitText,knText);
+  const candidates=listBrandLogoCandidates(customer.slug);
+  const toRel=(ref:string)=>ref?(ref.startsWith(customer.slug+"/")?ref:`${customer.slug}/${ref}`):"";
+  const pickCandidate=(pat:RegExp)=>candidates.find((c)=>pat.test(c))||"";
+  const roleFiles:Record<"avatar"|"logo_light"|"logo_dark",string>={
+    avatar:toRel(parsed.logoFiles.avatar)||pickCandidate(/avatar/i)||toRel(parsed.logoFiles.logo_fallback)||pickCandidate(/logo/i),
+    logo_light:toRel(parsed.logoFiles.logo_light)||pickCandidate(/nen-sang|light/i)||toRel(parsed.logoFiles.logo_fallback)||pickCandidate(/logo/i),
+    logo_dark:toRel(parsed.logoFiles.logo_dark)||pickCandidate(/nen-toi|dark/i)||toRel(parsed.logoFiles.logo_fallback)||pickCandidate(/logo/i),
+  };
+  for(const role of ["avatar","logo_light","logo_dark"] as const){
+    if(data.assets.some((a)=>a.role===role))continue;
+    const existing=db.prepare("SELECT id FROM studio_media WHERE customer_id=? AND role=? ORDER BY created_at DESC LIMIT 1").get(customer.id,role) as {id:string}|undefined;
+    if(existing){data.assets.push({id:existing.id,role});continue;}
+    const file=roleFiles[role];
+    if(!file)continue;
+    try{const media=await importStudioImage(db,actor,customer,file,role);data.assets.push({id:media.id,role});}catch{ /* Ignore unreadable/oversize legacy logo files. */ }
+  }
+}
+
+function detectSyncDiffs(saved:BrandForm,javis:BrandForm):Array<{key:string;label:string}>{
+  const checks:Array<{key:keyof BrandForm;label:string}>=[
+    {key:"fanpageUrl",label:"Link Fanpage"},
+    {key:"products",label:"Sản phẩm / dịch vụ chính"},
+    {key:"pronouns",label:"Cách xưng hô"},
+    {key:"forbiddenWords",label:"Từ / cụm từ cần tránh"},
+    {key:"primaryColor",label:"Màu Primary"},
+    {key:"secondaryColor",label:"Màu Secondary"},
+    {key:"accentColor",label:"Màu nhấn"},
+  ];
+  const diffs:Array<{key:string;label:string}>=[];
+  for(const c of checks){
+    const s=String(saved[c.key]||"").trim(),j=String(javis[c.key]||"").trim();
+    if(j && !s)diffs.push({key:c.key,label:c.label});
+    else if(c.key==="fanpageUrl" && j && s!==j){
+      const sSet=new Set(s.split(/\r?\n/).map((u)=>u.trim()).filter(Boolean));
+      if(j.split(/\r?\n/).map((u)=>u.trim()).filter(Boolean).some((u)=>!sSet.has(u)))diffs.push({key:c.key,label:c.label});
+    }
+  }
+  const savedRoles=new Set(saved.assets.map((a)=>a.role));
+  if((["avatar","logo_light","logo_dark"] as const).some((r)=>javis.assets.some((a)=>a.role===r)&&!savedRoles.has(r))){
+    diffs.push({key:"assets",label:"Avatar và logo"});
+  }
+  return diffs;
+}
+
+function sourceSync(profile:StudioProfile,source:ReturnType<typeof readStudioSource>,javisData?:BrandForm){
   if(!profile.activeRevision)return {status:source.available?"source":"none",message:source.available?"Javis đang dùng hồ sơ hiện hành. Lưu biểu mẫu sẽ cập nhật vào cùng hồ sơ này.":"Lưu Brand Kit để tạo hồ sơ dùng chung với Javis."};
   const digest=createHash("sha256").update(syncMarkdown(profile)).digest("hex");
   const marker=`<!-- pkd-dashboard-brand-kit:start revision=${profile.activeRevision} digest=${digest} -->`;
-  return source.content.includes(marker)?{status:"synced",message:`Dashboard và hồ sơ Javis đã đồng bộ phiên bản ${profile.activeRevision}.`}:{status:"pending",message:"Phiên bản Dashboard đã lưu nhưng hồ sơ Javis chưa xác nhận đồng bộ. Kiểm tra hồ sơ hiện hành rồi đồng bộ lại."};
+  const hasMarker=source.content.includes(marker);
+  const diffFields=javisData?detectSyncDiffs(profile.data,javisData):[];
+  if(diffFields.length){
+    return {status:"out_of_sync",message:`Dữ liệu Dashboard chưa khớp hoặc còn thiếu so với hồ sơ Javis ở: ${diffFields.map((d)=>d.label).join(", ")}.`,diffFields,javisData};
+  }
+  return hasMarker?{status:"synced",message:`Dashboard và hồ sơ Javis đã đồng bộ phiên bản ${profile.activeRevision}.`}:{status:"pending",message:"Phiên bản Dashboard đã lưu nhưng hồ sơ Javis chưa xác nhận đồng bộ. Kiểm tra hồ sơ hiện hành rồi đồng bộ lại."};
 }
 
 export async function handleStudioGet(req:Request,kind:StudioKind){try{
@@ -31,8 +123,13 @@ export async function handleStudioGet(req:Request,kind:StudioKind){try{
     case "profile":{
       const profile=getStudioProfile(db,actor,id.parse(customerId));
       const customer=studioCustomer(db,actor,customerId),source=readStudioSource(customer.slug);
+      const javisData=buildJavisPrefill(db,customer);
+      await autoAttachBrandMedia(db,actor,customer,javisData,source.content);
+      if(profile.revision===0){
+        profile.data=javisData;
+      }
       const active=profile.activeRevision&&profile.activeRevision!==profile.revision?{...profile,data:profileVersion(db,actor,customerId,profile.activeRevision)}:profile;
-      return studioJson({profile,source,sync:sourceSync(active,source),discord:studioDiscordState(db,actor,customerId),missing:missingBrandFields(profile.data),authority:process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY||"pending"});
+      return studioJson({profile,source,sync:sourceSync(active,source,profile.revision>0?javisData:undefined),discord:studioDiscordState(db,actor,customerId),missing:missingBrandFields(profile.data),authority:process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY||"pending"});
     }
     case "version":return studioJson({data:profileVersion(db,actor,id.parse(customerId),z.coerce.number().int().positive().parse(q.get("revision")))});
     case "batches":return studioJson({batches:listStudioBatches(db,actor,id.parse(customerId))});
@@ -113,15 +210,8 @@ export async function handleStudioPost(req:Request,kind:StudioKind){try{
   }
   if(action==="create_job"){
     const requestedKind=z.enum(["brand_analysis","content","qa"]).parse(input.kind);allowedJob(kind,{kind:requestedKind});
-    const job=createStudioJob(db,actor,input);
-    const claim=db.prepare("UPDATE studio_jobs SET status='submitting' WHERE id=? AND status='created'").run(job.id);
-    if(!claim.changes)return studioJson({job,duplicate:true});
-    try{
-      const result=await runStudioBridge({action:"queue",job:{...job,payload:{...job.payload,assets:studioMediaForJob(db,job.customerId,job.payload)}},actor:actor.username,mediaRoot:studioMediaRoot()});
-      if(!result.ok){if(result.uncertain)db.prepare("UPDATE studio_jobs SET status='unknown',error=? WHERE id=?").run(result.message||"Chưa xác nhận giao việc.",job.id);
-        else failStudioJob(db,actor,job.id,result.message||"Javis chưa xác nhận yêu cầu.");throw new StudioError(result.message||"Javis chưa xác nhận yêu cầu.",502);}
-      db.prepare("UPDATE studio_jobs SET status='queued',engine_id=? WHERE id=?").run(result.id||"",job.id);
-    }catch(error){if(!(error instanceof StudioError))db.prepare("UPDATE studio_jobs SET status='unknown',error='Chưa xác nhận phản hồi, kiểm tra lại bằng mã yêu cầu.' WHERE id=?").run(job.id);throw error;}
+    const job=await queueStudioJob(db,actor,input);
+    if(!job)return studioJson({job:getStudioJob(db,actor,String(input.requestId)),duplicate:true});
     return studioJson({job:getStudioJob(db,actor,job.id)},202);
   }
   if(action==="refresh_job"){
@@ -146,19 +236,14 @@ export async function handleStudioPost(req:Request,kind:StudioKind){try{
         if(error instanceof z.ZodError || error instanceof StudioError && [400,409].includes(error.status))failStudioJob(db,actor,job.id,"Kết quả không còn khớp bài đã giao. Cần kiểm tra và gửi yêu cầu mới.");
         throw error;
       }
+      if(job.kind==="content")await autoQaAfterContent(db,actor,job);
+      else if(job.kind==="qa")await autoSubmitAfterQa(db,actor,String(job.payload.itemId));
     }
     return studioJson({job:getStudioJob(db,actor,job.id)});
   }
   if(action==="submit_review"){
     const {id,...version}=z.object({id:z.string().uuid(),version:z.number().int().positive()}).strict().parse(input);
-    const {item,customerId}=submitQaDraft(db,actor,id,version),customer=studioCustomer(db,actor,customerId);
-    db.prepare("UPDATE studio_drafts SET status='submitting_review' WHERE id=? AND status='qa_passed'").run(id);
-    const result=await runStudioBridge({action:"export",customerId,brandSlug:customer.slug,item,actor:actor.username,mediaRoot:studioMediaRoot()});
-    if(!result.ok || !result.file){
-      if(!result.uncertain)db.prepare("UPDATE studio_drafts SET status='qa_passed' WHERE id=? AND status='submitting_review'").run(id);
-      throw new StudioError(result.message||"Chưa xác nhận bài vào cổng duyệt. Kiểm tra lại trước khi gửi lại.",502);
-    }
-    markStudioSubmitted(db,actor,id,result.file);return studioJson({file:result.file,message:"Bài đã vào cổng duyệt theo quy trình hiện có."});
+    const file=await submitDraftToReview(db,actor,id,version);return studioJson({file,message:"Bài đã vào cổng duyệt theo quy trình hiện có."});
   }
   throw new StudioError("Thao tác không hợp lệ.");
 }catch(error){return studioApiError(error);}}
