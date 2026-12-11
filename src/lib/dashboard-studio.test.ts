@@ -60,7 +60,7 @@ test("basic Brand Kit needs only content essentials, with no contract or confirm
     assert.deepEqual(missingBrandFields(data),[]);
     saveStudioProfile(db,admin,"a",{revision:0,data},{useForContent:true});
     assert.equal(getStudioProfile(db,admin,"a").activeRevision,1);
-    for(const key of ["brandName","products","pronouns","minImages","logoRules"] as const){
+    for(const key of ["brandName","products","pronouns"] as const){
       assert.ok(missingBrandFields({...data,[key]:""}).includes(key),key);
     }
     const customer={...data,brandType:"customer" as const,postingPlan:"",contractStart:"",contractMonths:"",postsPerMonth:"",planName:""};

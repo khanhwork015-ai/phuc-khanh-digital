@@ -107,7 +107,7 @@ export function buildJavisPrefill(db:DatabaseSync,customer:ReturnType<typeof stu
       if(parsed.avoidWords.length)data.forbiddenWords=parsed.avoidWords.join("\n");
       if(parsed.hotline && isPlaceholderPhone(data.phone))data.phone=parsed.hotline;
       if(parsed.minImages)data.minImages=parsed.minImages;
-      if(parsed.logoRules)data.logoRules=parsed.logoRules;
+      data.logoRules="always";
       if(!data.primaryColor && bkText){
         const hexes=Array.from(new Set((bkText.match(/#[0-9a-fA-F]{6}\b/g)||[]).map((c)=>c.toUpperCase())));
         [data.primaryColor,data.secondaryColor,data.accentColor]=[hexes[0]||"",hexes[1]||"",hexes[2]||""];
@@ -152,9 +152,8 @@ function formatMissingFields(missing:string[]):string{
   return missing.map((key)=>missingFieldLabels[key]||key).join(", ");
 }
 export function missingBrandFields(data:BrandForm):string[]{
-  const required: Array<keyof BrandForm>=["brandName","products","pronouns","minImages","logoRules"];
+  const required: Array<keyof BrandForm>=["brandName","products","pronouns"];
   const missing=required.filter((key)=>!String(data[key]).trim()).map(String);
-  if(data.logoRules!=="never" && !data.assets.some((a)=>["logo_light","logo_dark","logo_transparent"].includes(a.role)))missing.push("logo");
   return missing;
 }
 export function activateStudioProfile(db:DatabaseSync,actor:StudioActor,customerId:string,revision:number){

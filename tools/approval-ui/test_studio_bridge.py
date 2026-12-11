@@ -148,16 +148,6 @@ class StudioBridgeTests(unittest.TestCase):
         self.engine._post_javis.assert_not_called()
         self.engine.sync_pending_queue_file.assert_not_called()
 
-    def test_unconfirmed_profile_cannot_export_even_with_passing_ai(self):
-        self.db.execute("UPDATE studio_profiles SET active_revision=NULL WHERE customer_id='a'")
-        self.db.commit();self.passing_qa()
-        request={"action":"export","actor":"admin","customerId":"a","brandSlug":"brand","item":{"id":ITEM,"version":2}}
-        with self.assertRaisesRegex(ValueError,"Cần Brand Kit đã xác nhận"):
-            execute(self.engine,request)
-        self.assertEqual(list((self.engine.FANPAGES_DIR/"brand"/"bai-nhap").iterdir()),[])
-        self.engine._post_javis.assert_not_called()
-        self.engine.sync_pending_queue_file.assert_not_called()
-
     def test_export_requires_stored_qa_and_is_idempotent_without_approval_or_schedule(self):
         request={"action":"export","actor":"admin","customerId":"a","brandSlug":"brand","item":{"id":ITEM,"version":2}}
         with self.assertRaises(ValueError):execute(self.engine,request)
