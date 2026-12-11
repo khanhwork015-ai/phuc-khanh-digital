@@ -148,7 +148,8 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
             "2 images = 2 long images of the same size; 3 or 4 images = image 1 long (960x1200, 1080x1350 or 1200x800) then the rest square 1200x1200; "
             "more than 4 images = the first 4 follow the 4-image layout, later images may be any allowed size (1200x1200, 960x1200, 1080x1350, 1200x800). "
             "Preserve proportions; verify actual file dimensions before returning paths. "
-            "EVERY final image, both AI-made and supplied photos, must carry the brand logo from activeAssets (logo_light or logo_dark, whichever reads better on that image) "
+            "EVERY final image, both AI-made and supplied photos, must carry the brand logo taken ONLY from logoAssets (role logo_light for light areas, logo_dark for dark areas, whichever reads better on that image). "
+            "NEVER composite the 'avatar' role onto images: it has a solid coloured background and is only the profile picture. If logoAssets is empty, use the avatar only as a last resort and say so in the item note. "
             "in a small safe corner position that covers no key content. Compose the logo onto a COPY saved as a new final file and keep the supplied original untouched. "
             "Run clean_before_post.py on new AI images after logo composition and final export. Never alter a reference original. "
             "Return {items:[{id,title,caption,images:[brain-relative image paths]} or {id,error}]}. "
@@ -188,7 +189,8 @@ def queue_job(engine, db, actor, job, payload, db_path):
         assets = media_for(db, job["customer_id"], ids, db_path)
         by_id = {asset["id"]:asset for asset in assets}
         brief = {**payload, "activeProfile":active, "activeRevision":revision, "assets":assets,
-                 "activeAssets":[by_id[media_id] for media_id in active_ids], "proposedAssets":[by_id[media_id] for media_id in proposed_ids]}
+                 "activeAssets":[by_id[media_id] for media_id in active_ids],
+                 "logoAssets":[by_id[media_id] for media_id in active_ids if by_id[media_id]["role"] in ("logo_light", "logo_dark", "logo_transparent")], "proposedAssets":[by_id[media_id] for media_id in proposed_ids]}
         current_kit = checked_dir(engine.FANPAGES_DIR, customer_for(db, actor, job["customer_id"])["slug"]) / "brand-kit.md"
         if current_kit.is_file():
             if current_kit.is_symlink() or current_kit.stat().st_size > 1024 * 1024:
