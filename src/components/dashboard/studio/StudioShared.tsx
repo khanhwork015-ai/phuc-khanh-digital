@@ -9,6 +9,7 @@ import type { BrandForm } from "@/lib/studio-schema";
 
 export const inputClass="min-h-11 w-full min-w-0 rounded-xl border border-line bg-canvas px-3 py-2 text-base text-fg focus:border-accent focus:outline-none";
 export const buttonClass="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 py-2 text-base text-fg hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50";
+export const primaryButtonClass="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-accent bg-accent px-4 py-2 text-base font-medium !text-canvas hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50";
 export type StudioBrand={id:string;name:string;slug:string|null;revision:number|null;activeRevision:number|null;updatedAt:string|null};
 export type MediaChoice={id:string;role:string;name:string;mime:string;size:number;width:number|null;height:number|null};
 export const StudioApiContext=createContext("/api/admin/studio");
