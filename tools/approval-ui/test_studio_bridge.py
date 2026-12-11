@@ -32,7 +32,7 @@ class StudioBridgeTests(unittest.TestCase):
         (fanpages / "brand" / "brand-kit.md").write_text("Original Brand Kit", encoding="utf-8")
         self.media_root = self.root / "studio-media"
         self.media_root.mkdir()
-        Image.new("RGB", (1200, 1200), "red").save(self.media_root / (MEDIA + ".png"))
+        Image.new("RGB", (960, 1200), "red").save(self.media_root / (MEDIA + ".png"))
         self.db_path = self.root / "qa.sqlite"
         self.db = sqlite3.connect(self.db_path)
         self.addCleanup(self.db.close)
@@ -253,5 +253,30 @@ class StudioBridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):execute(self.engine,{"action":"sync","actor":"admin","customerId":"a","brandSlug":"brand","revision":1,"expectedHash":before,"markdown":"Basic","mergeSource":True})
         self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),before)
 
+
+
+class LayoutRuleTests(unittest.TestCase):
+    def check(self, *sizes):
+        import tempfile
+        from studio_bridge import layout_failures
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, size in enumerate(sizes):
+                path = Path(d) / (str(i) + ".png")
+                Image.new("RGB", size, "red").save(path)
+                paths.append(str(path))
+            return layout_failures(paths)
+
+    def test_layouts(self):
+        L, S = (960, 1200), (1200, 1200)
+        self.assertEqual(self.check(L), [])
+        self.assertTrue(self.check(S))
+        self.assertEqual(self.check(L, L), [])
+        self.assertTrue(self.check(L, S))
+        self.assertEqual(self.check(L, S, S, S), [])
+        self.assertTrue(self.check(S, S, S, S))
+        self.assertTrue(self.check(L, L, S, S))
+        self.assertEqual(self.check(L, S, S, S, L, (1200, 800)), [])
+        self.assertTrue(self.check(L, S, S, S, (1536, 1024)))
 
 if __name__=="__main__":unittest.main()
