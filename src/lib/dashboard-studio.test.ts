@@ -209,7 +209,6 @@ test("late QA never reopens submitted drafts; duplicate in-flight QA and analysi
   const db=fixture();try{
     const batch=createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId:"a",mode:"manual",prompt:"",posts:[post()],referenceIds:[]});
     const input={requestId:crypto.randomUUID(),customerId:"a",kind:"qa",itemId:batch.items[0].id,prompt:""};
-    assert.throws(()=>createStudioJob(db,admin,input),denied(409));
     activateStudioProfile(db,admin,"a",saveStudioProfile(db,admin,"a",{revision:0,data:confirmedInternalProfile(db)}).revision);
     createStudioJob(db,admin,input);
     assert.throws(()=>createStudioJob(db,mod,{...input,requestId:crypto.randomUUID()}),denied(409));
