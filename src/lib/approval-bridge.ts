@@ -106,9 +106,16 @@ function pythonBin(): string {
   return process.env.JAVIS_PYTHON?.trim() || "python";
 }
 
+let engineSessionToken: string | null = null;
+/** Phiên nội bộ cho việc chạy nền của server (không có cookie của người dùng). */
+export function setEngineSessionToken(token: string | null) { engineSessionToken = token; }
+
 async function webMutationEnv() {
-  const { cookies } = await import("next/headers");
-  const token = (await cookies()).get("pk_session")?.value;
+  let token: string | undefined;
+  try {
+    const { cookies } = await import("next/headers");
+    token = (await cookies()).get("pk_session")?.value;
+  } catch { token = engineSessionToken ?? undefined; }
   if (!token) throw new Error("Thiếu phiên đăng nhập để thao tác engine.");
   return { PK_WEB_SESSION_TOKEN: token, PK_WEB_DB_PATH: path.resolve(process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data/phuckhanh.db")) };
 }

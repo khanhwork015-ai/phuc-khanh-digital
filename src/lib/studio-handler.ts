@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { createHash } from "node:crypto";
+import { createHash,randomBytes } from "node:crypto";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireStudioApi,readStudioJson,studioApiError,studioJson } from "@/lib/studio-api";
 import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,buildJavisPrefill,
   createStudioBatch,listStudioBatches,getStudioBatch,updateStudioDraft,createStudioJob,getStudioJob,listStudioJobs,
   completeStudioJob,submitQaDraft,markStudioSubmitted,activateStudioProfile,brandProfileMarkdown,missingBrandFields,failStudioJob } from "@/lib/dashboard-studio";
-import { runStudioBridge } from "@/lib/approval-bridge";
+import { runStudioBridge,setEngineSessionToken } from "@/lib/approval-bridge";
 import { parseStudioBrandKit } from "@/lib/javis-markdown";
 import { studioMediaRoot,studioMediaForJob,readStudioSource,readBrandConnectionSource,listBrandLogoCandidates,importStudioImage,legacyStudioPath,deleteStudioMedia } from "@/lib/studio-files";
 import { mediaRoles, type BrandForm } from "@/lib/studio-schema";
@@ -90,14 +90,26 @@ async function refreshStudioJob(db:DatabaseSync,actor:StudioActor,job:ReturnType
 }
 
 // Chạy nền trên server: tự cập nhật mọi việc AI/QA đang chờ để luồng tạo bài -> QA -> sửa -> gửi duyệt không phụ thuộc việc có ai đang mở trang.
-const systemActor:StudioActor={id:"system",username:"studio-auto",role:"ADMIN",customerIds:[]};
+let systemActor:StudioActor={id:"system",username:"studio-auto",role:"ADMIN",customerIds:[]};
+let systemSession:{id:string;expires:number}|null=null;
+/** Việc chạy nền không có cookie: tạo phiên ngắn hạn cho một Admin đang hoạt động để cầu nối xác thực như bình thường. */
+function ensureSystemSession(db:DatabaseSync):boolean{
+  if(systemSession && systemSession.expires>Date.now()+60000)return true;
+  const admin=db.prepare("SELECT id,username FROM users WHERE role='ADMIN' AND is_active=1 ORDER BY created_at LIMIT 1").get() as {id:string;username:string}|undefined;
+  if(!admin)return false;
+  if(systemSession)db.prepare("DELETE FROM sessions WHERE id=?").run(systemSession.id);
+  const token=randomBytes(32).toString("hex"),id=createHash("sha256").update(token).digest("hex"),expires=Date.now()+10*60000;
+  db.prepare("INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES (?,?,?,?)").run(id,admin.id,new Date(expires).toISOString(),new Date().toISOString());
+  systemSession={id,expires};systemActor={id:admin.id,username:admin.username,role:"ADMIN",customerIds:[]};setEngineSessionToken(token);return true;
+}
 let sweeping=false;
 export async function sweepStudioJobs(){
   if(sweeping)return;sweeping=true;
   try{
     const db=getSqliteDb();
+    if(!ensureSystemSession(db))return;
     const rows=db.prepare("SELECT id FROM studio_jobs WHERE status IN ('queued','running','unknown') AND kind IN ('content','qa') AND created_at>? ORDER BY created_at LIMIT 30").all(new Date(Date.now()-86400000).toISOString()) as Array<{id:string}>;
-    for(const row of rows){try{await refreshStudioJob(db,systemActor,getStudioJob(db,systemActor,row.id));}catch{/* việc này thử lại ở lượt sau */}}
+    for(const row of rows){try{await refreshStudioJob(db,systemActor,getStudioJob(db,systemActor,row.id));}catch(error){console.error("[studio-sweeper]",row.id,error instanceof Error?error.message:error);}}
     // Bài còn ở bản nháp mà chưa có việc QA nào (ví dụ lần xếp QA trước bị lỗi): xếp lại QA tự động.
     const stuck=db.prepare("SELECT d.id,b.customer_id AS customerId FROM studio_drafts d JOIN studio_batches b ON b.id=d.batch_id WHERE b.mode='ai' AND d.status='draft' AND d.updated_at<? AND NOT EXISTS(SELECT 1 FROM studio_jobs j WHERE j.kind='qa' AND json_extract(j.payload,'$.itemId')=d.id AND j.status IN ('created','submitting','queued','running','unknown')) AND (SELECT count(*) FROM studio_jobs j2 WHERE j2.kind='qa' AND json_extract(j2.payload,'$.itemId')=d.id)<3 LIMIT 10").all(new Date(Date.now()-60000).toISOString()) as Array<{id:string;customerId:string}>;
     for(const d of stuck){try{await queueStudioJob(db,systemActor,{requestId:crypto.randomUUID(),customerId:d.customerId,kind:"qa",itemId:d.id,prompt:""});}catch{/* thiếu điều kiện: bỏ qua */}}
