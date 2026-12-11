@@ -118,6 +118,19 @@ def media_for(db, customer_id, ids, db_path):
     return assets
 
 
+def agent_for_job(brain_root, kind, brand_slug):
+    """Route content jobs to the brand's crm-* agent when present, else brain-agency-manager."""
+    if kind == "brand_analysis":
+        return "cs-brand-analyst"
+    if kind == "qa":
+        return "cs-qa-approval"
+    if brand_slug and re.fullmatch(r"[a-z0-9][a-z0-9-]*", brand_slug):
+        candidate = f"crm-{brand_slug}"
+        if (Path(brain_root) / "agents" / f"{candidate}.md").is_file():
+            return candidate
+    return "brain-agency-manager"
+
+
 def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
     common = (
         "DASHBOARD STUDIO REQUEST. Read the JSON brief at " + str(brief_file) + ".\n"
@@ -139,6 +152,7 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
     if kind == "content":
         return common + (
             "Read currentBrandKit for the detailed brand guidance already in use, plus brand feedback, humanizer and image SOPs. "
+            "Follow this DASHBOARD STUDIO REQUEST as your active task: produce the requested items directly into result.json using brief.json, without stopping for contract/monthly-plan gates or writing to bai-nhap/. "
             "The Dashboard section and activeProfile contain the latest basic updates; retain the other detailed guidance. The activeProfile contains facts entered "
             "by an authorized operator; an empty field is unknown, never an invitation to invent. Draft profile fields remain proposals. "
             "Use activeAssets for logos and brand identity. proposedAssets are draft material and must never replace activeAssets without confirmation. "
@@ -191,7 +205,8 @@ def queue_job(engine, db, actor, job, payload, db_path):
         brief = {**payload, "activeProfile":active, "activeRevision":revision, "assets":assets,
                  "activeAssets":[by_id[media_id] for media_id in active_ids],
                  "logoAssets":[by_id[media_id] for media_id in active_ids if by_id[media_id]["role"] in ("logo_light", "logo_dark", "logo_transparent")], "proposedAssets":[by_id[media_id] for media_id in proposed_ids]}
-        current_kit = checked_dir(engine.FANPAGES_DIR, customer_for(db, actor, job["customer_id"])["slug"]) / "brand-kit.md"
+        brand_slug = customer_for(db, actor, job["customer_id"])["slug"]
+        current_kit = checked_dir(engine.FANPAGES_DIR, brand_slug) / "brand-kit.md"
         if current_kit.is_file():
             if current_kit.is_symlink() or current_kit.stat().st_size > 1024 * 1024:
                 raise ValueError("Hồ sơ Javis hiện hành không hợp lệ hoặc quá lớn.")
@@ -204,7 +219,7 @@ def queue_job(engine, db, actor, job, payload, db_path):
         text = build_studio_prompt(job["kind"], payload, brief_file, result_file, job["id"])
         uncertain = {"ok":False,"uncertain":True,"message":"Chưa xác nhận giao việc. Giữ mã yêu cầu và kiểm tra kết quả trước khi thử lại."}
         write_json(receipt, uncertain)
-    agent = "cs-brand-analyst" if job["kind"] == "brand_analysis" else "cs-qa-approval" if job["kind"] == "qa" else "brain-agency-manager"
+    agent = agent_for_job(engine.BRAIN_ROOT, job["kind"], brand_slug)
     try:
         channel = engine.chat_id_from_sop()
         if not channel:
