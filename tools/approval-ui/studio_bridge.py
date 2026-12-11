@@ -159,6 +159,9 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
         "Review the exact caption and actual image pixels with cs-qa-approval's six-criterion SOP. "
         "Check confirmed facts, language, dimensions/layout, logo/palette, plagiarism/forbidden words, "
         "rights/private information and face policy. Do not modify the draft or images. "
+        "Image dimensions and layout are decided by the machine check (1 long portrait; 2 long portraits; 3-4 images = 1 long + squares); "
+        "do not fail 'visuals' for size or ratio, and ignore older size tables in other documents such as chuan-anh-facebook-2026.md. "
+        "If the Brand Kit logo rule is 'always' or 'never', treat the logo placement as confirmed. "
         "Return {digest:the brief digest,checks:[{key,passed:boolean,evidence:nonempty string}]}, with exactly one "
         "entry for each key: " + canonical(QA_KEYS) + ". Fail any unverified criterion. Machine checks run independently."
     )
