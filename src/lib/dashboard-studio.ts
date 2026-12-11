@@ -298,7 +298,6 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
       payload.items=items.map((i)=>input.rework?{id:i.id,key:i.key,version:i.version+1,currentTitle:i.title,currentCaption:i.caption,qaFeedback:(i.qa?.checks||[]).filter((c)=>!c.passed).map((c)=>`${c.key}: ${c.evidence}`)}:{id:i.id,key:i.key,version:i.version+1});payload.prompt=batch.prompt;payload.references=assertStudioMedia(db,input.customerId,batch.referenceIds,["reference","document"]);
     }
     if(input.kind==="qa"){
-      if(profile.activeRevision==null || !/^\d+$/.test(String(profileVersion(db,actor,input.customerId,profile.activeRevision).minImages??"")))throw new StudioError("Brand chưa có Brand Kit đã kích hoạt kèm số ảnh tối thiểu. Vào Brand Kit, điền số ảnh tối thiểu, lưu và kích hoạt rồi mới chạy QA.",409);
       if(!input.itemId)throw new StudioError("Thiếu bài cần QA.");const {item,customerId}=ownDraft(db,actor,input.itemId);
       if(customerId!==input.customerId || !["draft","qa_failed","qa_passed"].includes(item.status))throw new StudioError("Bài không sẵn sàng cho QA.",409);
       payload.item=item;payload.digest=draftDigest(db,item.id);payload.media=assertStudioMedia(db,customerId,item.mediaIds,["final"]);

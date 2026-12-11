@@ -247,11 +247,17 @@ def layout_failures(paths):
     return errors
 
 
-def deterministic_qa(engine, db, actor, item_id, db_path, directory):
+def deterministic_qa(engine, db, actor, item_id, db_path, directory, require_active=False):
     draft, customer = draft_for(db, actor, item_id)
     revision, profile = active_profile(db, customer["id"])
-    if not profile or revision is None or not str(profile.get("minImages", "")).isdigit():
-        raise ValueError("Cần Brand Kit đã xác nhận định mức ảnh trước khi QA.")
+    if require_active and (not profile or revision is None):
+        raise ValueError("Cần Brand Kit đã xác nhận trước khi gửi bài vào cổng duyệt.")
+    if not profile:
+        row = db.execute("SELECT data FROM studio_profile_versions WHERE customer_id=? ORDER BY revision DESC LIMIT 1", (customer["id"],)).fetchone()
+        profile = json.loads(row["data"]) if row else {}
+    profile = dict(profile)
+    if not str(profile.get("minImages", "")).isdigit():
+        profile["minImages"] = "1"
     assets = media_for(db, customer["id"], json.loads(draft["media_ids"]), db_path)
     failures = {key:[] for key in QA_KEYS}
     if len(assets) < int(profile["minImages"]):
@@ -340,7 +346,7 @@ def export_draft(engine, db, actor, request, db_path):
         if len(qa.get("checks", [])) != 6 or {c.get("key") for c in qa["checks"]} != set(QA_KEYS) or not all(c.get("passed") is True and c.get("evidence") for c in qa["checks"]):
             raise ValueError("Chưa đủ sáu bằng chứng QA.")
         staging = checked_dir(engine.DATA_DIR, "studio-export-qa", True)
-        failures, assets, _ = deterministic_qa(engine, db, actor, item_id, db_path, staging)
+        failures, assets, _ = deterministic_qa(engine, db, actor, item_id, db_path, staging, require_active=True)
         if any(failures.values()):
             raise ValueError("QA máy chưa đạt: " + "; ".join(error for errors in failures.values() for error in errors))
         images_dir = checked_dir(checked_dir(checked_dir(page, "assets", True), "studio", True), item_id, True)
