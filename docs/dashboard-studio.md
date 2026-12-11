@@ -49,3 +49,10 @@ Các bảng `studio_*` tách khỏi dữ liệu nghiệp vụ. Đợt này thêm
 Lệnh kiểm tra: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, `python -m unittest discover -s tools/approval-ui -q`, `git diff --check`. Browser QA dùng Playwright/Chrome đã có, database/tài khoản tổng hợp, AI/Discord giả lập và scanner/bridge thật; không cài dependency hoặc gửi thông báo. Bộ preflight dùng bản sao SQLite thật để kiểm hash toàn bộ bảng, backup khi cần nâng schema và phân tách Host. Bộ kiểm thử đồng bộ giữ nguyên hướng dẫn, trạng thái/metadata cũ, hợp đồng, ảnh gốc; kiểm tra lỗi hash, marker hỏng, tệp quá lớn, retry idempotent và khởi tạo Brand mới đúng phạm vi. Đợt sửa giao diện/hồ sơ dùng chung không đổi schema SQL hoặc cấu hình. Chi tiết kết quả thực tế trong ledger/báo cáo QA.
 
 Chưa tạo Brand mới hoặc kênh Discord thật để thử end-to-end trong production. Một nháp AI Phúc Khánh Digital từ đợt trước còn cần chỉnh ảnh/xưng hô và QA chính thức; không tự sửa job hoặc database để vượt chốt này.
+
+
+## Content and QA consistency
+
+Content generation and QA use the active Brand Kit revision rather than a newer proposal. QA receives the batch's original prompt and scoped reference assets, so supplied facts are not lost between generation and review. Both prompts defer logo requirements to the Brand Kit, and an avatar is never substituted for a required logo.
+
+Browser polling and the background sweeper share an in-process refresh attempt. A missing generated image fails only its item; other valid items remain available for QA. Malformed results terminate with a format diagnostic, while repeated failure callbacks preserve the first recorded cause. Existing item IDs, version locks, media ownership checks and QA digest validation remain enforced.
