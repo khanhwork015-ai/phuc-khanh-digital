@@ -3,6 +3,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import { requireDashboardReadApi } from "@/lib/api-auth";
 import { adminActions, listBrandLinks, listBridgePosts, mediaUrlFor } from "@/lib/approval-bridge";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
+import { brandKitAvatarUrl } from "@/lib/brand-kit-avatar";
 import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 
 export async function GET() {
@@ -69,7 +70,7 @@ export async function GET() {
         customerName: post?.fanpage_name || r.customerName,
         customerSlug: r.customerSlug,
         fanpageConnected,
-        logoUrl: post?.fanpage_logo ? mediaUrlFor(post.fanpage_logo) : null,
+        logoUrl: brandKitAvatarUrl(db, r.customerId) ?? (post?.fanpage_logo ? mediaUrlFor(post.fanpage_logo) : null),
         feedback: post?.feedback ?? "",
         feedbackHistory: post?.feedback_history ?? "",
         scheduleError: post?.schedule_error ?? "",
