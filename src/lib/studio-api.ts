@@ -9,6 +9,7 @@ import { canManageContent } from "@/lib/permissions";
 
 export const studioJson=(data:Record<string,unknown>,status=200)=>NextResponse.json({ok:true,...data},{status,headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
 export function studioApiError(error:unknown){
+  if(!(error instanceof StudioError)&&!(error instanceof z.ZodError))console.error("[studio-api] unexpected error",error);
   const status=error instanceof StudioError?error.status:error instanceof z.ZodError?400:500;
   const message=error instanceof StudioError?error.message:error instanceof z.ZodError?studioValidationMessage(error.issues):"Không thực hiện được thao tác. Dữ liệu đã nhập được giữ lại để kiểm tra.";
   return NextResponse.json({ok:false,message},{status,headers:{"Cache-Control":"private, no-store"}});
