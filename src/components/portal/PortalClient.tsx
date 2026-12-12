@@ -316,10 +316,12 @@ export function PortalClient({ username, embedded = false }: { username: string;
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-medium text-fg-2 hover:text-fg"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-line text-xs font-medium text-fg-2 hover:text-fg sm:w-auto sm:px-3"
             >
               <LogOut size={14} />
-              <span>Đăng xuất</span>
+              <span className="hidden sm:inline">Đăng xuất</span>
             </button>
           </div>
         </div>
