@@ -18,10 +18,10 @@ function fixture(){
     INSERT INTO customers VALUES('a','Brand A','','','','brand-a','standard'),('b','Brand B','','','','brand-b','standard');
     INSERT INTO users VALUES('admin','ADMIN',NULL),('mod','MODERATOR',NULL);`);
   migrateFanpageAccess(db);replaceUserCustomers(db,"mod",["a"]);migrateDashboardStudio(db);
-  const state={actor:"admin",enabled:true,bridgeCalls:0,sourceAvailable:true,syncFails:false,bridgeInputs:[] as Record<string,unknown>[],statusResult:null as Record<string,unknown>|null};
+  const state={actor:"admin",pinVerifiedUntil:"2099-01-01T00:00:00.000Z" as string|null,enabled:true,bridgeCalls:0,serviceActors:[] as (string|undefined)[],sourceAvailable:true,syncFails:false,bridgeInputs:[] as Record<string,unknown>[],statusResult:null as Record<string,unknown>|null};
   const cache=new Map<string,{exports:Record<string,unknown>}>();
-  const overrides:Record<string,unknown>={"@/db/sqlite":{getSqliteDb:()=>db},"@/lib/auth":{getSessionUser:async()=>state.actor==="missing"?null:({id:state.actor,username:state.actor,role:state.actor==="mod"?"MODERATOR":state.actor==="client"?"CUSTOMER":"ADMIN",customerIds:state.actor==="mod"?["a"]:[],hasPin:true})},
-    "@/lib/studio-flags":{studioEnabledFor:()=>state.enabled},"@/lib/approval-bridge":{runStudioBridge:async(input:Record<string,unknown>)=>{state.bridgeCalls++;state.bridgeInputs.push(input);if(input.action==="status"&&state.statusResult)return state.statusResult;return state.syncFails&&input.action==="sync"?{ok:false,message:"Source changed before synchronization"}:{ok:true,id:"job"};}},
+  const overrides:Record<string,unknown>={"@/db/sqlite":{getSqliteDb:()=>db},"@/lib/auth":{getSessionUser:async()=>state.actor==="missing"?null:({id:state.actor,username:state.actor,role:state.actor==="mod"?"MODERATOR":state.actor==="client"?"CUSTOMER":"ADMIN",customerIds:state.actor==="mod"?["a"]:[],hasPin:true,pinVerifiedUntil:state.pinVerifiedUntil})},
+    "@/lib/studio-flags":{studioEnabledFor:()=>state.enabled},"@/lib/approval-bridge":{runStudioBridge:async(input:Record<string,unknown>,serviceActor?:string)=>{state.serviceActors.push(serviceActor);state.bridgeCalls++;state.bridgeInputs.push(input);if(input.action==="status"&&state.statusResult)return state.statusResult;return state.syncFails&&input.action==="sync"?{ok:false,message:"Source changed before synchronization"}:{ok:true,id:"job"};}},
     "@/lib/studio-files":{studioMediaRoot:()=>"unavailable-in-tests",studioMediaForJob:()=>[],importStudioImage:async()=>{const ErrorClass=load("src/lib/dashboard-studio.ts").StudioError as new(message:string,status:number)=>Error;throw new ErrorClass("Không tìm thấy ảnh của bài.",404);},readStudioSource:()=>({hash:state.sourceAvailable?"a".repeat(64):null,content:state.sourceAvailable?"Existing detailed guidance":"",available:state.sourceAvailable})}};
   function load(filename:string):Record<string,unknown>{filename=path.resolve(filename);if(cache.has(filename))return cache.get(filename)!.exports;
     const mod={exports:{}};cache.set(filename,mod);const code=ts.transpileModule(readFileSync(filename,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
@@ -30,7 +30,7 @@ function fixture(){
     },mod,mod.exports);return mod.exports;
   }
   async function call(method="GET",body?:unknown,query="",origin?:string,kind:"brand"|"content"="brand",host="example.com"){const endpoint=kind==="brand"?"/api/admin/studio":"/api/review/studio",route=load("src/app"+endpoint+"/route.ts");return (route[method] as (r:Request)=>Promise<Response>)(new Request("https://"+host+endpoint+query,{method,headers:{"Content-Type":"application/json",...(origin?{Origin:origin}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));}
-  return {db,state,call};
+  return {db,state,call,sweep:()=> (load("src/lib/studio-handler.ts").sweepStudioJobs as ()=>Promise<void>)()};
 }
 test("studio API is off by default, authenticates and protects private Brand data via direct IDs",async()=>{
   const {db,state,call}=fixture();try{
@@ -156,5 +156,50 @@ test("one missing generated image does not discard the other posts in a batch",a
     assert.equal(kept.status,"draft");assert.equal(kept.caption,"Retained caption");
     assert.equal(db.prepare("SELECT status FROM studio_jobs WHERE id=?").get(requestId)!.status,"completed");
     assert.equal(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE kind='qa'").get()!.n,1);
+  }finally{db.close();}
+});
+
+
+test("Studio rejects missing and expired PIN on reads and writes",async()=>{
+  const {db,state,call}=fixture();try{
+    for(const deadline of [null,"2000-01-01T00:00:00.000Z","invalid"]){
+      state.pinVerifiedUntil=deadline;
+      assert.equal((await call()).status,403);
+      assert.equal((await call("POST",{action:"save_profile",customerId:"a",revision:0,data:emptyBrandForm()})).status,403);
+    }
+    assert.equal(state.bridgeCalls,0);
+    state.pinVerifiedUntil="2099-01-01T00:00:00.000Z";
+    assert.equal((await call()).status,200);
+  }finally{db.close();}
+});
+
+test("retrying a rejected request cannot report a successful handoff",async()=>{
+  const {db,state,call}=fixture();try{
+    const id=crypto.randomUUID();
+    await call("POST",{action:"create_batch",requestId:id,customerId:"a",mode:"ai",count:1,prompt:"Brief"},"",undefined,"content");
+    const input={action:"create_job",requestId:id,customerId:"a",kind:"content",batchId:id,prompt:""};
+    await call("POST",input,"",undefined,"content");
+    state.statusResult={ok:true,status:"failed",message:"Rejected"};
+    await call("POST",{action:"refresh_job",id},"",undefined,"content");
+    const calls=state.bridgeCalls;
+    assert.equal((await call("POST",input,"",undefined,"content")).status,409);
+    assert.equal(state.bridgeCalls,calls);
+    assert.equal(db.prepare("SELECT status FROM studio_jobs WHERE id=?").get(id)!.status,"failed");
+  }finally{db.close();}
+});
+
+test("sweeper reconciles old created/submitting jobs without a browser or new submission",async()=>{
+  const {db,state,call,sweep}=fixture();try{
+    db.exec("ALTER TABLE users ADD COLUMN username TEXT; ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1; ALTER TABLE users ADD COLUMN created_at TEXT; UPDATE users SET username=id;");
+    const id=crypto.randomUUID();
+    const batch=await (await call("POST",{action:"create_batch",requestId:id,customerId:"a",mode:"ai",count:1,prompt:"Brief"},"",undefined,"content")).json();
+    await call("POST",{action:"create_job",requestId:id,customerId:"a",kind:"content",batchId:id,prompt:""},"",undefined,"content");
+    db.prepare("UPDATE studio_jobs SET status='submitting',created_at='2026-01-01',updated_at='2026-01-01' WHERE id=?").run(id);
+    state.statusResult={ok:true,status:"completed",result:{items:[{id:batch.batch.items[0].id,title:"Recovered",caption:"Retained",images:[]}]}};
+    await sweep();
+    assert.equal(db.prepare("SELECT status FROM studio_jobs WHERE id=?").get(id)!.status,"completed");
+    assert.equal(db.prepare("SELECT caption FROM studio_drafts WHERE batch_id=?").get(id)!.caption,"Retained");
+    assert.equal(state.bridgeInputs.filter((i)=>i.action==="queue"&&(i.job as {id:string}).id===id).length,1);
+    assert.equal(state.serviceActors.at(-1),"admin");
   }finally{db.close();}
 });

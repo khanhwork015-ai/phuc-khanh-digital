@@ -106,21 +106,17 @@ function pythonBin(): string {
   return process.env.JAVIS_PYTHON?.trim() || "python";
 }
 
-let engineSessionToken: string | null = null;
-/** Phiên nội bộ cho việc chạy nền của server (không có cookie của người dùng). */
-export function setEngineSessionToken(token: string | null) { engineSessionToken = token; }
-
 async function webMutationEnv() {
   let token: string | undefined;
   try {
     const { cookies } = await import("next/headers");
     token = (await cookies()).get("pk_session")?.value;
-  } catch { token = engineSessionToken ?? undefined; }
+  } catch { /* A browser mutation requires its own cookie. */ }
   if (!token) throw new Error("Thiếu phiên đăng nhập để thao tác engine.");
   return { PK_WEB_SESSION_TOKEN: token, PK_WEB_DB_PATH: path.resolve(process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data/phuckhanh.db")) };
 }
 
-async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false, input?: string): Promise<unknown> {
+async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: string, mutation = false, input?: string, studioServiceActor?: string): Promise<unknown> {
   const binding = getApprovalEngineBinding();
   const script = scriptOverride ?? binding.server;
   let stdout = "";
@@ -129,7 +125,7 @@ async function runEngine(args: string[], timeoutMs = 60_000, scriptOverride?: st
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, PK_APPROVAL_RUNTIME_SERVER: binding.runtimeServer, PYTHONIOENCODING: "utf-8", ...(mutation ? await webMutationEnv() : {}) },
+      env: { ...process.env, PK_APPROVAL_RUNTIME_SERVER: binding.runtimeServer, PYTHONIOENCODING: "utf-8", PK_STUDIO_SERVICE_ACTOR: "", ...(studioServiceActor ? { PK_STUDIO_SERVICE_ACTOR: studioServiceActor, PK_WEB_SESSION_TOKEN: "", PK_WEB_DB_PATH: path.resolve(process.env.LOCAL_DB_PATH?.trim() || path.join(process.cwd(), "data/phuckhanh.db")) } : mutation ? await webMutationEnv() : {}) },
     });
     pending.child.stdin?.on("error", () => { /* Child exit/JSON reports an unsupported engine or rejected input. */ });
     pending.child.stdin?.end(input);
@@ -362,8 +358,8 @@ export async function queueBridgeContent(input: { requestId: string; customerId:
 }
 
 export type StudioBridgeResult = {ok:boolean;id?:string;status?:string;result?:unknown;message?:string;file?:string;uncertain?:boolean};
-export async function runStudioBridge(input:Record<string,unknown>):Promise<StudioBridgeResult>{
+export async function runStudioBridge(input:Record<string,unknown>,serviceActor?:string):Promise<StudioBridgeResult>{
   const binding=getApprovalEngineBinding();
   return await runEngine(["--server",binding.server,"--runtime-server",binding.runtimeServer],60_000,
-    path.join(process.cwd(),"tools","approval-ui","studio_bridge.py"),true,JSON.stringify(input)) as StudioBridgeResult;
+    path.join(process.cwd(),"tools","approval-ui","studio_bridge.py"),true,JSON.stringify(input),serviceActor) as StudioBridgeResult;
 }

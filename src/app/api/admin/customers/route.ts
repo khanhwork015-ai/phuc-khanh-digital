@@ -6,7 +6,7 @@ import { requireCustomerManageApi, requireDashboardReadApi } from "@/lib/api-aut
 import { flushCustomerSourceChanges, syncFromJavisLocalDir } from "@/lib/javis-fs";
 import { customerSourceSyncWarning, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
 import { leadPlanLabels } from "@/lib/lead-fields";
-import { canAccessCustomer } from "@/lib/fanpage-access";
+import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
 
 const selectCols = `
   id,
@@ -35,7 +35,7 @@ export async function GET() {
   const db = getSqliteDb();
   const rows = (db.prepare(`SELECT ${selectCols} FROM customers ORDER BY created_at DESC`).all() as Array<{ id: string }>)
     .filter((row) => canAccessCustomer(auth.user, row.id));
-  return NextResponse.json({ ok: true, customers: rows, syncWarning: syncWarning || customerSourceSyncWarning(db) });
+  return NextResponse.json({ ok: true, customers: rows.map((row) => ({ ...row, canEdit: canEditCustomer(auth.user, row.id) })), syncWarning: syncWarning || customerSourceSyncWarning(db) });
 }
 
 export async function POST(req: Request) {

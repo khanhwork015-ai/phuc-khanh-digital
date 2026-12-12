@@ -8,7 +8,7 @@ import { canEditCustomer } from "./fanpage-access.ts";
 import { parseStudioBrandKit } from "./javis-markdown.ts";
 import { batchSchema, brandFormSchema, basicBrandSections, brandTypeLabels, emptyBrandForm, qaKeys, qaResultSchema, type BrandForm, type QaResult } from "./studio-schema.ts";
 
-export type StudioActor = {id:string;username:string;role:UserRole;customerIds:string[]};
+export type StudioActor = {id:string;username:string;role:UserRole;customerIds:string[];studioService?:boolean};
 export class StudioError extends Error { status:number; constructor(message:string,status=400){super(message);this.status=status;} }
 export function migrateDashboardStudio(db:DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS studio_profiles(customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,

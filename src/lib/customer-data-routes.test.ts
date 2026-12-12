@@ -408,3 +408,25 @@ test("ACK đã lưu không bị mất nếu bước đồng bộ nguồn sau đ�
     assert.deepEqual((await pull.json()).unsyncedLeads, [], "a source outage must not cause the consumer to receive the same Lead again");
   } finally { db.close(); }
 });
+
+
+test("customer mutations enforce assigned Brand inside the transaction", async () => {
+  const { db, state, call } = fixture();
+  try {
+    state.role = "MODERATOR";
+    for (const method of ["PATCH", "DELETE"]) {
+      const response = await call("admin/customers/[id]", method, method === "PATCH" ? { businessName: "Blocked change" } : undefined, "brand");
+      assert.equal(response.status, 403);
+      assert.equal(db.prepare("SELECT business_name FROM customers WHERE id='brand'").get()!.business_name, "Brand cũ");
+    }
+    db.exec("INSERT INTO user_fanpage_access VALUES('mod','brand')");
+    const listed = await (await call("admin/customers", "GET")).json();
+    assert.equal(listed.customers.find((c: { id: string }) => c.id === "brand").canEdit, true);
+    state.beforeBegin = () => { db.exec("DELETE FROM user_fanpage_access WHERE user_id='mod'"); };
+    assert.equal((await call("admin/customers/[id]", "PATCH", { businessName: "Revoked" }, "brand")).status, 403);
+    db.exec("INSERT INTO user_fanpage_access VALUES('mod','brand')");
+    assert.equal((await call("admin/customers/[id]", "PATCH", { businessName: "Allowed change" }, "brand")).status, 200);
+    assert.equal((await call("admin/customers/[id]", "DELETE", undefined, "brand")).status, 200);
+    assert.equal(db.prepare("SELECT id FROM customers WHERE id='brand'").get(), undefined);
+  } finally { db.close(); }
+});

@@ -8,6 +8,7 @@ import { SelectDropdown } from "@/components/ui/SelectDropdown";
 import { easeOutExpo } from "@/lib/theme";
 
 type CustomerRow = {
+  canEdit: boolean;
   id: string;
   code: string;
   javisClientSlug: string | null;
@@ -314,7 +315,7 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 </p>
               </div>
 
-              {canEdit && (
+              {canEdit && c.canEdit && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

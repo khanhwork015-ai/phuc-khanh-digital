@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { createHash,randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireStudioApi,readStudioJson,studioApiError,studioJson } from "@/lib/studio-api";
 import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,buildJavisPrefill,
   createStudioBatch,listStudioBatches,getStudioBatch,updateStudioDraft,createStudioJob,getStudioJob,listStudioJobs,
   completeStudioJob,submitQaDraft,markStudioSubmitted,activateStudioProfile,brandProfileMarkdown,missingBrandFields,failStudioJob } from "@/lib/dashboard-studio";
-import { runStudioBridge,setEngineSessionToken } from "@/lib/approval-bridge";
+import { runStudioBridge } from "@/lib/approval-bridge";
 import { parseStudioBrandKit } from "@/lib/javis-markdown";
 import { studioMediaRoot,studioMediaForJob,readStudioSource,readBrandConnectionSource,listBrandLogoCandidates,importStudioImage,legacyStudioPath,deleteStudioMedia } from "@/lib/studio-files";
 import { mediaRoles, type BrandForm } from "@/lib/studio-schema";
@@ -15,20 +15,25 @@ import type { DatabaseSync } from "node:sqlite";
 type StudioKind="brand"|"content";
 async function queueStudioJob(db:DatabaseSync,actor:StudioActor,input:Record<string,unknown>){
   const job=createStudioJob(db,actor,input);
-  const claim=db.prepare("UPDATE studio_jobs SET status='submitting' WHERE id=? AND status='created'").run(job.id);
-  if(!claim.changes)return null;
+  const claim=db.prepare("UPDATE studio_jobs SET status='submitting',updated_at=? WHERE id=? AND status='created'").run(new Date().toISOString(),job.id);
+  if(!claim.changes){
+    const existing=getStudioJob(db,actor,job.id);
+    if(existing.status==="failed")throw new StudioError(existing.error||"Yêu cầu trước đã thất bại. Dùng nút thử lại ở bài lỗi.",409);
+    if(["created","submitting","unknown"].includes(existing.status))throw new StudioError("Yêu cầu đang được đối soát. Kiểm tra tiến độ trước khi thử lại.",409);
+    return null;
+  }
   try{
-    const result=await runStudioBridge({action:"queue",job:{...job,payload:{...job.payload,assets:studioMediaForJob(db,job.customerId,job.payload)}},actor:actor.username,mediaRoot:studioMediaRoot()});
+    const result=await runStudioBridge({action:"queue",job:{...job,payload:{...job.payload,assets:studioMediaForJob(db,job.customerId,job.payload)}},actor:actor.username,mediaRoot:studioMediaRoot()},actor.studioService?actor.id:undefined);
     if(!result.ok){if(result.uncertain)db.prepare("UPDATE studio_jobs SET status='unknown',error=? WHERE id=?").run(result.message||"Chưa xác nhận giao việc.",job.id);
       else failStudioJob(db,actor,job.id,result.message||"Javis chưa xác nhận yêu cầu.");throw new StudioError(result.message||"Javis chưa xác nhận yêu cầu.",502);}
-    db.prepare("UPDATE studio_jobs SET status='queued',engine_id=? WHERE id=?").run(result.id||"",job.id);
+    db.prepare("UPDATE studio_jobs SET status='queued',engine_id=?,updated_at=? WHERE id=? AND status='submitting'").run(result.id||"",new Date().toISOString(),job.id);
   }catch(error){if(!(error instanceof StudioError))db.prepare("UPDATE studio_jobs SET status='unknown',error='Chưa xác nhận phản hồi, kiểm tra lại bằng mã yêu cầu.' WHERE id=?").run(job.id);throw error;}
   return job;
 }
 async function submitDraftToReview(db:DatabaseSync,actor:StudioActor,id:string,version:{version:number}){
   const {item,customerId}=submitQaDraft(db,actor,id,version),customer=studioCustomer(db,actor,customerId);
   db.prepare("UPDATE studio_drafts SET status='submitting_review' WHERE id=? AND status='qa_passed'").run(id);
-  const result=await runStudioBridge({action:"export",customerId,brandSlug:customer.slug,item,actor:actor.username,mediaRoot:studioMediaRoot()});
+  const result=await runStudioBridge({action:"export",customerId,brandSlug:customer.slug,item,actor:actor.username,mediaRoot:studioMediaRoot()},actor.studioService?actor.id:undefined);
   if(!result.ok || !result.file){
     if(!result.uncertain)db.prepare("UPDATE studio_drafts SET status='qa_passed' WHERE id=? AND status='submitting_review'").run(id);
     throw new StudioError(result.message||"Chưa xác nhận bài vào cổng duyệt. Kiểm tra lại trước khi gửi lại.",502);
@@ -75,10 +80,10 @@ async function refreshStudioJob(db:DatabaseSync,actor:StudioActor,job:ReturnType
 }
 async function refreshStudioJobOnce(db:DatabaseSync,actor:StudioActor,job:ReturnType<typeof getStudioJob>){
     if(job.status==="completed" || job.status==="failed")return;
-    const result=await runStudioBridge({action:"status",job,actor:actor.username,mediaRoot:studioMediaRoot()});
+    const result=await runStudioBridge({action:"status",job,actor:actor.username,mediaRoot:studioMediaRoot()},actor.studioService?actor.id:undefined);
     if(!result.ok)throw new StudioError(result.message||"Chưa đọc được tiến độ.",503);
     if(result.status==="failed")failStudioJob(db,actor,job.id,result.message||"Cộng sự không hoàn thành yêu cầu.");
-    else if(result.status==="running")db.prepare("UPDATE studio_jobs SET status='running' WHERE id=? AND status IN ('submitting','queued','unknown','running')").run(job.id);
+    else if(["created","running","queued","unknown"].includes(result.status||""))db.prepare("UPDATE studio_jobs SET status=?,engine_id=CASE WHEN ?<>'' THEN ? ELSE engine_id END,error=?,updated_at=? WHERE id=? AND status IN ('created','submitting','queued','unknown','running')").run(result.status!,result.id||"",result.id||"",result.status==="unknown"?result.message||"Chưa xác nhận giao việc.":"",new Date().toISOString(),job.id);
     else if(result.status==="completed"){
       try{
       let output=result.result;
@@ -117,26 +122,18 @@ async function refreshStudioJobOnce(db:DatabaseSync,actor:StudioActor,job:Return
 }
 
 // Chạy nền trên server: tự cập nhật mọi việc AI/QA đang chờ để luồng tạo bài -> QA -> sửa -> gửi duyệt không phụ thuộc việc có ai đang mở trang.
-let systemActor:StudioActor={id:"system",username:"studio-auto",role:"ADMIN",customerIds:[]};
-let systemSession:{id:string;expires:number}|null=null;
-/** Việc chạy nền không có cookie: tạo phiên ngắn hạn cho một Admin đang hoạt động để cầu nối xác thực như bình thường. */
-function ensureSystemSession(db:DatabaseSync):boolean{
-  if(systemSession && systemSession.expires>Date.now()+60000)return true;
+function studioServiceActor(db:DatabaseSync):StudioActor|null{
   const admin=db.prepare("SELECT id,username FROM users WHERE role='ADMIN' AND is_active=1 ORDER BY created_at LIMIT 1").get() as {id:string;username:string}|undefined;
-  if(!admin)return false;
-  if(systemSession)db.prepare("DELETE FROM sessions WHERE id=?").run(systemSession.id);
-  const token=randomBytes(32).toString("hex"),id=createHash("sha256").update(token).digest("hex"),expires=Date.now()+10*60000;
-  db.prepare("INSERT INTO sessions (id,user_id,expires_at,created_at) VALUES (?,?,?,?)").run(id,admin.id,new Date(expires).toISOString(),new Date().toISOString());
-  systemSession={id,expires};systemActor={id:admin.id,username:admin.username,role:"ADMIN",customerIds:[]};setEngineSessionToken(token);return true;
+  return admin?{...admin,role:"ADMIN",customerIds:[],studioService:true}:null;
 }
 let sweeping=false;
 export async function sweepStudioJobs(){
   if(sweeping)return;sweeping=true;
   try{
     const db=getSqliteDb();
-    if(!ensureSystemSession(db))return;
-    const rows=db.prepare("SELECT id FROM studio_jobs WHERE status IN ('queued','running','unknown') AND kind IN ('content','qa') AND created_at>? ORDER BY created_at LIMIT 30").all(new Date(Date.now()-86400000).toISOString()) as Array<{id:string}>;
-    for(const row of rows){try{await refreshStudioJob(db,systemActor,getStudioJob(db,systemActor,row.id));}catch(error){console.error("[studio-sweeper]",row.id,error instanceof Error?error.message:error);}}
+    const systemActor=studioServiceActor(db);if(!systemActor)return;
+    const rows=db.prepare("SELECT id FROM studio_jobs WHERE status IN ('created','submitting','queued','running','unknown') ORDER BY updated_at,created_at,id LIMIT 30").all() as Array<{id:string}>;
+    for(const row of rows){try{await refreshStudioJob(db,systemActor,getStudioJob(db,systemActor,row.id));}catch(error){console.error("[studio-sweeper]",row.id,error instanceof Error?error.message:error);}finally{db.prepare("UPDATE studio_jobs SET updated_at=? WHERE id=?").run(new Date().toISOString(),row.id);}}
     // Bài còn ở bản nháp mà chưa có việc QA nào (ví dụ lần xếp QA trước bị lỗi): xếp lại QA tự động.
     const stuck=db.prepare("SELECT d.id,b.customer_id AS customerId FROM studio_drafts d JOIN studio_batches b ON b.id=d.batch_id WHERE b.mode='ai' AND d.status='draft' AND d.updated_at<? AND NOT EXISTS(SELECT 1 FROM studio_jobs j WHERE j.kind='qa' AND json_extract(j.payload,'$.itemId')=d.id AND j.status IN ('created','submitting','queued','running','unknown')) AND (SELECT count(*) FROM studio_jobs j2 WHERE j2.kind='qa' AND json_extract(j2.payload,'$.itemId')=d.id)<3 LIMIT 10").all(new Date(Date.now()-60000).toISOString()) as Array<{id:string;customerId:string}>;
     for(const d of stuck){try{await queueStudioJob(db,systemActor,{requestId:crypto.randomUUID(),customerId:d.customerId,kind:"qa",itemId:d.id,prompt:""});}catch{/* thiếu điều kiện: bỏ qua */}}

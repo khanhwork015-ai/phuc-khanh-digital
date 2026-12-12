@@ -36,8 +36,8 @@ class StudioBridgeTests(unittest.TestCase):
         self.db_path = self.root / "qa.sqlite"
         self.db = sqlite3.connect(self.db_path)
         self.addCleanup(self.db.close)
-        self.db.executescript("""CREATE TABLE users(id TEXT,username TEXT,role TEXT,is_active INTEGER);
-          CREATE TABLE sessions(id TEXT,user_id TEXT,expires_at TEXT); CREATE TABLE customers(id TEXT,javis_client_slug TEXT);
+        self.db.executescript("""CREATE TABLE users(id TEXT,username TEXT,role TEXT,is_active INTEGER,pin_enabled INTEGER DEFAULT 1);
+          CREATE TABLE sessions(id TEXT,user_id TEXT,expires_at TEXT,pin_verified_until TEXT); CREATE TABLE customers(id TEXT,javis_client_slug TEXT);
           CREATE TABLE user_fanpage_access(user_id TEXT,customer_id TEXT);
           CREATE TABLE studio_jobs(id TEXT,customer_id TEXT,kind TEXT,payload TEXT,status TEXT);
           CREATE TABLE studio_profiles(customer_id TEXT,active_revision INTEGER);
@@ -45,10 +45,10 @@ class StudioBridgeTests(unittest.TestCase):
           CREATE TABLE studio_batches(id TEXT,customer_id TEXT);
           CREATE TABLE studio_drafts(id TEXT,batch_id TEXT,title TEXT,caption TEXT,media_ids TEXT,status TEXT,version INTEGER,qa TEXT,review_file TEXT);
           CREATE TABLE studio_media(id TEXT,customer_id TEXT,role TEXT,storage_name TEXT,sha256 TEXT,mime TEXT);
-          INSERT INTO users VALUES('u','admin','ADMIN',1),('m','mod','MODERATOR',1),('c','client','CUSTOMER',1);
+          INSERT INTO users(id,username,role,is_active) VALUES('u','admin','ADMIN',1),('m','mod','MODERATOR',1),('c','client','CUSTOMER',1);
           INSERT INTO customers VALUES('a','brand'),('b','other'); INSERT INTO user_fanpage_access VALUES('m','b');
           INSERT INTO studio_profiles VALUES('a',1); INSERT INTO studio_batches VALUES('batch','a');""")
-        self.db.execute("INSERT INTO sessions VALUES(?,'u','2099-01-01T00:00:00.000Z')", (hashlib.sha256(b'qa-token').hexdigest(),))
+        self.db.execute("INSERT INTO sessions VALUES(?,'u','2099-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", (hashlib.sha256(b'qa-token').hexdigest(),))
         self.profile = {"minImages":"1","forbiddenWords":"cấm riêng","logoRules":"never"}
         self.db.execute("INSERT INTO studio_profile_versions VALUES('a',1,?)", (json.dumps(self.profile),))
         self.sha = hashlib.sha256((self.media_root / (MEDIA + ".png")).read_bytes()).hexdigest()
@@ -70,6 +70,62 @@ class StudioBridgeTests(unittest.TestCase):
         self.db.execute("INSERT INTO studio_jobs VALUES(?,'a',?,?,'submitting')",(JOB,kind,json.dumps(payload)))
         self.db.commit()
         return {"action":"queue","actor":"admin","job":{"id":JOB}}
+
+    def test_pin_required_and_service_scope_is_separate(self):
+        request = self.job()
+        for deadline in (None, "2000-01-01T00:00:00.000Z", "invalid"):
+            self.db.execute("UPDATE sessions SET pin_verified_until=?", (deadline,))
+            self.db.commit()
+            with self.assertRaises(PermissionError):
+                execute(self.engine, request)
+        self.engine._post_javis.assert_not_called()
+        with patch.dict(os.environ, {"PK_STUDIO_SERVICE_ACTOR":"u", "PK_WEB_SESSION_TOKEN":""}):
+            request["action"] = "status"
+            self.assertEqual(execute(self.engine, request)["status"], "unknown")
+            request["action"] = "sync"
+            with self.assertRaises(PermissionError):
+                execute(self.engine, request)
+        with patch.dict(os.environ, {"PK_STUDIO_SERVICE_ACTOR":"m"}):
+            request["action"] = "status"
+            with self.assertRaises(PermissionError):
+                execute(self.engine, request)
+
+    def test_unsent_created_job_can_fail_safely_but_submitting_is_uncertain(self):
+        from studio_bridge import job_status
+        job = {"id":JOB,"kind":"content","status":"created","created_at":"2026-01-01T00:00:00.000Z"}
+        self.assertEqual(job_status(self.engine,self.db,{},job,{},self.db_path)["status"],"failed")
+        job["status"] = "submitting"
+        self.assertEqual(job_status(self.engine,self.db,{},job,{},self.db_path)["status"],"unknown")
+        self.engine._post_javis.assert_not_called()
+
+    def test_disabled_pin_allows_session_but_enabled_pin_cannot_exceed_session(self):
+        request = self.job()
+        request["action"] = "status"
+        self.db.execute("UPDATE sessions SET pin_verified_until=NULL")
+        self.db.execute("UPDATE users SET pin_enabled=0 WHERE id='u'")
+        self.db.commit()
+        self.assertEqual(execute(self.engine, request)["status"], "unknown")
+        self.db.execute("UPDATE users SET pin_enabled=1 WHERE id='u'")
+        self.db.execute("UPDATE sessions SET pin_verified_until='2099-01-02T00:00:00.000Z'")
+        self.db.commit()
+        with self.assertRaises(PermissionError):
+            execute(self.engine, request)
+        self.engine._post_javis.assert_not_called()
+
+    def test_status_reconciles_receipts_without_resending(self):
+        request = self.job()
+        execute(self.engine, request)
+        request["action"] = "status"
+        directory = self.engine.WORKSPACE_DIR / "studio-jobs" / JOB
+        receipt = directory / "submission.json"
+        self.assertEqual(execute(self.engine, request)["id"], "scheduled-task")
+        receipt.write_text(json.dumps({"ok":False,"uncertain":True}), encoding="utf-8")
+        self.assertEqual(execute(self.engine, request)["status"], "unknown")
+        receipt.write_text(json.dumps({"ok":False,"message":"Rejected"}), encoding="utf-8")
+        self.assertEqual(execute(self.engine, request)["status"], "failed")
+        (directory / "result.json").write_text(json.dumps({"jobId":JOB,"result":{"items":[]}}), encoding="utf-8")
+        self.assertEqual(execute(self.engine, request)["status"], "completed")
+        self.assertEqual(self.engine._post_javis.call_count, 1)
 
     def test_queue_is_idempotent_and_timeout_never_resubmits(self):
         request=self.job(); first=execute(self.engine,request);self.assertTrue(first["ok"])

@@ -54,15 +54,35 @@ def read_json(file: Path):
 
 
 def authorize(db, request):
+    db.row_factory = sqlite3.Row
+    service_id = os.environ.get("PK_STUDIO_SERVICE_ACTOR", "")
+    if service_id:
+        if os.environ.get("DASHBOARD_STUDIO_ENABLED") != "1" or request.get("action") not in ("status", "queue", "export"):
+            raise PermissionError("Tác vụ nền ngoài phạm vi Studio.")
+        row = db.execute("SELECT id,username,role FROM users WHERE id=? AND role='ADMIN' AND is_active=1", (service_id,)).fetchone()
+        if not row or row["username"] != request.get("actor"):
+            raise PermissionError("Tài khoản vận hành không hợp lệ.")
+        return dict(row)
     token = os.environ.get("PK_WEB_SESSION_TOKEN", "")
     if os.environ.get("DASHBOARD_STUDIO_ENABLED") != "1" or not token:
         raise PermissionError("Chưa mở tính năng hoặc thiếu phiên đăng nhập.")
     db.row_factory = sqlite3.Row
-    row = db.execute("SELECT u.id,u.username,u.role FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.id=? AND s.expires_at>? AND u.is_active=1",
+    row = db.execute("SELECT u.id,u.username,u.role,u.pin_enabled,s.expires_at,s.pin_verified_until FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.id=? AND s.expires_at>? AND u.is_active=1",
                      (hashlib.sha256(token.encode()).hexdigest(), datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))).fetchone()
     allowed = (os.environ.get("DASHBOARD_STUDIO_ROLES") or "ADMIN").split(",")
     if not row or row["username"] != request.get("actor") or row["role"] not in {s.strip() for s in allowed} or row["role"] not in ("ADMIN", "MODERATOR", "DIRECTOR"):
         raise PermissionError("Phiên không hợp lệ hoặc không có quyền.")
+    if row["pin_enabled"] != 0:
+        try:
+            raw_deadline = row["pin_verified_until"]
+            if not isinstance(raw_deadline, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", raw_deadline):
+                raise ValueError("Invalid PIN deadline")
+            deadline = datetime.strptime(raw_deadline, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+            expires = datetime.strptime(row["expires_at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            raise PermissionError("Vui lòng xác nhận mã PIN để tiếp tục.")
+        if deadline <= datetime.now(timezone.utc) or deadline > expires:
+            raise PermissionError("Vui lòng xác nhận mã PIN để tiếp tục.")
     return dict(row)
 
 
@@ -336,7 +356,21 @@ def job_status(engine, db, actor, job, payload, db_path):
             progress = read_json(progress_file)
             if isinstance(progress, dict) and progress.get("jobId") == job["id"] and progress.get("status") == "running":
                 return {"ok":True,"status":"running"}
-        return {"ok":True,"status":"queued","message":"Chưa có kết quả từ cộng sự."}
+        receipt_file = directory / "submission.json"
+        if receipt_file.is_file():
+            receipt = read_json(receipt_file)
+            if receipt.get("ok") and receipt.get("id"):
+                return {"ok":True,"status":"queued","id":str(receipt["id"])}
+            if receipt.get("uncertain"):
+                return {"ok":True,"status":"unknown","message":receipt.get("message", "Chưa xác nhận giao việc.")}
+            return {"ok":True,"status":"failed","message":receipt.get("message", "Javis từ chối yêu cầu.")}
+        created_at = job.get("created_at")
+        if job.get("status") == "created" and created_at:
+            created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            if (datetime.now(timezone.utc) - created).total_seconds() > 120:
+                return {"ok":True,"status":"failed","message":"Yêu cầu chưa được gửi trước khi server dừng. Có thể thử lại bài lỗi."}
+            return {"ok":True,"status":"created","message":"Đang chuẩn bị giao việc."}
+        return {"ok":True,"status":"unknown","message":"Thiếu biên nhận giao việc. Giữ mã yêu cầu để đối soát, không tự gửi trùng."}
     envelope = read_json(result_file)
     if not isinstance(envelope, dict) or envelope.get("jobId") != job["id"]:
         raise ValueError("Kết quả không khớp mã yêu cầu.")

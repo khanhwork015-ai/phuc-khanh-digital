@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { canEditCustomer, getUserCustomerIds } from "@/lib/fanpage-access";
 import { getSqliteDb } from "@/db/sqlite";
 import type { ContractStatus } from "@/db/types";
 import { updateCustomerSchema } from "@/lib/admin-schemas";
@@ -40,6 +41,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   let updated: SavedCustomer;
   try {
     db.exec("BEGIN IMMEDIATE"); transaction = true;
+    if (!canEditCustomer({ ...auth.user, customerIds: getUserCustomerIds(db, auth.user.id) }, id)) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Không có quyền quản lý Brand này." }, { status: 403 });
+    }
     const current = db.prepare("SELECT * FROM customers WHERE id = ?").get(id) as CustomerRow | undefined;
     if (!current) {
       db.exec("ROLLBACK"); transaction = false;
@@ -111,6 +116,10 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   let slug: string | null = null;
   try {
     db.exec("BEGIN IMMEDIATE"); transaction = true;
+    if (!canEditCustomer({ ...auth.user, customerIds: getUserCustomerIds(db, auth.user.id) }, id)) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Không có quyền quản lý Brand này." }, { status: 403 });
+    }
     const existing = db.prepare("SELECT javis_client_slug AS slug FROM customers WHERE id = ?").get(id) as { slug: string | null } | undefined;
     if (!existing) {
       db.exec("ROLLBACK"); transaction = false;

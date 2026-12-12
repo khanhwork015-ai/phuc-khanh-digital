@@ -5,6 +5,7 @@ import { studioEnabledFor } from "@/lib/studio-flags";
 import { StudioError } from "@/lib/dashboard-studio";
 import { appSurface } from "@/lib/app-surface";
 import { studioValidationMessage } from "@/lib/studio-schema";
+import { isPinVerifiedUntil } from "@/lib/pin-session";
 import { canManageContent } from "@/lib/permissions";
 
 export const studioJson=(data:Record<string,unknown>,status=200)=>NextResponse.json({ok:true,...data},{status,headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
@@ -18,6 +19,7 @@ export async function requireStudioApi(req:Request,kind:"brand"|"content"="brand
   const surface=appSurface(req.headers.get("host")||new URL(req.url).host);
   if(!studioEnabledFor() || kind==="brand"&&surface==="approval" || kind==="content"&&surface==="dashboard")throw new StudioError("Chức năng chưa được mở trên cổng này.",404);
   const user=await getSessionUser();if(!user)throw new StudioError("Vui lòng đăng nhập.",401);
+  if(!isPinVerifiedUntil(user.pinVerifiedUntil))throw new StudioError("Vui lòng xác nhận mã PIN để tiếp tục.",403);
   if(user.role==="CUSTOMER")throw new StudioError("Chức năng chỉ dành cho nội bộ.",403);
   if(kind==="content"&&!canManageContent(user.role))throw new StudioError("Tài khoản không có quyền tạo bài.",403);
   if(!studioEnabledFor(user.role))throw new StudioError("Chức năng chưa được mở cho tài khoản này.",404);
