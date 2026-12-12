@@ -113,7 +113,7 @@ export function deleteStudioMedia(db:DatabaseSync,actor:StudioActor,customerId:s
   if(!media)throw new StudioError("Không tìm thấy tệp trong thư viện.",404);
   const inProfile=db.prepare("SELECT 1 FROM studio_profiles WHERE customer_id=? AND data LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
   const inBatch=db.prepare("SELECT 1 FROM studio_batches WHERE customer_id=? AND reference_ids LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
-  const inDraft=db.prepare("SELECT 1 FROM studio_drafts WHERE customer_id=? AND media_ids LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
+  const inDraft=db.prepare("SELECT 1 FROM studio_drafts d JOIN studio_batches b ON b.id=d.batch_id WHERE b.customer_id=? AND d.media_ids LIKE ? LIMIT 1").get(customerId,`%${mediaId}%`);
   if(inProfile||inBatch||inDraft)throw new StudioError("Tệp đang được dùng trong Brand Kit hoặc bài đã lưu, không thể xóa khỏi thư viện.",409);
   let filePath:string|null=null;
   try{filePath=studioMediaFile(media);}catch{filePath=null;}

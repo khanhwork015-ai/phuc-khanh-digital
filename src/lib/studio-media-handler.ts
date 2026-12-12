@@ -20,10 +20,18 @@ export async function handleStudioMediaPost(req:Request,kind:"brand"|"content"){
   const actor=await requireStudioApi(req,kind),q=new URL(req.url).searchParams,db=getSqliteDb(),customerId=z.string().min(1).max(160).parse(q.get("customerId"));
   studioCustomer(db,actor,customerId);
   if(kind==="content"&&!["final","reference","document"].includes(q.get("role")||""))throw new StudioError("Loại tệp không dùng cho tạo bài.",400);
-  if(!req.headers.get("content-type")?.startsWith("multipart/form-data;"))throw new StudioError("Cần tải tệp theo biểu mẫu.",415);
+  const ctype=req.headers.get("content-type")||"";
+  const raw=ctype.startsWith("application/octet-stream");
+  if(!raw&&!ctype.startsWith("multipart/form-data;"))throw new StudioError("Cần tải tệp theo biểu mẫu.",415);
   const bytes=await readStudioBytes(req,10*1024*1024+65536);
-  const form=await new Request(req.url,{method:"POST",headers:{"Content-Type":req.headers.get("content-type")!},body:new Uint8Array(bytes)}).formData();
-  const file=form.get("file");if(!file || typeof file==="string")throw new StudioError("Chưa chọn tệp.");
-  const media=await storeStudioUpload(db,actor,customerId,Buffer.from(await file.arrayBuffer()),file.name,q.get("role"));
+  if(bytes.length===0)throw new StudioError("Tệp chưa đến được máy chủ (nội dung rỗng). Vui lòng thử lại; nếu vẫn lỗi báo Admin.",400);
+  let data:Buffer,name:string;
+  if(raw){data=bytes;name=(q.get("name")||"upload").slice(0,200);}
+  else{
+    let form:FormData;try{form=await new Request(req.url,{method:"POST",headers:{"Content-Type":ctype},body:new Uint8Array(bytes)}).formData();}catch{throw new StudioError("Gói tệp tải lên bị hỏng khi truyền. Vui lòng thử lại; nếu vẫn lỗi báo Admin.",400);}
+    const file=form.get("file");if(!file || typeof file==="string")throw new StudioError("Chưa chọn tệp.");
+    data=Buffer.from(await file.arrayBuffer());name=file.name;
+  }
+  const media=await storeStudioUpload(db,actor,customerId,data,name,q.get("role"));
   return studioJson({media:{id:media.id,role:media.role,name:media.name,mime:media.mime,size:media.size,width:media.width,height:media.height}},201);
 }catch(error){return studioApiError(error);}}
