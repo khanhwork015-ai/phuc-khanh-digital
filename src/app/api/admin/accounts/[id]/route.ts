@@ -37,7 +37,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const db = getSqliteDb();
   const current = db
-    .prepare("SELECT id, username, role, customer_id, is_active, password_hash, pin_hash FROM users WHERE id = ?")
+    .prepare("SELECT id, username, role, customer_id, is_active, password_hash, pin_hash, pin_enabled FROM users WHERE id = ?")
     .get(id) as
     | {
         id: string;
@@ -47,6 +47,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         is_active: number;
         password_hash: string;
         pin_hash: string | null;
+        pin_enabled: number | null;
       }
     | undefined;
 
@@ -78,6 +79,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   const nextHash = parsed.data.newPassword ? hashPassword(parsed.data.newPassword) : current.password_hash;
   const nextPinHash = parsed.data.resetPin ? null : current.pin_hash;
+  const nextPinEnabled = typeof parsed.data.pinEnabled === "boolean" ? (parsed.data.pinEnabled ? 1 : 0) : (current.pin_enabled ?? 1);
+  const pinToggled = nextPinEnabled !== (current.pin_enabled ?? 1);
   const now = new Date().toISOString();
 
   db.exec("BEGIN IMMEDIATE");
@@ -87,10 +90,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       db.exec("ROLLBACK");
       return NextResponse.json({ ok: false, message: lockedPermissionError }, { status: 400 });
     }
-    db.prepare("UPDATE users SET is_active = ?, password_hash = ?, pin_hash = ?, updated_at = ?, role = ?, customer_id = ? WHERE id = ?").run(
+    db.prepare("UPDATE users SET is_active = ?, password_hash = ?, pin_hash = ?, pin_enabled = ?, updated_at = ?, role = ?, customer_id = ? WHERE id = ?").run(
       nextActive,
       nextHash,
       nextPinHash,
+      nextPinEnabled,
       now,
       nextRole,
       nextRole === "CUSTOMER" ? nextCustomerIds[0] : null,
@@ -98,7 +102,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
     replaceUserCustomers(db, id, nextCustomerIds);
 
-    if (parsed.data.resetPin) {
+    if (parsed.data.resetPin || pinToggled) {
       db.prepare("UPDATE sessions SET pin_verified_until=NULL WHERE user_id=?").run(id);
     }
 
@@ -112,7 +116,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       action: permissionsChanged ? "permissions_changed" : "account_updated", postTitle: current.username,
       detail: permissionsChanged
         ? `Tài khoản: ${current.username}. ${current.role} → ${nextRole}. Fanpage trước: ${oldCustomerIds.join(", ") || "Không có"}. Fanpage sau: ${nextCustomerIds.join(", ") || "Không có"}.`
-        : `Tài khoản: ${current.username}. ${parsed.data.newPassword ? "Đổi mật khẩu (không lưu nội dung mật khẩu)." : parsed.data.resetPin ? "Đặt lại PIN." : nextActive ? "Mở khoá tài khoản." : "Khoá tài khoản."}` });
+        : `Tài khoản: ${current.username}. ${parsed.data.newPassword ? "Đổi mật khẩu (không lưu nội dung mật khẩu)." : parsed.data.resetPin ? "Đặt lại PIN." : pinToggled ? (nextPinEnabled ? "Bật mã PIN." : "Tắt mã PIN.") : nextActive ? "Mở khoá tài khoản." : "Khoá tài khoản."}` });
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -121,7 +125,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   return NextResponse.json({
     ok: true,
-    account: { id, role: nextRole, customerIds: nextCustomerIds, isActive: nextActive === 1, hasPin: Boolean(nextPinHash) },
+    account: { id, role: nextRole, customerIds: nextCustomerIds, isActive: nextActive === 1, hasPin: Boolean(nextPinHash), pinEnabled: nextPinEnabled === 1 },
   });
 }
 

@@ -43,12 +43,16 @@ export async function POST(req: Request) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const row = db
-      .prepare(`SELECT u.id, u.pin_hash, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id
+      .prepare(`SELECT u.id, u.pin_hash, u.pin_enabled, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.id=? AND u.id=? AND u.is_active=1 LIMIT 1`)
-      .get(hashSessionToken(token), sessionUser.id) as { id: string; pin_hash: string | null; expires_at: string } | undefined;
+      .get(hashSessionToken(token), sessionUser.id) as { id: string; pin_hash: string | null; pin_enabled: number | null; expires_at: string } | undefined;
 
     const pinVerifiedUntil = row && newPinDeadline(row.expires_at);
     if (!row || !pinVerifiedUntil) return NextResponse.json({ ok: false, message: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
+
+    if (row.pin_enabled === 0) {
+      return NextResponse.json({ ok: false, message: "Mã PIN đang được tắt cho tài khoản này." }, { status: 400 });
+    }
 
     if (!row.pin_hash) {
       if (!parsed.data.confirmPin || parsed.data.confirmPin !== parsed.data.pin) {

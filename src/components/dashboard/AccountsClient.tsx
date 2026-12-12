@@ -15,6 +15,7 @@ type AccountRow = {
   role: UserRole;
   isActive: boolean;
   hasPin?: boolean;
+  pinEnabled?: boolean;
   customerId: string | null;
   customerName: string | null;
   customerCode: string | null;
@@ -277,6 +278,31 @@ export function AccountsClient({
     });
   }
 
+  const [pinBusyId, setPinBusyId] = useState<string | null>(null);
+
+  async function togglePinEnabled(acc: AccountRow) {
+    if (pinBusyId) return;
+    const next = acc.pinEnabled === false;
+    setPinBusyId(acc.id);
+    try {
+      const res = await fetch(`/api/admin/accounts/${acc.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinEnabled: next }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string };
+      if (!res.ok || !data.ok) {
+        window.alert(data.message ?? "Không đổi được trạng thái mã PIN.");
+        return;
+      }
+      setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, pinEnabled: next } : a)));
+    } catch {
+      window.alert("Không thể kết nối máy chủ. Vui lòng thử lại.");
+    } finally {
+      setPinBusyId(null);
+    }
+  }
+
   function requestResetPin(acc: AccountRow) {
     setConfirmState({
       open: true,
@@ -416,8 +442,34 @@ export function AccountsClient({
                               </span>
                             </div>
 
-                            <div>
-                              <span
+                            <div className="flex flex-col items-start gap-1.5">
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={acc.pinEnabled !== false}
+                                  aria-label={`${acc.pinEnabled === false ? "Bật" : "Tắt"} mã PIN cho ${acc.username}`}
+                                  disabled={pinBusyId === acc.id}
+                                  onClick={() => void togglePinEnabled(acc)}
+                                  className="inline-flex items-center gap-2 disabled:opacity-50"
+                                >
+                                  <span
+                                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                                      acc.pinEnabled === false ? "border-line bg-canvas" : "border-line-accent bg-accent-muted"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`size-3.5 rounded-full transition-transform ${
+                                        acc.pinEnabled === false ? "translate-x-0.5 bg-fg-3" : "translate-x-[18px] bg-accent"
+                                      }`}
+                                    />
+                                  </span>
+                                  <span className="text-[11px] text-fg-2">{acc.pinEnabled === false ? "PIN tắt" : "PIN bật"}</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-fg-2">{acc.pinEnabled === false ? "PIN tắt" : "PIN bật"}</span>
+                              )}
+                              {acc.pinEnabled !== false && <span
                                 className={
                                   acc.hasPin
                                     ? "inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-fg-2"
@@ -425,7 +477,7 @@ export function AccountsClient({
                                 }
                               >
                                 {acc.hasPin ? "Đã đặt PIN" : "Chưa đặt PIN"}
-                              </span>
+                              </span>}
                             </div>
 
                             {canEdit && (
@@ -443,7 +495,7 @@ export function AccountsClient({
                                   <span>Đổi mật khẩu</span>
                                 </button>
 
-                                {acc.hasPin ? (
+                                {acc.hasPin && acc.pinEnabled !== false ? (
                                   <button
                                     type="button"
                                     onClick={() => requestResetPin(acc)}

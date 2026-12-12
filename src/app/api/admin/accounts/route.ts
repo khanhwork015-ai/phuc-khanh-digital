@@ -14,7 +14,7 @@ export async function GET() {
   const db = getSqliteDb();
   const rows = db
     .prepare(
-      `SELECT u.id, u.username, u.role, u.is_active AS isActiveRaw, u.pin_hash AS pinHashRaw, u.customer_id AS customerId,
+      `SELECT u.id, u.username, u.role, u.is_active AS isActiveRaw, u.pin_hash AS pinHashRaw, u.pin_enabled AS pinEnabledRaw, u.customer_id AS customerId,
               c.business_name AS customerName, c.code AS customerCode, u.last_login_at AS lastLoginAt
        FROM users u
        LEFT JOIN customers c ON u.customer_id = c.id
@@ -26,6 +26,7 @@ export async function GET() {
     role: string;
     isActiveRaw: number;
     pinHashRaw: string | null;
+    pinEnabledRaw: number | null;
     customerId: string | null;
     customerName: string | null;
     customerCode: string | null;
@@ -41,6 +42,7 @@ export async function GET() {
     role: r.role,
     isActive: r.isActiveRaw === 1,
     hasPin: Boolean(r.pinHashRaw),
+    pinEnabled: r.pinEnabledRaw !== 0,
     customerId: r.customerId,
     customerName: r.customerName,
     customerCode: r.customerCode,

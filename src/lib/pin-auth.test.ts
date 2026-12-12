@@ -16,10 +16,10 @@ const otherSessionId = hashSessionToken("qa-other-session");
 function fixture(pin: string | null = "5678", expiresAt = "2026-12-07T10:00:00.000Z") {
   const db = new DatabaseSync(":memory:");
   db.exec(`PRAGMA foreign_keys=ON;
-    CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT,role TEXT,is_active INTEGER,customer_id TEXT,pin_hash TEXT,updated_at TEXT);
+    CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT,role TEXT,is_active INTEGER,customer_id TEXT,pin_hash TEXT,updated_at TEXT,pin_enabled INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE sessions(id TEXT PRIMARY KEY,user_id TEXT,expires_at TEXT,created_at TEXT,pin_verified_until TEXT);
     CREATE TABLE user_fanpage_access(user_id TEXT,customer_id TEXT);`);
-  db.prepare("INSERT INTO users VALUES('admin','qa-admin','ADMIN',1,NULL,?,NULL)").run(pin ? hashPassword(pin) : null);
+  db.prepare("INSERT INTO users(id,username,role,is_active,customer_id,pin_hash,updated_at) VALUES('admin','qa-admin','ADMIN',1,NULL,?,NULL)").run(pin ? hashPassword(pin) : null);
   db.prepare("INSERT INTO sessions VALUES(?,'admin',?,'2026-12-06T09:00:00.000Z',NULL)").run(sessionId, expiresAt);
   db.prepare("INSERT INTO sessions VALUES(?,'admin','2026-12-07T10:00:00.000Z','2026-12-06T09:00:00.000Z',NULL)").run(otherSessionId);
   let clock = now;
@@ -110,6 +110,18 @@ test("wrong PIN never grants access and revoked sessions cannot verify PIN", asy
     f.db.prepare("DELETE FROM sessions WHERE id=?").run(sessionId);
     assert.equal((await f.verify({ pin: "5678" })).status, 401);
     assert.equal((await f.guard()).response?.status, 401);
+  } finally { f.db.close(); }
+});
+
+test("PIN tắt: phiên được mở sẵn, API không đòi PIN và không cho tạo PIN", async () => {
+  const f = fixture(null);
+  try {
+    assert.equal((await f.guard()).response?.status, 403);
+    f.db.prepare("UPDATE users SET pin_enabled=0 WHERE id='admin'").run();
+    assert.equal((await f.guard()).ok, true);
+    assert.equal((await f.verify({ pin: "5678", confirmPin: "5678" })).status, 400);
+    f.db.prepare("UPDATE users SET pin_enabled=1 WHERE id='admin'").run();
+    assert.equal((await f.guard()).response?.status, 403);
   } finally { f.db.close(); }
 });
 
