@@ -42,6 +42,7 @@ export const updateAccountSchema = z
     role: z.enum(userRoles).optional(),
     customerIds: z.array(z.string().uuid("Fanpage được gán không hợp lệ.")).max(300).optional(),
     resetPin: z.boolean().optional(),
+    pinEnabled: z.boolean().optional(),
     currentPassword: z.string().min(1, "Vui lòng nhập mật khẩu hiện tại.").optional(),
     newPassword: z
       .string()

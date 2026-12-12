@@ -18,6 +18,8 @@ export type SessionUser = {
   customerId: string | null;
   customerIds: string[];
   hasPin: boolean;
+  /** false: admin đã tắt PIN cho tài khoản này, không hiện màn nhập PIN. */
+  pinEnabled?: boolean;
   pinVerifiedUntil: string | null;
 };
 
@@ -55,7 +57,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.role, u.is_active, u.customer_id, u.pin_hash,
+      `SELECT u.id, u.username, u.role, u.is_active, u.customer_id, u.pin_hash, u.pin_enabled,
               s.expires_at, s.pin_verified_until
        FROM sessions s
        INNER JOIN users u ON s.user_id = u.id
@@ -70,12 +72,14 @@ export async function getSessionUser(): Promise<SessionUser | null> {
         is_active: number;
         customer_id: string | null;
         pin_hash: string | null;
+        pin_enabled: number | null;
         expires_at: string;
         pin_verified_until: string | null;
       }
     | undefined;
 
   if (!row || row.is_active !== 1) return null;
+  const pinEnabled = row.pin_enabled !== 0;
 
   return {
     id: row.id,
@@ -83,8 +87,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     role: row.role,
     customerId: row.customer_id,
     customerIds: getUserCustomerIds(db, row.id),
-    hasPin: Boolean(row.pin_hash),
-    pinVerifiedUntil: row.pin_hash ? sessionPinDeadline(row.pin_verified_until, row.expires_at) : null,
+    hasPin: pinEnabled && Boolean(row.pin_hash),
+    pinEnabled,
+    // PIN tắt: coi như đã xác nhận suốt phiên, mọi cổng và API dùng chung một điều kiện cũ.
+    pinVerifiedUntil: !pinEnabled
+      ? row.expires_at
+      : row.pin_hash ? sessionPinDeadline(row.pin_verified_until, row.expires_at) : null,
   };
 }
 

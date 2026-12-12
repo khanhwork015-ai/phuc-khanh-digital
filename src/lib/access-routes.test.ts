@@ -23,7 +23,7 @@ function fixture() {
       require_customer_approval INTEGER DEFAULT 1, updated_at TEXT, full_name TEXT, plan TEXT DEFAULT 'standard',
       contract_status TEXT DEFAULT 'active', fanpage_url TEXT);
     CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, role TEXT, is_active INTEGER,
-      customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, created_at TEXT, updated_at TEXT, last_login_at TEXT);
+      customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, pin_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT, last_login_at TEXT);
     CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, pin_verified_until TEXT);
     CREATE TABLE content_items (id TEXT PRIMARY KEY, customer_id TEXT, javis_item_id TEXT, title TEXT,
       caption TEXT DEFAULT '', media_urls TEXT DEFAULT '[]', status TEXT DEFAULT 'pending_review', scheduled_at TEXT, published_at TEXT, updated_at TEXT);

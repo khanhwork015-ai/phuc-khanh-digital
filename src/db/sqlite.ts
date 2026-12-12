@@ -46,6 +46,7 @@ function initSchema(db: DatabaseSync) {
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       pin_hash TEXT,
+      pin_enabled INTEGER NOT NULL DEFAULT 1,
       role TEXT NOT NULL DEFAULT 'CUSTOMER',
       is_active INTEGER NOT NULL DEFAULT 1,
       customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
@@ -105,6 +106,9 @@ function initSchema(db: DatabaseSync) {
   const userCols = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
   if (!userCols.some((c) => c.name === "pin_hash")) {
     db.exec("ALTER TABLE users ADD COLUMN pin_hash TEXT;");
+  }
+  if (!userCols.some((c) => c.name === "pin_enabled")) {
+    db.exec("ALTER TABLE users ADD COLUMN pin_enabled INTEGER NOT NULL DEFAULT 1;");
   }
 
   const customerCols = db.prepare("PRAGMA table_info(customers)").all() as Array<{ name: string }>;
