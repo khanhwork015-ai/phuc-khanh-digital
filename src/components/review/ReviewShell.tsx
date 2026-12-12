@@ -11,9 +11,14 @@ export function ReviewShell({ username, role, children }: { username: string; ro
   const router = useRouter();
   async function logout() { await fetch("/api/auth/logout", { method: "POST" }); router.replace("/login"); router.refresh(); }
   return <div className="min-h-dvh bg-canvas text-fg">
-    <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8">
-      <Logo /><div className="flex flex-wrap items-center gap-3"><span className="text-xs text-fg-2"><strong className="text-fg">{username}</strong> · {roleLabels[role]}</span><ThemeToggle />
-        <button type="button" onClick={() => void logout()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-line px-3 text-xs text-fg-2"><LogOut aria-hidden="true" size={14} />Đăng xuất</button>
+    <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4 lg:px-8">
+      <div className="min-w-0 shrink-0"><Logo /></div>
+      <div className="flex min-w-0 items-center justify-between gap-2 sm:justify-end sm:gap-3">
+        <span className="min-w-0 truncate text-xs text-fg-2"><strong className="text-fg">{username}</strong> · {roleLabels[role]}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
+          <button type="button" onClick={() => void logout()} aria-label="Đăng xuất" title="Đăng xuất" className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-line text-xs text-fg-2 transition-colors hover:text-fg sm:w-auto sm:px-3"><LogOut aria-hidden="true" size={16} /><span className="hidden sm:inline">Đăng xuất</span></button>
+        </div>
       </div></div></header>
     <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
   </div>;

@@ -70,16 +70,17 @@ export function LoginForm({ nextPath, surface = "combined", initialUsername = ""
       transition={{ duration: 0.45, ease: easeOutExpo }}
       className="w-full max-w-md"
     >
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-lg text-sm text-fg-2 transition-colors hover:text-fg"
+          aria-label="Về trang chủ"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-lg text-sm text-fg-2 transition-colors hover:text-fg sm:w-auto"
         >
-          <ArrowLeft size={16} strokeWidth={1.6} />
-          <span>Về trang chủ</span>
+          <ArrowLeft size={18} strokeWidth={1.6} />
+          <span className="hidden sm:inline">Về trang chủ</span>
         </Link>
-        <Logo />
-        <ThemeToggle />
+        <div className="flex min-w-0 flex-1 justify-center"><Logo /></div>
+        <div className="shrink-0"><ThemeToggle /></div>
       </div>
 
       <div className="rounded-2xl border border-line bg-surface/90 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8">
