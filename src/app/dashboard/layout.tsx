@@ -23,7 +23,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <PinGateOverlay initialHasPin={user.hasPin} initialPinVerifiedUntil={user.pinVerifiedUntil} username={user.username} portalLabel="Bảng điều khiển quản trị">
-      {user.pinVerifiedUntil && <DashboardShell username={user.username} role={user.role} studioEnabled={studioEnabledFor(user.role)}>
+      {user.pinVerifiedUntil && <DashboardShell username={user.username} role={user.role} pinAvailable={Boolean(user.pinEnabled !== false && user.hasPin)} studioEnabled={studioEnabledFor(user.role)}>
         {children}
       </DashboardShell>}
     </PinGateOverlay>

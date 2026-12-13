@@ -12,7 +12,7 @@ export default async function ReviewPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/review");
   return <PinGateOverlay initialHasPin={user.hasPin} initialPinVerifiedUntil={user.pinVerifiedUntil} username={user.username} portalLabel="Cổng duyệt bài">
-    {user.pinVerifiedUntil && <ReviewShell username={user.username} role={user.role}>
+    {user.pinVerifiedUntil && <ReviewShell username={user.username} role={user.role} pinAvailable={Boolean(user.pinEnabled !== false && user.hasPin)}>
       {user.role === "CUSTOMER" ? <PortalClient username={user.username} embedded /> : <ContentQueueClient canEdit={canManageContent(user.role)} isAdmin={user.role === "ADMIN"} mode="all" studioEnabled={studioEnabledFor(user.role)} />}
     </ReviewShell>}
   </PinGateOverlay>;
