@@ -59,3 +59,16 @@ export const pinActionSchema = z.object({
   pin: z.string().regex(/^\d{4}$/, "Mã PIN phải gồm đúng 4 chữ số."),
   confirmPin: z.string().regex(/^\d{4}$/, "Mã PIN xác nhận phải gồm đúng 4 chữ số.").optional(),
 });
+
+export const selfAccountSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("password"),
+    currentPassword: z.string().min(1, "Vui lòng nhập mật khẩu hiện tại.").max(128),
+    newPassword: z.string().min(8, "Mật khẩu mới tối thiểu 8 ký tự.").max(128, "Mật khẩu mới tối đa 128 ký tự."),
+  }),
+  z.object({
+    action: z.literal("pin"),
+    currentPin: z.string().regex(/^\d{4}$/, "Mã PIN hiện tại phải gồm đúng 4 chữ số."),
+    newPin: z.string().regex(/^\d{4}$/, "Mã PIN mới phải gồm đúng 4 chữ số."),
+  }),
+]);

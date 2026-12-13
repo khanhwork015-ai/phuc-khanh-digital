@@ -20,6 +20,7 @@ import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import type { UserRole } from "@/db/types";
@@ -47,11 +48,13 @@ export function DashboardShell({
   role,
   children,
   studioEnabled = false,
+  pinAvailable = false,
 }: {
   username: string;
   role: UserRole;
   children: React.ReactNode;
   studioEnabled?: boolean;
+  pinAvailable?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -179,6 +182,8 @@ export function DashboardShell({
           </button>
 
           <ThemeToggle variant="full" />
+
+          <AccountMenu pinAvailable={pinAvailable} variant="list" />
 
           {role === "ADMIN" && (
             <a
