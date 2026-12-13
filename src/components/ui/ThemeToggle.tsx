@@ -71,7 +71,7 @@ export function ThemeToggle({
       role="group"
       aria-label="Chế độ giao diện"
       className={cn(
-        "inline-flex items-center rounded-xl border border-line bg-surface/90 p-0.5",
+        "inline-flex items-center rounded-xl border border-line-strong bg-elevated p-0.5",
         variant === "full" && "grid w-full grid-cols-3 gap-0.5",
         className,
       )}
@@ -92,7 +92,7 @@ export function ThemeToggle({
               variant === "full" ? "h-8 px-2 text-[11px] font-medium" : "size-8",
               active
                 ? "bg-accent text-canvas font-semibold"
-                : "text-fg-2 hover:text-fg",
+                : "text-fg hover:bg-canvas/60",
             )}
           >
             <Icon size={14} strokeWidth={1.8} />

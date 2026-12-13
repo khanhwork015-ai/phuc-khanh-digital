@@ -318,7 +318,7 @@ export function PortalClient({ username, embedded = false }: { username: string;
               onClick={handleLogout}
               aria-label="Đăng xuất"
               title="Đăng xuất"
-              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-line text-xs font-medium text-fg-2 hover:text-fg sm:w-auto sm:px-3"
+              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent text-xs font-medium sm:w-auto sm:px-3"
             >
               <LogOut size={14} />
               <span className="hidden sm:inline">Đăng xuất</span>

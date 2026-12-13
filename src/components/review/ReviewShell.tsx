@@ -19,7 +19,7 @@ export function ReviewShell({ username, role, pinAvailable = false, children }: 
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle />
           <AccountMenu pinAvailable={pinAvailable} />
-          <button type="button" onClick={() => void logout()} aria-label="Đăng xuất" title="Đăng xuất" className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-line text-xs text-fg-2 transition-colors hover:text-fg sm:w-auto sm:px-3"><LogOut aria-hidden="true" size={16} /><span className="hidden sm:inline">Đăng xuất</span></button>
+          <button type="button" onClick={() => void logout()} aria-label="Đăng xuất" title="Đăng xuất" className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent text-xs font-medium transition-colors sm:w-auto sm:px-3"><LogOut aria-hidden="true" size={16} /><span className="hidden sm:inline">Đăng xuất</span></button>
         </div>
       </div></div></header>
     <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
