@@ -35,13 +35,13 @@ export function AccountMenu({ pinAvailable, variant = "header" }: { pinAvailable
     </div> : <div ref={wrapRef} className="relative">
       <div className="hidden items-center gap-2 sm:flex">
         {items.map(({ mode: m, label, icon: Icon }) => <button key={m} type="button" onClick={() => open(m)} title={label}
-          className="inline-flex h-10 items-center gap-2 rounded-xl border border-line px-3 text-xs text-fg-2 transition-colors hover:text-fg"><Icon size={16} aria-hidden="true" />{label}</button>)}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent px-3 text-xs font-medium transition-colors"><Icon size={16} aria-hidden="true" />{label}</button>)}
       </div>
       <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="Mở menu tài khoản" aria-expanded={menuOpen} aria-haspopup="menu"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line text-fg-2 transition-colors hover:text-fg sm:hidden"><Menu size={18} aria-hidden="true" /></button>
+        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent transition-colors sm:hidden"><Menu size={18} aria-hidden="true" /></button>
       {menuOpen && <div role="menu" className="absolute right-0 top-12 z-40 w-56 rounded-2xl border border-line bg-surface p-1.5 shadow-xl sm:hidden">
         {items.map(({ mode: m, label, icon: Icon }) => <button key={m} type="button" role="menuitem" onClick={() => open(m)}
-          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-3 text-left text-sm text-fg-2 hover:bg-elevated hover:text-fg"><Icon size={16} aria-hidden="true" />{label}</button>)}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-3 text-left text-sm text-fg hover:bg-elevated"><Icon size={16} aria-hidden="true" />{label}</button>)}
       </div>}
     </div>}
     {mode && <ChangeDialog mode={mode} onClose={() => setMode(null)} />}

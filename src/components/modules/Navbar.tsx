@@ -101,7 +101,7 @@ export function Navbar() {
             aria-expanded={open}
             aria-controls={open ? "mobile-menu" : undefined}
             aria-label={open ? "Đóng menu" : "Mở menu"}
-            className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-fg-2 transition-colors hover:border-line-strong hover:text-fg lg:hidden"
+            className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent transition-colors lg:hidden"
           >
             {open ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
           </button>

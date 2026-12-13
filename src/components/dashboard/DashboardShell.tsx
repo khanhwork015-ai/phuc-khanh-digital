@@ -207,7 +207,7 @@ export function DashboardShell({
               onClick={handleLogout}
               disabled={loggingOut}
               aria-label="Đăng xuất"
-              className="inline-flex size-8 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-canvas hover:text-fg disabled:opacity-50"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-fg transition-colors hover:bg-canvas disabled:opacity-50"
             >
               <LogOut size={16} />
             </button>
@@ -235,7 +235,7 @@ export function DashboardShell({
                 onClick={handleRefresh}
                 disabled={refreshing}
                 aria-label="Làm mới dữ liệu"
-                className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-2 transition-colors hover:border-line-strong hover:text-fg disabled:opacity-60"
+                className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent transition-colors disabled:opacity-60"
               >
                 <RefreshCw size={18} className={refreshing ? "animate-spin text-accent" : ""} />
               </button>
@@ -244,7 +244,7 @@ export function DashboardShell({
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Mở menu điều hướng"
                 aria-expanded={mobileMenuOpen}
-                className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+                className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-elevated text-fg hover:border-line-accent transition-colors"
               >
                 <Menu size={20} />
               </button>
