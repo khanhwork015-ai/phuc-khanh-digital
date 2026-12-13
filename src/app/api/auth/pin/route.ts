@@ -51,7 +51,9 @@ export async function POST(req: Request) {
     if (!row || !pinVerifiedUntil) return NextResponse.json({ ok: false, message: "Phiên đăng nhập đã hết hạn." }, { status: 401 });
 
     if (row.pin_enabled === 0) {
-      return NextResponse.json({ ok: false, message: "Mã PIN đang được tắt cho tài khoản này." }, { status: 400 });
+      // Admin đã tắt PIN trong lúc người dùng còn đứng ở màn nhập: mở khoá thay vì báo sai PIN.
+      // Không ghi hay kiểm tra PIN nào; PIN cũ (nếu có) được giữ nguyên.
+      return NextResponse.json({ ok: true, hasPin: false, pinVerifiedUntil: row.expires_at });
     }
 
     if (!row.pin_hash) {

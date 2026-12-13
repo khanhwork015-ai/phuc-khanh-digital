@@ -113,13 +113,16 @@ test("wrong PIN never grants access and revoked sessions cannot verify PIN", asy
   } finally { f.db.close(); }
 });
 
-test("PIN tắt: phiên được mở sẵn, API không đòi PIN và không cho tạo PIN", async () => {
+test("PIN tắt: phiên được mở sẵn, API không đòi PIN, màn nhập PIN cũ được mở khoá và không tạo PIN", async () => {
   const f = fixture(null);
   try {
     assert.equal((await f.guard()).response?.status, 403);
     f.db.prepare("UPDATE users SET pin_enabled=0 WHERE id='admin'").run();
     assert.equal((await f.guard()).ok, true);
-    assert.equal((await f.verify({ pin: "5678", confirmPin: "5678" })).status, 400);
+    const unlock = await f.verify({ pin: "1234" });
+    assert.equal(unlock.status, 200);
+    assert.equal((await unlock.json()).ok, true);
+    assert.equal(f.db.prepare("SELECT pin_hash FROM users WHERE id='admin'").get()!.pin_hash, null);
     f.db.prepare("UPDATE users SET pin_enabled=1 WHERE id='admin'").run();
     assert.equal((await f.guard()).response?.status, 403);
   } finally { f.db.close(); }
