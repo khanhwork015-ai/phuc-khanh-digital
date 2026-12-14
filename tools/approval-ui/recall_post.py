@@ -103,6 +103,8 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
             raise PermissionError("Bài đang trong tiến trình đăng. Hãy kiểm tra trạng thái bài rồi thử lại.")
         post_id = str(meta.get("post_id") or "").strip()
         job_id = str(meta.get("publish_job_id") or "").strip()
+        if status == engine.STATUS_DA_DANG and meta.get('video'):
+            raise ValueError('Cần đối soát và gỡ video riêng tại từng nơi đã đăng.')
         if status == engine.STATUS_DA_DANG:
             page_id = str(engine.get_page_info(target.parent.parent).get("page_id") or "").strip()
             if not post_id or not page_id or ("_" in post_id and post_id.split("_", 1)[0] != page_id):

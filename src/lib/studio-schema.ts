@@ -33,7 +33,8 @@ export const qaKeys = ["accuracy", "language", "visuals", "brand", "originality"
 export const qaLabels: Record<typeof qaKeys[number], string> = {accuracy:"Dữ kiện đã xác minh",language:"Chính tả và diễn đạt",visuals:"Ảnh và kích thước",brand:"Logo và nhận diện",originality:"Từ cấm và độ trùng lặp",rights:"Bản quyền và an toàn nội dung"};
 export const qaResultSchema = z.object({digest:z.string().regex(/^[a-f0-9]{64}$/),checks:z.array(z.object({key:z.enum(qaKeys),passed:z.boolean(),evidence:z.string().min(1).max(4000)}).strict()).length(6)}).strict();
 export type QaResult = z.infer<typeof qaResultSchema>;
-export const postSchema = z.object({key:z.string().uuid(),title:z.string().trim().min(1,"Vui lòng nhập tiêu đề bài.").max(240),caption:z.string().trim().min(1,"Vui lòng nhập caption bài.").max(20000),mediaIds:z.array(z.string().min(1).max(160)).max(10)}).strict();
+export const videoTargetsSchema=z.array(z.enum(["reels","page"])).min(1).max(2).refine(v=>new Set(v).size===v.length,"Nơi đăng bị lặp.").optional();
+export const postSchema = z.object({videoTargets:videoTargetsSchema,key:z.string().uuid(),title:z.string().trim().min(1,"Vui lòng nhập tiêu đề bài.").max(240),caption:z.string().trim().min(1,"Vui lòng nhập caption bài.").max(20000),mediaIds:z.array(z.string().min(1).max(160)).max(10)}).strict();
 export const batchSchema = z.discriminatedUnion("mode",[
   z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),mode:z.literal("manual"),prompt:z.string().max(20000).default(""),posts:z.array(postSchema).min(1).max(30),referenceIds:z.array(z.string().max(160)).max(10).default([])}).strict(),
   z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),mode:z.literal("ai"),prompt:z.string().trim().min(3).max(20000),count:z.number().int().min(1).max(30),referenceIds:z.array(z.string().max(160)).max(10).default([])}).strict(),

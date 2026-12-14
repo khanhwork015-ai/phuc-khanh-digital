@@ -28,6 +28,43 @@ class PublishSafetyTests(unittest.TestCase):
     def write(self, **meta):
         meta['approval_digest'] = e.approval_digest(meta, 'Caption')
         e.write_post(self.post, meta, 'Caption'); return meta
+    def test_page_after_reel_requires_separate_receipt(self):
+        rel='brand/bai-nhap/one.md'
+        file=self.post.parent.parent/'test.mp4'
+        file.write_bytes(b'video')
+        meta,_=e.parse_frontmatter(self.post.read_text(encoding='utf8'))
+        meta.update(video=file.name,video_sha256=e.hashlib.sha256(b'video').hexdigest(),
+                    video_targets=['reels','page'],images=[],publishing_started_at=self.fmt(self.now))
+        self.write(**meta)
+        self.assertFalse(e.video_receipt(rel,'valid','reels','12')['published'])
+        self.assertFalse(e.video_receipt(rel,'valid','story','45')['ok'])
+        self.assertFalse(e.video_receipt(rel,'valid','reels','12')['ok'])
+        self.assertTrue(e.video_receipt(rel,'valid','page','45')['published'])
+        saved,_=e.parse_frontmatter(self.post.read_text(encoding='utf8'))
+        self.assertEqual(saved['video_id_reels'],'12')
+        self.assertEqual(saved['video_id_page'],'45')
+
+
+    def test_video_requires_all_receipts(self):
+        rel='brand/bai-nhap/one.md'
+        file=self.post.parent.parent/'test.mp4'
+        file.write_bytes(b'video')
+        meta,body=e.parse_frontmatter(self.post.read_text(encoding='utf8'))
+        meta.update(video=file.name,video_sha256=e.hashlib.sha256(b'video').hexdigest(),video_targets=['reels','page'],images=[],publishing_started_at=self.fmt(self.now))
+        self.write(**meta)
+        self.assertFalse(e.video_receipt(rel,'valid','page','13')['ok'])
+        self.assertFalse(e.video_receipt(rel,'wrong','reels','12')['ok'])
+        self.assertFalse(e.video_receipt(rel,'valid','reels','12')['published'])
+        self.assertFalse(e.video_receipt(rel,'valid','reels','12')['ok'])
+        self.assertFalse(e.mark_publish_result(rel,'valid','123_12')['ok'])
+        self.assertTrue(e.video_receipt(rel,'valid','page','13')['published'])
+        self.assertFalse(e.video_receipt(rel,'valid','page','13')['ok'])
+        saved,_=e.parse_frontmatter(self.post.read_text(encoding='utf8'))
+        self.assertEqual((saved['video_id_reels'],saved['video_id_page']),('12','13'))
+        self.assertNotEqual(e.approval_digest(meta,body),e.approval_digest(dict(meta,video_targets=['page']),body))
+        file.write_bytes(b'changed')
+        with self.assertRaises(ValueError): e.video_file(meta,file.parent)
+
     def test_expired_schedule_is_never_immediate(self):
         with self.assertRaises(ValueError): e.resolve_publish_time({'scheduled_at':self.fmt(self.now-timedelta(hours=1))}, {})
     def test_schedule_requires_admin_evidence(self):

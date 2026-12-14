@@ -91,7 +91,7 @@ function CalendarPostCard({
         )}
     </span>
     <span className="mt-1 block line-clamp-2 break-words text-sm font-semibold leading-snug lg:text-xs">{item.title}</span>
-    {item.mediaUrls[0] ? (
+    {item.mediaUrls[0]?.includes("&video=") ? <span className="mt-2 block text-sm">▶ Video</span> : item.mediaUrls[0] ? (
       // eslint-disable-next-line @next/next/no-img-element
       <img src={toMediaVariant(item.mediaUrls[0], "thumb")} alt="" loading="lazy" decoding="async" className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover" />
     ) : <span aria-hidden="true" className="mt-2 flex h-10 items-center justify-center rounded-lg bg-canvas/50 opacity-60"><ImageIcon size={16} /></span>}

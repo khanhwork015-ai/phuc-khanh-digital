@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sqlite3
 import sys
 from contextlib import closing
@@ -108,6 +109,49 @@ def draft_for(db, actor, item_id):
     return dict(row), customer
 
 
+def video_targets(db, item_id):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_video_targets'").fetchone():
+        return None
+    row = db.execute("SELECT targets FROM studio_video_targets WHERE draft_id=?", (item_id,)).fetchone()
+    if not row:
+        return None
+    targets = json.loads(row[0])
+    if not isinstance(targets, list) or not targets or any(t not in ('reels','page') for t in targets) or len(set(targets)) != len(targets):
+        raise ValueError("Nơi đăng video không hợp lệ.")
+    return targets
+
+
+def video_frames(file, targets, directory):
+    ffmpeg = os.getenv('PK_FFMPEG') or shutil.which('ffmpeg')
+    if not ffmpeg:
+        candidates = sorted((Path(os.getenv('LOCALAPPDATA','')) / 'CapCut' / 'Apps').glob('*/ffmpeg.exe')) if os.getenv('LOCALAPPDATA') else []
+        if not candidates:
+            raise ValueError('Cần cấu hình PK_FFMPEG để kiểm tra video.')
+        ffmpeg = str(candidates[-1])
+    args = [ffmpeg, '-nostdin', '-hide_banner', '-protocol_whitelist', 'file', '-f', 'mov', '-i', str(file)]
+    info = subprocess.run(args, capture_output=True, timeout=15).stderr.decode(errors='replace')
+    size = re.search(r'Video: h264[^\n]*?\b(\d{2,5})x(\d{2,5})\b', info)
+    duration = re.search(r'Duration: (\d+):(\d+):([\d.]+)', info)
+    if not size or not duration:
+        raise ValueError('Không đọc được video MP4 H.264.')
+    w,h = map(int,size.groups())
+    seconds = int(duration[1])*3600 + int(duration[2])*60 + float(duration[3])
+    if w*h > 3840*2160 or seconds <= 0:
+        raise ValueError('Kích thước hoặc thời lượng video không hợp lệ.')
+    if 'reels' in targets:
+        if w*16 != h*9 or not 3 <= seconds <= 90:
+            raise ValueError('Cần video dọc 9:16, từ 3 đến 90 giây với Reels.')
+    directory.mkdir(parents=True,exist_ok=True)
+    frames = []
+    for i, pos in enumerate((0,0.5,0.95)):
+        frame = directory / (Path(file).stem + '-frame-' + str(i) + '.png')
+        result = subprocess.run(args[:3]+['-ss',str(seconds*pos)]+args[3:]+['-frames:v','1','-vf','scale=480:-2','-y',str(frame)],capture_output=True,timeout=30)
+        if result.returncode or not frame.is_file():
+            raise ValueError('Không trích được khung hình để duyệt video.')
+        frames.append(frame)
+    return frames
+
+
 def content_digest(db, item_id):
     db.row_factory = sqlite3.Row
     row = db.execute("SELECT d.*,b.customer_id FROM studio_drafts d JOIN studio_batches b ON b.id=d.batch_id WHERE d.id=?", (item_id,)).fetchone()
@@ -121,7 +165,11 @@ def content_digest(db, item_id):
             raise ValueError("Ảnh không thuộc bài/Brand.")
         media.append([media_id, asset["sha256"]])
     revision, _ = active_profile(db, row["customer_id"])
-    return hashlib.sha256(canonical([item_id, row["title"], row["caption"], media, revision]).encode()).hexdigest()
+    targets = video_targets(db, item_id)
+    parts = [item_id, row["title"], row["caption"], media, revision]
+    if targets:
+        parts.append(targets)
+    return hashlib.sha256(canonical(parts).encode()).hexdigest()
 
 
 def media_for(db, customer_id, ids, db_path):
@@ -129,7 +177,7 @@ def media_for(db, customer_id, ids, db_path):
     assets = []
     for media_id in dict.fromkeys(ids):
         row = db.execute("SELECT * FROM studio_media WHERE id=? AND customer_id=?", (media_id, customer_id)).fetchone()
-        if not row or not re.fullmatch(r"[a-f0-9-]{36}\.(png|jpg|webp|pdf)", row["storage_name"]):
+        if not row or not re.fullmatch(r"[a-f0-9-]{36}\.(png|jpg|webp|pdf|mp4)", row["storage_name"]):
             raise ValueError("Tệp không thuộc Brand hoặc không hợp lệ.")
         file = (root / row["storage_name"]).resolve()
         if file.parent != root or not file.is_file() or sha_file(file) != row["sha256"]:
@@ -199,6 +247,7 @@ def build_studio_prompt(kind, payload, brief_file, result_file, job_id):
         )
     return common + (
         "First read activeProfile and currentBrandKit, then the original post prompt and reference assets in the brief. "
+        "For video review the videoFrames, caption, audio rights and targets. Ignore photo layout and minimum count for video. Fail if evidence is insufficient. "
         "Review the exact caption and actual image pixels with cs-qa-approval's six-criterion SOP. "
         "Check confirmed facts, language, dimensions/layout, logo/palette, plagiarism/forbidden words, "
         "rights/private information and face policy. Do not modify the draft or images. "
@@ -242,6 +291,9 @@ def queue_job(engine, db, actor, job, payload, db_path):
         if isinstance(brief.get("activeProfile"), dict):
             brief["activeProfile"].pop("internalNotes", None)
         brief_file = directory / "brief.json"
+        if job["kind"] == "qa" and payload.get("item",{}).get("videoTargets"):
+            video = by_id[payload["item"]["mediaIds"][0]]
+            brief["videoFrames"] = [str(f) for f in video_frames(video["path"],payload["item"]["videoTargets"],directory)]
         write_json(brief_file, brief)
         result_file = directory / "result.json"
         text = build_studio_prompt(job["kind"], payload, brief_file, result_file, job["id"])
@@ -317,9 +369,17 @@ def deterministic_qa(engine, db, actor, item_id, db_path, directory):
         profile["minImages"] = "1"
     assets = media_for(db, customer["id"], json.loads(draft["media_ids"]), db_path)
     failures = {key:[] for key in QA_KEYS}
-    if len(assets) < int(profile["minImages"]):
+    targets = video_targets(db,item_id)
+    if targets or any(a["storage_name"].endswith(".mp4") for a in assets):
+        if not targets or len(assets)!=1 or not assets[0]["storage_name"].endswith(".mp4") or len(json.loads(draft["media_ids"]))!=1:
+            raise ValueError("Video cần một MP4 riêng và nơi đăng hợp lệ.")
+        checks = video_frames(assets[0]["path"], targets, directory)
+    else:
+        checks = [Path(asset["path"]) for asset in assets]
+        failures["visuals"].extend(layout_failures([asset["path"] for asset in assets]))
+    if not targets and len(assets) < int(profile["minImages"]):
         failures["visuals"].append("Chưa đủ số ảnh tối thiểu của Brand.")
-    failures["visuals"].extend(layout_failures([asset["path"] for asset in assets]))
+
     if not draft["title"].strip() or not draft["caption"].strip():
         failures["language"].append("Thiếu tiêu đề hoặc caption.")
     for phrase in re.split(r"[\n,;]+", profile.get("forbiddenWords", "")):
@@ -338,8 +398,8 @@ def deterministic_qa(engine, db, actor, item_id, db_path, directory):
     check = scanner.check_text_file(text_file, engine.FANPAGES_DIR / customer["slug"] / "brand-kit.md", engine.FANPAGES_DIR)
     if check.get("status") != "pass" or check.get("errors"):
         failures["originality"].extend(str(e)[:500] for e in check.get("errors", ["Kiểm tra văn bản chưa đạt."]))
-    for asset in assets:
-        check = scanner.check_image_file(Path(asset["path"]), engine.FANPAGES_DIR)
+    for frame in checks:
+        check = scanner.check_image_file(frame, engine.FANPAGES_DIR)
         if check.get("status") != "pass" or check.get("errors") or check.get("metadata_clean") is False:
             failures["rights"].append("Kiểm tra trùng ảnh hoặc metadata chưa đạt; cần dùng ảnh đã làm sạch.")
     return failures, assets, profile
@@ -431,6 +491,9 @@ def export_draft(engine, db, actor, request, db_path):
             images.append(destination.relative_to(page).as_posix())
         meta = {"title":draft["title"],"status":"Chờ duyệt","images":images,"created_by":actor["username"],
                 "created_at":datetime.now(timezone.utc).isoformat(),"studio_draft_id":item_id,"studio_digest":qa["digest"],"scheduled_at":""}
+        targets = video_targets(db,item_id)
+        if targets:
+            meta.update(images=[], video=images[0], video_targets=targets, video_sha256=assets[0]["sha256"])
         engine.write_post(target, meta, draft["caption"])
     engine.sync_pending_queue_file()
     return {"ok":True,"file":target.relative_to(engine.FANPAGES_DIR).as_posix()}

@@ -1,3 +1,4 @@
+import { videoResponse } from "@/lib/video-response";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { NextResponse } from "next/server";
@@ -12,6 +13,7 @@ export async function handleStudioMediaGet(req:Request,kind:"brand"|"content"){t
   const media=db.prepare("SELECT * FROM studio_media WHERE id=?").get(id) as StudioMedia|undefined;
   if(kind==="content"&&media&&!["final","reference","document"].includes(media.role))throw new StudioError("Không tìm thấy tệp.",404);
   if(!media)throw new StudioError("Không tìm thấy tệp.",404);studioCustomer(db,actor,media.customer_id);
+  if(media.mime==="video/mp4")return videoResponse(req,studioMediaFile(media));
   const bytes=readFileSync(studioMediaFile(media));if(createHash("sha256").update(bytes).digest("hex")!==media.sha256)throw new StudioError("Tệp đã thay đổi ngoài hệ thống. Cần tải lại bản gốc.",409);
   return new NextResponse(new Uint8Array(bytes),{headers:{"Content-Type":media.mime,"Content-Length":String(bytes.length),"Cache-Control":"private, no-store","Vary":"Cookie",
     "X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":media.mime==="application/pdf"?'attachment; filename="reference.pdf"':"inline"}});
@@ -23,7 +25,8 @@ export async function handleStudioMediaPost(req:Request,kind:"brand"|"content"){
   const ctype=req.headers.get("content-type")||"";
   const raw=ctype.startsWith("application/octet-stream");
   if(!raw&&!ctype.startsWith("multipart/form-data;"))throw new StudioError("Cần tải tệp theo biểu mẫu.",415);
-  const bytes=await readStudioBytes(req,10*1024*1024+65536);
+  const video=raw&&q.get("role")==="final"&&/\.mp4$/i.test(q.get("name")||"");
+  const bytes=await readStudioBytes(req,video?90*1024*1024:10*1024*1024+65536);
   if(bytes.length===0)throw new StudioError("Tệp chưa đến được máy chủ (nội dung rỗng). Vui lòng thử lại; nếu vẫn lỗi báo Admin.",400);
   let data:Buffer,name:string;
   if(raw){data=bytes;name=(q.get("name")||"upload").slice(0,200);}

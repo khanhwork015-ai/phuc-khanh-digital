@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { UserRole } from "../db/types.ts";
 import { canEditCustomer } from "./fanpage-access.ts";
 import { parseStudioBrandKit } from "./javis-markdown.ts";
-import { batchSchema, brandFormSchema, basicBrandSections, brandTypeLabels, emptyBrandForm, qaKeys, qaResultSchema, type BrandForm, type QaResult } from "./studio-schema.ts";
+import { videoTargetsSchema, batchSchema, brandFormSchema, basicBrandSections, brandTypeLabels, emptyBrandForm, qaKeys, qaResultSchema, type BrandForm, type QaResult } from "./studio-schema.ts";
 
 export type StudioActor = {id:string;username:string;role:UserRole;customerIds:string[];studioService?:boolean};
 export class StudioError extends Error { status:number; constructor(message:string,status=400){super(message);this.status=status;} }
@@ -15,6 +15,7 @@ export function migrateDashboardStudio(db:DatabaseSync) {
     revision INTEGER NOT NULL, data TEXT NOT NULL, active_revision INTEGER, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS studio_profile_versions(customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL,data TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(customer_id,revision));
+    CREATE TABLE IF NOT EXISTS studio_video_targets(draft_id TEXT PRIMARY KEY REFERENCES studio_drafts(id) ON DELETE CASCADE, targets TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS studio_media(id TEXT PRIMARY KEY,customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     role TEXT NOT NULL,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,storage_name TEXT NOT NULL,
     width INTEGER,height INTEGER,created_by TEXT NOT NULL,created_at TEXT NOT NULL);
@@ -204,10 +205,15 @@ export function studioDiscordState(db:DatabaseSync,actor:StudioActor,customerId:
   return row||null;
 }
 export type StudioMedia={id:string;customer_id:string;role:string;name:string;mime:string;size:number;sha256:string;storage_name:string;width:number|null;height:number|null;created_at:string};
-export type StudioDraft={id:string;batchId:string;key:string;title:string;caption:string;mediaIds:string[];status:string;version:number;qa:QaResult|null;error:string;reviewFile:string};
+function validatePostMedia(db:DatabaseSync,customerId:string,ids:string[],targets?:string[]){
+  const files=assertStudioMedia(db,customerId,ids,["final"]);
+  const video=files.some(file=>file.mime==="video/mp4");
+  if(video!==Boolean(targets)||(video&&ids.length!==1))throw new StudioError("Bài video cần đúng một tệp MP4 và nơi đăng. Không ghép chung với ảnh.");
+}
+export type StudioDraft={videoTargets?:string[];id:string;batchId:string;key:string;title:string;caption:string;mediaIds:string[];status:string;version:number;qa:QaResult|null;error:string;reviewFile:string};
 export type StudioBatch={id:string;customerId:string;mode:string;prompt:string;referenceIds:string[];createdAt:string;items:StudioDraft[]};
-const draftSelect="SELECT id,batch_id AS batchId,item_key AS key,title,caption,media_ids AS mediaIds,status,version,qa,error,review_file AS reviewFile FROM studio_drafts";
-function presentDraft(row:Record<string,unknown>):StudioDraft{return {...row,mediaIds:JSON.parse(String(row.mediaIds)),qa:row.qa?JSON.parse(String(row.qa)):null} as StudioDraft;}
+const draftSelect="SELECT (SELECT targets FROM studio_video_targets WHERE draft_id=studio_drafts.id) AS videoTargets,id,batch_id AS batchId,item_key AS key,title,caption,media_ids AS mediaIds,status,version,qa,error,review_file AS reviewFile FROM studio_drafts";
+function presentDraft(row:Record<string,unknown>):StudioDraft{return {...row,videoTargets:row.videoTargets?JSON.parse(String(row.videoTargets)):undefined,mediaIds:JSON.parse(String(row.mediaIds)),qa:row.qa?JSON.parse(String(row.qa)):null} as StudioDraft;}
 function ownDraft(db:DatabaseSync,actor:StudioActor,id:string){const row=db.prepare(draftSelect+" WHERE id=?").get(id);if(!row)throw new StudioError("Không tìm thấy bài nháp.",404);
   const batch=db.prepare("SELECT customer_id AS customerId FROM studio_batches WHERE id=?").get(String(row.batchId))!;
   studioCustomer(db,actor,String(batch.customerId));return {item:presentDraft(row),customerId:String(batch.customerId)};}
@@ -223,20 +229,26 @@ export function createStudioBatch(db:DatabaseSync,actor:StudioActor,raw:unknown)
     const existing=db.prepare("SELECT payload_hash AS hash FROM studio_batches WHERE id=?").get(input.requestId);
     if(existing){if(existing.hash!==payloadHash)throw new StudioError("Mã đợt đã dùng cho nội dung khác.",409);return;}
     assertStudioMedia(db,input.customerId,input.referenceIds,["reference","document"]);
-    if(input.mode==="manual")for(const item of input.posts)assertStudioMedia(db,input.customerId,item.mediaIds,["final"]);
+    if(input.mode==="manual")for(const item of input.posts)validatePostMedia(db,input.customerId,item.mediaIds,item.videoTargets);
     const now=new Date().toISOString();
     db.prepare("INSERT INTO studio_batches(id,customer_id,mode,payload_hash,prompt,reference_ids,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").run(input.requestId,input.customerId,input.mode,payloadHash,input.prompt,JSON.stringify(input.referenceIds),actor.username,now);
     const items=input.mode==="manual"?input.posts:Array.from({length:input.count},()=>({key:randomUUID(),title:"",caption:"",mediaIds:[]}));
-    for(const item of items)db.prepare("INSERT INTO studio_drafts(id,batch_id,item_key,title,caption,media_ids,status,updated_at) VALUES(?,?,?,?,?,?,?,?)")
-      .run(randomUUID(),input.requestId,item.key,item.title,item.caption,JSON.stringify(item.mediaIds),input.mode==="manual"?"draft":"waiting_ai",now);
+    for(const item of items){
+      const draftId=randomUUID();
+      db.prepare("INSERT INTO studio_drafts(id,batch_id,item_key,title,caption,media_ids,status,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(draftId,input.requestId,item.key,item.title,item.caption,JSON.stringify(item.mediaIds),input.mode==="manual"?"draft":"waiting_ai",now);
+      if("videoTargets" in item && item.videoTargets)db.prepare("INSERT INTO studio_video_targets VALUES(?,?)").run(draftId,JSON.stringify(item.videoTargets));
+    }
     event(db,actor,input.customerId,"batch_created",input.requestId);
   });return getStudioBatch(db,actor,input.requestId);
 }
 export function updateStudioDraft(db:DatabaseSync,actor:StudioActor,id:string,raw:unknown){
-  const input=z.object({version:z.number().int().positive(),title:z.string().trim().min(1).max(240),caption:z.string().min(1).max(20000),mediaIds:z.array(z.string().max(160)).max(10)}).strict().parse(raw);
+  const input=z.object({videoTargets:videoTargetsSchema,version:z.number().int().positive(),title:z.string().trim().min(1).max(240),caption:z.string().min(1).max(20000),mediaIds:z.array(z.string().max(160)).max(10)}).strict().parse(raw);
   return transaction(db,()=>{const {item,customerId}=ownDraft(db,actor,id);
     if(item.version!==input.version || !["draft","failed","qa_failed","qa_passed"].includes(item.status))throw new StudioError("Bài đang được xử lý hoặc đã thay đổi. Tải lại trước khi sửa.",409);
-    assertStudioMedia(db,customerId,input.mediaIds,["final"]);
+    validatePostMedia(db,customerId,input.mediaIds,input.videoTargets);
+    if(input.videoTargets)db.prepare("INSERT OR REPLACE INTO studio_video_targets VALUES(?,?)").run(id,JSON.stringify(input.videoTargets));
+    else db.prepare("DELETE FROM studio_video_targets WHERE draft_id=?").run(id);
     db.prepare("UPDATE studio_drafts SET title=?,caption=?,media_ids=?,status='draft',qa=NULL,error='',version=version+1,updated_at=? WHERE id=?")
       .run(input.title,input.caption,JSON.stringify(input.mediaIds),new Date().toISOString(),id);event(db,actor,customerId,"draft_saved",id);
     return ownDraft(db,actor,id).item;
@@ -247,7 +259,8 @@ export function draftDigest(db:DatabaseSync,id:string):string{
   if(!row)throw new StudioError("Không tìm thấy bài nháp.",404);
   const media=assertStudioMedia(db,String(row.customer_id),JSON.parse(String(row.media_ids)),["final"]);
   const profile=db.prepare("SELECT active_revision FROM studio_profiles WHERE customer_id=?").get(String(row.customer_id));
-  return hash([id,row.title,row.caption,media.map((m)=>[m.id,m.sha256]),profile?.active_revision??null]);
+  const video=db.prepare("SELECT targets FROM studio_video_targets WHERE draft_id=?").get(id);
+  return hash([id,row.title,row.caption,media.map((m)=>[m.id,m.sha256]),profile?.active_revision??null,...(video?[JSON.parse(String(video.targets))]:[])]);
 }
 export function saveQaResult(db:DatabaseSync,actor:StudioActor,id:string,raw:unknown){
   const {item,customerId}=ownDraft(db,actor,id);

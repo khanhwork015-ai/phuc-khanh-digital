@@ -39,7 +39,9 @@ export function FacebookPostPreview({
   const [expanded, setExpanded] = useState(false);
   const text = caption.trim();
   const { short, truncated } = previewOf(text);
-  const shown = mediaUrls.slice(0, 4);
+  const video=mediaUrls.find(url=>url.includes("&video="));
+  const targets=new URLSearchParams(video?.split("?")[1]).get("video")?.split(",");
+  const shown = video?[]:mediaUrls.slice(0, 4);
   const extra = mediaUrls.length - shown.length;
 
   return (
@@ -103,6 +105,10 @@ export function FacebookPostPreview({
         )}
       </div>
 
+      {video&&<div className="bg-black">
+        <p className="px-4 py-2 text-sm text-white">Video · {targets?.map(t=>({reels:"Reels",page:"Trang"})[t]).join(" · ")}</p>
+        <video key={video} controls playsInline preload="metadata" className="max-h-[60vh] w-full object-contain" src={video}/>
+      </div>}
       {shown.length > 0 && (
         <div className={cn("grid gap-0.5 bg-elevated", shown.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
           {shown.map((url, i) => (
