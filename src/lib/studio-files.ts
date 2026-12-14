@@ -9,14 +9,19 @@ import { mediaRoles } from "./studio-schema.ts";
 
 export function studioMediaRoot(){return path.join(path.dirname(path.resolve(process.env.LOCAL_DB_PATH?.trim()||path.join(process.cwd(),"data/phuckhanh.db"))),"studio-media");}
 export function studioMediaFile(media:Pick<StudioMedia,"storage_name">):string{
-  if(!/^[a-f0-9-]{36}\.(png|jpg|webp|pdf)$/.test(media.storage_name))throw new StudioError("Tệp không hợp lệ.",404);
+  if(!/^[a-f0-9-]{36}\.(png|jpg|webp|pdf|mp4)$/.test(media.storage_name))throw new StudioError("Tệp không hợp lệ.",404);
   const root=realpathSync(studioMediaRoot()),file=realpathSync(path.join(root,media.storage_name));
   if(path.dirname(file)!==root || !statSync(file).isFile())throw new StudioError("Không tìm thấy tệp.",404);return file;
 }
 export async function storeStudioUpload(db:DatabaseSync,actor:StudioActor,customerId:string,bytes:Buffer,name:string,rawRole:unknown):Promise<StudioMedia>{
-  const role=z.enum(mediaRoles).parse(rawRole);if(bytes.length===0 || bytes.length>10*1024*1024)throw new StudioError("Mỗi tệp tối đa 10 MB.",413);
+  const role=z.enum(mediaRoles).parse(rawRole);const video=role==="final"&&/\.mp4$/i.test(name);
+  if(video&&bytes.length>90*1024*1024)throw new StudioError("Video tối đa 90 MB.",413);
+  if(bytes.length===0 || (!video&&bytes.length>10*1024*1024))throw new StudioError("Mỗi tệp tối đa 10 MB.",413);
   let mime:string,extension:string,width:number|null=null,height:number|null=null;
-  if(bytes.subarray(0,5).toString()==="%PDF-"){
+  if(video){
+    if(bytes.toString("ascii",4,8)!=="ftyp"||!bytes.includes("moov")||!bytes.includes("mdat")||!bytes.includes("vide")||!bytes.includes("avc1"))throw new StudioError("Cần video MP4 H.264 hợp lệ.");
+    mime="video/mp4";extension="mp4";
+  }else if(bytes.subarray(0,5).toString()==="%PDF-"){
     if(!["document","reference"].includes(role)||!bytes.subarray(-2048).toString().includes("%%EOF"))throw new StudioError("PDF chỉ dùng làm tài liệu tham chiếu.");
     mime="application/pdf";extension="pdf";
   }else{

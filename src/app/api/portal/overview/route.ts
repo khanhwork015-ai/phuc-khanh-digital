@@ -8,7 +8,7 @@ import {
   listBrandLinks,
   listBridgePosts,
   mapBridgeStatus,
-  mediaUrlFor,
+  reviewMedia, mediaUrlFor,
 } from "@/lib/approval-bridge";
 import { brandKitAvatarUrl } from "@/lib/brand-kit-avatar";
 import { syncFromJavisLocalDir } from "@/lib/javis-fs";
@@ -101,7 +101,7 @@ export async function GET(req: Request) {
         id: idByFile.get(p.file)!,
         title: p.title,
         caption: p.body,
-        mediaUrls: p.images.map(mediaUrlFor),
+        mediaUrls: reviewMedia(p),
         status: mapBridgeStatus(p.status) ?? "pending_review",
         rawStatus: p.status,
         customerApproved: Boolean(p.customer_approved_at && p.customer_approved_by),
@@ -125,7 +125,7 @@ export async function GET(req: Request) {
   const calendarItems = posts.filter((post) => idByFile.has(post.file)).map((post) => ({
     id:idByFile.get(post.file)!,
     title:post.title,
-    mediaUrls:post.images.slice(0,1).map(mediaUrlFor),
+    mediaUrls:reviewMedia(post).slice(0,1),
     status:mapBridgeStatus(post.status) ?? "pending_review",
     scheduledAt: engineTimeToIso(post.publish_at || post.scheduled_at),
     publishedAt:engineTimeToIso(post.published_at),

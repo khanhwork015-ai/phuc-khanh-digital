@@ -40,6 +40,8 @@ export type BridgePost = {
   post_id: string;
   published_at: string;
   images: string[];
+  video?: string;
+  video_targets?: string[];
   body: string;
 };
 
@@ -243,6 +245,10 @@ export function customerActions(
   return acts;
 }
 
+export function reviewMedia(post:{images:string[];video?:string;video_targets?:string[]}){
+  if(post.video)return [mediaUrlFor(post.video)+"&video="+(post.video_targets||[]).join(",")];
+  return post.images.map(mediaUrlFor);
+}
 export function mediaUrlFor(rel: string): string {
   const base = `/api/local-media?path=${encodeURIComponent(rel)}`;
   try {

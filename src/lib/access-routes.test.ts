@@ -7,7 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { migrateFanpageAccess, getUserCustomerIds, replaceUserCustomers } from "./fanpage-access.ts";
-import { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso } from "./approval-bridge.ts";
+import { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, reviewMedia, engineTimeToIso } from "./approval-bridge.ts";
 import { accountChangeError } from "./account-access.ts";
 import { migrateActivityLog, recordActivity } from "./activity-log.ts";
 
@@ -60,7 +60,7 @@ function fixture() {
     "@/lib/activity-engine": { engineAuditOffset: () => 0,
       recordContentActivity: async (targetDb: DatabaseSync, input: Parameters<typeof recordActivity>[1]) => recordActivity(targetDb, input),
       importActivitySources: async () => null },
-    "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, engineTimeToIso,
+    "@/lib/approval-bridge": { adminActions, customerActions, customerCanSee, mapBridgeStatus, mediaUrlFor, reviewMedia, engineTimeToIso,
       listBridgePosts: async () => posts, listBrandLinks: async () => {
         if (state.brandLinksFailure === "throw") throw new Error("Command failed: C:/private/runtime/server.py --brand-links");
         return { ok: state.brandLinksFailure !== "reject", brands: [], pages: [], synced_at: "" };

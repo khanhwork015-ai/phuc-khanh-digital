@@ -9,7 +9,7 @@ import {
   engineTimeToIso,
   listBridgePosts,
   mapBridgeStatus,
-  mediaUrlFor,
+  mediaUrlFor, reviewMedia,
 } from "@/lib/approval-bridge";
 import {
   parseBrandProfileFields,
@@ -156,7 +156,7 @@ export async function syncFromJavisLocalDir(): Promise<{
       action: "content_detected", brandSlug: post.fanpage_slug, brandName: post.fanpage_name,
       postFile: post.file, postTitle: post.title, detail: "Lần đầu ghi nhận bài trong lịch sử web; không phải thời gian tạo bài gốc." });
 
-    const mediaUrlsJson = JSON.stringify(post.images.map(mediaUrlFor));
+    const mediaUrlsJson = JSON.stringify(reviewMedia(post));
     const scheduledAt = engineTimeToIso(post.publish_at || post.scheduled_at);
     const publishedAt = engineTimeToIso(post.published_at);
     const feedback = post.schedule_error || post.feedback || null;
@@ -168,10 +168,10 @@ export async function syncFromJavisLocalDir(): Promise<{
     if (existingItem) {
       db.prepare(
         `UPDATE content_items
-         SET customer_id = ?, title = ?, caption = ?, media_urls = ?, status = ?, client_feedback = ?,
+         SET customer_id = ?, title = ?, caption = ?, media_urls = ?, media_type = ?, status = ?, client_feedback = ?,
              scheduled_at = ?, published_at = ?, updated_at = ?
          WHERE id = ?`,
-      ).run(customerId, post.title, post.body, mediaUrlsJson, status, feedback, scheduledAt, publishedAt, now, existingItem.id);
+      ).run(customerId, post.title, post.body, mediaUrlsJson, post.video ? "video" : post.images.length ? "image" : "text", status, feedback, scheduledAt, publishedAt, now, existingItem.id);
     } else {
       db.prepare(
         `INSERT INTO content_items
@@ -183,7 +183,7 @@ export async function syncFromJavisLocalDir(): Promise<{
         post.file,
         post.title,
         post.body,
-        post.images.length ? "image" : "text",
+        post.video ? "video" : post.images.length ? "image" : "text",
         mediaUrlsJson,
         status,
         feedback,

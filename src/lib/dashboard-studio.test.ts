@@ -11,6 +11,23 @@ const admin = { id: "admin", username: "admin", role: "ADMIN" as const, customer
 const mod = { ...admin, id: "mod", username: "mod", role: "MODERATOR" as const, customerIds: ["a"] };
 const director = { ...mod, role: "DIRECTOR" as const };
 const client = { ...mod, role: "CUSTOMER" as const };
+test("Video riêng từng Brand, nơi đăng thuộc dấu QA",()=>{
+  const db=fixture();
+  try{
+    const id=crypto.randomUUID();
+    db.prepare("INSERT INTO studio_media VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(id,"a","final","a.mp4","video/mp4",100,"hash",id+".mp4",null,null,"admin","now");
+    const create=(mediaIds:string[],videoTargets?:string[],customerId="a")=>createStudioBatch(db,admin,{requestId:crypto.randomUUID(),customerId,mode:"manual",prompt:"",referenceIds:[],posts:[{...post(),mediaIds,videoTargets}]});
+    assert.throws(()=>create([id]));assert.throws(()=>create([id],["reels"],"b"));
+    assert.throws(()=>create([id,id],["reels"]));assert.throws(()=>create([], ["reels"]));
+    assert.throws(()=>create([id],["story"]));assert.throws(()=>create([id],["reels","reels"]));assert.throws(()=>create([id],["invalid"]));
+    const item=create([id],["reels"]).items[0];
+    assert.deepEqual(item.videoTargets,["reels"]);
+    const before=draftDigest(db,item.id);
+    const updated=updateStudioDraft(db,admin,item.id,{title:item.title,caption:item.caption,mediaIds:[id],version:item.version,videoTargets:["reels","page"]});
+    assert.deepEqual(updated.videoTargets,["reels","page"]);
+    assert.notEqual(before,draftDigest(db,item.id));
+  }finally{db.close();}
+});
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(`PRAGMA foreign_keys=ON;

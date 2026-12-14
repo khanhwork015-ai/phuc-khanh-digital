@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { videoResponse } from "@/lib/video-response";
 import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -101,6 +102,7 @@ export async function GET(req: Request) {
   if (!stat.isFile() || !Object.hasOwn(mimeTypes, ext)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
   }
+  if(ext===".mp4")return videoResponse(req,resolved);
   const etag = `W/"${Math.trunc(stat.mtimeMs)}-${stat.size}-${variant}"`;
   const lastModified = stat.mtime.toUTCString();
   const baseHeaders: Record<string, string> = {
