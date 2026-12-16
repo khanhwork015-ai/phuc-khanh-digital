@@ -22,7 +22,9 @@ class QueueContentTests(unittest.TestCase):
             runtime = Path(temp) / "runtime.py"
             runtime.touch()
             scheduler = Mock(side_effect=result) if isinstance(result, Exception) else Mock(return_value=result)
-            engine = SimpleNamespace(create_javis_job=scheduler, REVISION_AGENT="fixture",
+            (Path(temp)/"agents").mkdir()
+            (Path(temp)/"agents/crm-brand.md").write_text("---\ntype: agent\nslug: crm-brand\n---\n", encoding="utf-8")
+            engine = SimpleNamespace(create_javis_job=scheduler, BRAIN_ROOT=Path(temp),
                                      chat_id_from_sop=lambda: "fixture")
             db_path = Path(temp) / "fixture.db"
             with closing(sqlite3.connect(db_path)) as db, db:
@@ -48,6 +50,7 @@ class QueueContentTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             self.assertEqual(engine.create_javis_job.call_count, expected_calls)
             if expected_calls:
+                self.assertEqual(engine.create_javis_job.call_args.args[2],"crm-brand")
                 self.assertIn("generation_request_id 'batch-fixture'", engine.create_javis_job.call_args.args[0])
                 self.assertIn("Brand: Canonical Brand (slug brand)", engine.create_javis_job.call_args.args[0])
             return json.loads(output.getvalue())
@@ -112,7 +115,7 @@ class QueueContentTests(unittest.TestCase):
         self.assertIn("tạo chính xác 3 bài riêng biệt", text)
         self.assertIn("Ưu tiên món ăn gia đình, giọng gần gũi.", text)
         self.assertIn("workspace/fanpages/vuatom/bai-nhap/", text)
-        self.assertIn("generated_by 'cs-content-humanizer'", text)
+        self.assertIn("generated_by 'crm-vuatom'", text)
         self.assertIn("generation_request_id 'batch-123'", text)
         self.assertIn("Không duyệt, không hẹn lịch và không đăng bài.", text)
 

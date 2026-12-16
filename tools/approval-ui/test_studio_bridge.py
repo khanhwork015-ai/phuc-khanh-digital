@@ -26,6 +26,8 @@ class StudioBridgeTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=qa_root)
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
+        (self.root/"agents").mkdir()
+        (self.root/"agents/crm-brand.md").write_text("---\ntype: agent\nslug: crm-brand\n---\n", encoding="utf-8")
         workspace = self.root / "workspace"
         fanpages = workspace / "fanpages"
         (fanpages / "brand" / "bai-nhap").mkdir(parents=True)
@@ -185,7 +187,7 @@ class StudioBridgeTests(unittest.TestCase):
 
     def test_stale_qa_is_terminal_so_a_new_check_can_be_requested(self):
         request=self.job("qa")
-        self.db.execute("UPDATE studio_jobs SET payload=? WHERE id=?",(json.dumps({"itemId":ITEM,"digest":"0"*64}),JOB));self.db.commit()
+        self.db.execute("UPDATE studio_jobs SET payload=? WHERE id=?",(json.dumps({"brandSlug":"brand","itemId":ITEM,"digest":"0"*64}),JOB));self.db.commit()
         result=execute(self.engine,{**request,"action":"status"})
         self.assertEqual(result["status"],"failed")
         self.assertIn("QA",result["message"])
@@ -199,7 +201,7 @@ class StudioBridgeTests(unittest.TestCase):
         self.db.execute("UPDATE studio_profile_versions SET data=?",(json.dumps(self.profile),))
         self.db.execute("INSERT INTO studio_media VALUES(?,'a','logo_light',?,?,'image/png')",(draft_media,draft_media+".png",draft_sha))
         request=self.job()
-        self.db.execute("UPDATE studio_jobs SET payload=? WHERE id=?",(json.dumps({"items":[{"id":ITEM}],"profile":{"assets":[{"id":draft_media,"role":"logo_light"}]}}),JOB));self.db.commit()
+        self.db.execute("UPDATE studio_jobs SET payload=? WHERE id=?",(json.dumps({"brandSlug":"brand","items":[{"id":ITEM}],"profile":{"assets":[{"id":draft_media,"role":"logo_light"}]}}),JOB));self.db.commit()
         self.assertTrue(execute(self.engine,request)["ok"])
         brief=json.loads((self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"brief.json").read_text(encoding="utf-8"))
         self.assertEqual([asset["id"] for asset in brief["activeAssets"]],[MEDIA])
@@ -321,16 +323,84 @@ class StudioBridgeTests(unittest.TestCase):
 
     def test_content_routes_to_brand_crm_agent_when_present(self):
         request=self.job("content")
-        execute(self.engine,request)
-        self.assertEqual(self.engine._post_javis.call_args[0][1]["agent"],"brain-agency-manager")
-        (self.root/"agents").mkdir()
-        (self.root/"agents/crm-brand.md").write_text("Brand Agent",encoding="utf-8")
-        (self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"submission.json").unlink()
-        execute(self.engine,request)
-        self.assertEqual(self.engine._post_javis.call_args[0][1]["agent"],"crm-brand")
         from studio_bridge import agent_for_job
-        self.assertEqual(agent_for_job(self.root,"qa","brand"),"cs-qa-approval")
-        self.assertEqual(agent_for_job(self.root,"brand_analysis","brand"),"cs-brand-analyst")
+        for kind in ("content", "qa", "brand_analysis"):
+            self.assertEqual(agent_for_job(self.root,kind,"brand"),"crm-brand")
+        file = self.root/"agents/crm-brand.md"
+        file.write_text("---\ntype: agent\nslug: crm-other\n---\n",encoding="utf-8")
+        with self.assertRaises(ValueError): execute(self.engine,request)
+        file.unlink()
+        with self.assertRaises(ValueError): execute(self.engine,request)
+        self.engine._post_javis.assert_not_called()
+
+    def test_scan_isolated_and_revocation_stops_service_import(self):
+        skill = self.root/"skills/phan-tich-phong-cach-fanpage/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.touch()
+        request = self.job("brand_analysis")
+        scan = {"url":"https://www.facebook.com/sample", "mode":"reference"}
+        self.db.execute("ALTER TABLE studio_jobs ADD COLUMN created_by TEXT DEFAULT 'mod'")
+        self.db.execute("INSERT INTO user_fanpage_access VALUES('m','a')")
+        self.db.execute("UPDATE studio_jobs SET payload=?",(json.dumps({"brandSlug":"brand","scan":scan,"requesterId":"m"}),))
+        self.db.commit()
+        self.assertTrue(execute(self.engine,request)["ok"])
+        task = self.engine._post_javis.call_args.args[1]
+        self.assertEqual(task["agent"],"crm-brand")
+        self.assertEqual(task["muc_quyen"],"auto")
+        self.assertNotIn("text",task)
+        self.assertIn("phan-tich-phong-cach-fanpage",task["required_agent_text"])
+        brief=json.loads((self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"brief.json").read_text(encoding="utf-8"))
+        self.assertEqual(brief,{"scan":scan,"brandSlug":"brand"})
+        self.db.execute("DELETE FROM user_fanpage_access WHERE user_id='m'")
+        self.db.commit()
+        with patch.dict(os.environ, {"PK_STUDIO_SERVICE_ACTOR":"u"}):
+            self.assertEqual(execute(self.engine,{**request,"action":"status"})["status"],"failed")
+
+    def test_only_selected_style_enters_generation_brief(self):
+        report={k:"general" for k in ("topics","voice","structure","cta","ideas")}
+        style={"scope":"reference","report":{**report,"images":0,"summary":"private","sources":["private"]}}
+        self.db.execute("UPDATE studio_profile_versions SET data=?",(json.dumps({**self.profile,"fanpageStyle":style}),))
+        self.db.commit()
+        self.assertTrue(execute(self.engine,self.job())["ok"])
+        brief=json.loads((self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"brief.json").read_text(encoding="utf-8"))
+        self.assertEqual(brief["styleGuide"],report)
+        self.assertNotIn("private",json.dumps(brief))
+        self.assertNotIn("text",self.engine._post_javis.call_args.args[1])
+
+    def test_revision_uses_matching_crm_or_stops(self):
+        post=self.engine.FANPAGES_DIR/"brand/bai-nhap/test.md"
+        post.write_text("---\ntitle: QA\n---\n",encoding="utf-8")
+        actor={"display_name":"Mod","role":"MODERATOR"}
+        with patch.multiple(server,BRAIN_ROOT=self.root,FANPAGES_DIR=self.engine.FANPAGES_DIR), \
+                patch.object(server,"get_page_info",return_value={"slug":"brand","name":"QA","page_id":"12345"}), \
+                patch.object(server,"chat_id_from_sop",return_value="qa"), \
+                patch.object(server,"_post_javis",return_value={"ok":True,"id":"qa"}) as send:
+            self.assertTrue(server.queue_revision(post,"Chỉnh câu mở",actor)["ok"])
+            self.assertEqual(send.call_args.args[1]["agent"],"crm-brand")
+            self.assertNotIn("text",send.call_args.args[1])
+            (self.root/"agents/crm-brand.md").unlink()
+            self.assertFalse(server.queue_revision(post,"Chỉnh câu mở",actor)["ok"])
+            send.assert_called_once()
+
+    def test_changed_brand_mapping_is_terminal(self):
+        request = self.job()
+        self.db.execute("UPDATE customers SET javis_client_slug='new' WHERE id='a'")
+        self.db.commit()
+        with self.assertRaises(ValueError): execute(self.engine,request)
+        self.assertEqual(execute(self.engine,{**request,"action":"status"})["status"],"failed")
+        self.engine._post_javis.assert_not_called()
+
+    def test_sweeper_fails_pending_job_when_crm_removed(self):
+        request = self.job("content")
+        self.db.execute("ALTER TABLE studio_jobs ADD COLUMN created_by TEXT DEFAULT 'mod'")
+        self.db.execute("INSERT INTO user_fanpage_access VALUES('m','a')")
+        self.db.execute("UPDATE studio_jobs SET payload=?",(json.dumps({"brandSlug":"brand","requesterId":"m"}),))
+        self.db.commit()
+        (self.root/"agents/crm-brand.md").unlink()
+        with patch.dict(os.environ, {"PK_STUDIO_SERVICE_ACTOR":"u"}):
+            result = execute(self.engine,{**request,"action":"status"})
+        self.assertEqual(result["status"],"failed")
+        self.assertIn("crm-brand",result["message"])
 
 
 

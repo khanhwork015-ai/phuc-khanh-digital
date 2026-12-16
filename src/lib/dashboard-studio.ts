@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { facebookPage,scanSchema,styleSchema,styleGuide,styleMarkdown,type FanpageStyle } from "./fanpage-style.ts";
+import { existsSync, lstatSync,readFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
@@ -48,6 +49,31 @@ export function studioCustomer(db:DatabaseSync,actor:StudioActor,id:string){
   const row=db.prepare("SELECT id,business_name AS name,phone,full_name AS contactName,fanpage_url AS fanpageUrl,javis_client_slug AS slug,plan FROM customers WHERE id=?").get(id) as
     {id:string;name:string;phone:string;contactName:string;fanpageUrl:string|null;slug:string|null;plan:string}|undefined;
   if(!row)throw new StudioError("Không tìm thấy Brand được phân công.",404);return row;
+}
+export function validateStyleTarget(db:DatabaseSync,customer:ReturnType<typeof studioCustomer>,style:Pick<FanpageStyle,"scope"|"source">){
+  const slug=customer.slug;
+  if(!slug||!/^[a-z0-9][a-z0-9-]*$/.test(slug)||slug==="reference"||
+      db.prepare("SELECT count(*) AS n FROM customers WHERE javis_client_slug=? COLLATE NOCASE").get(slug)?.n!==1)
+    throw new StudioError("Không xác định được CRM duy nhất của Brand.",409);
+  if(style.scope!=="reference"&&style.scope!==slug)throw new StudioError("Hồ sơ thuộc Brand khác. Hãy phân tích lại ở chế độ tham khảo.",409);
+  const root=process.env.JAVIS_FANPAGES_DIR?.trim();
+  if(!root)throw new StudioError("Chưa kết nối thư mục Javis.",409);
+  const agents=path.resolve(root,"..","..","agents"),file=path.join(agents,"crm-"+slug+".md");
+  try{
+    if(lstatSync(agents).isSymbolicLink()||!lstatSync(file).isFile()||lstatSync(file).size>512000)throw new Error();
+    const header=readFileSync(file,"utf8").match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||"";
+    if(header.match(/^type:.*$/gm)?.join()!=="type: agent"||header.match(/^slug:.*$/gm)?.join()!=="slug: crm-"+slug)throw new Error();
+  }catch{throw new StudioError("Cần Cộng sự crm-"+slug+" hợp lệ. Đã dừng để tránh giao nhầm.",409);}
+  if(style.scope==="reference")return;
+  const links=(customer.fanpageUrl||"").split(/\s+/);
+  const fileName=path.join(root,slug,"ket-noi.md");
+  if(existsSync(fileName)&&lstatSync(fileName).isFile()&&lstatSync(fileName).size<=1024*1024){
+    const connection=readFileSync(fileName,"utf8");
+    const id=connection.match(/^page_id:\s*["']?(\d{5,24})/m)?.[1];
+    if(id)links.push("https://www.facebook.com/"+id);
+    links.push(...parseStudioBrandKit("",connection).fanpageUrls);
+  }
+  if(!links.map(facebookPage).includes(style.source))throw new StudioError("Trang chưa khớp kết nối của Brand. Chọn trang tham khảo hoặc kiểm tra lại liên kết.",409);
 }
 export function listStudioBrands(db:DatabaseSync,actor:StudioActor){
   if(actor.role==="CUSTOMER")throw new StudioError("Chức năng chỉ dành cho nội bộ.",403);
@@ -161,6 +187,7 @@ export function activateStudioProfile(db:DatabaseSync,actor:StudioActor,customer
   return transaction(db,()=>{
     const profile=getStudioProfile(db,actor,customerId);
     if(profile.revision!==revision || !revision)throw new StudioError("Hồ sơ đã thay đổi, cần lưu và kiểm tra lại.",409);
+    if(profile.data.fanpageStyle)validateStyleTarget(db,studioCustomer(db,actor,customerId),profile.data.fanpageStyle);
     const missing=missingBrandFields(profile.data);if(missing.length)throw new StudioError("Cần bổ sung thông tin cơ bản: "+formatMissingFields(missing),409);
     for(const asset of profile.data.assets)assertStudioMedia(db,customerId,[asset.id],[asset.role]);
     db.prepare("UPDATE studio_profiles SET active_revision=?,updated_by=?,updated_at=? WHERE customer_id=?").run(revision,actor.username,new Date().toISOString(),customerId);
@@ -175,6 +202,7 @@ export function brandProfileMarkdown(data:BrandForm,revision:number):string{
   if(data.brandType==="internal"&&data.postingPlan)lines.push("","## Kế hoạch nội bộ",data.postingPlan);
   lines.push("","## Quy tắc logo",data.logoRules,"","## Tài sản đã đăng ký",...data.assets.map((a)=>`- ${a.role}: ${a.id}`));
   if(data.notesForAi)lines.push("","## Chỉ dẫn thêm cho cộng sự",data.notesForAi);
+  if(data.fanpageStyle)lines.push("",styleGuide(data.fanpageStyle));
   if(data.importedGuideline)lines.push("","## Tài liệu gốc để đối chiếu",data.importedGuideline);
   return lines.join("\n")+"\n";
 }
@@ -188,13 +216,16 @@ export function saveStudioProfile(db:DatabaseSync,actor:StudioActor,customerId:s
   if(options.useForContent){const missing=missingBrandFields(input.data);if(missing.length)throw new StudioError("Cần bổ sung thông tin cơ bản: "+formatMissingFields(missing),409);}
   for(const asset of input.data.assets)assertStudioMedia(db,customerId,[asset.id],[asset.role]);
   transaction(db,()=>{
-    const current=db.prepare("SELECT revision FROM studio_profiles WHERE customer_id=?").get(customerId);
+    if(input.data.fanpageStyle)validateStyleTarget(db,studioCustomer(db,actor,customerId),input.data.fanpageStyle);
+    const current=db.prepare("SELECT revision,json_extract(data,'$.fanpageStyle') AS style FROM studio_profiles WHERE customer_id=?").get(customerId);
+    if(current?.style && !Object.hasOwn((raw as {data:object}).data,"fanpageStyle"))throw new StudioError("Phiên bản biểu mẫu cũ. Tải lại để giữ hồ sơ phong cách.",409);
     if(Number(current?.revision??0)!==input.revision)throw new StudioError("Hồ sơ đã thay đổi. Tải lại và đối chiếu trước khi lưu.",409);
     const revision=input.revision+1,now=new Date().toISOString(),data=JSON.stringify(input.data);
     db.prepare(`INSERT INTO studio_profiles(customer_id,revision,data,updated_by,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(customer_id) DO UPDATE SET revision=excluded.revision,data=excluded.data,updated_by=excluded.updated_by,updated_at=excluded.updated_at`).run(customerId,revision,data,actor.username,now);
     db.prepare("INSERT INTO studio_profile_versions(customer_id,revision,data,actor,created_at) VALUES(?,?,?,?,?)").run(customerId,revision,data,actor.username,now);
     event(db,actor,customerId,"profile_saved",String(revision));
+    if(input.data.fanpageStyle)event(db,actor,customerId,"fanpage_style_saved",revision+":"+createHash("sha256").update(styleMarkdown(input.data.fanpageStyle)).digest("hex"));
     if(options.useForContent){db.prepare("UPDATE studio_profiles SET active_revision=? WHERE customer_id=?").run(revision,customerId);event(db,actor,customerId,"profile_activated",String(revision));}
     if(options.provisionDiscord)db.prepare("INSERT OR IGNORE INTO studio_discord(customer_id,updated_at) VALUES(?,?)").run(customerId,now);
   });return getStudioProfile(db,actor,customerId);
@@ -283,9 +314,14 @@ export function getStudioJob(db:DatabaseSync,actor:StudioActor,id:string):Studio
   if(!row)throw new StudioError("Không tìm thấy yêu cầu.",404);studioCustomer(db,actor,String(row.customerId));
   return {...row,payload:JSON.parse(String(row.payload)),result:row.result?JSON.parse(String(row.result)):null} as StudioJob;
 }
+export function listStyleJobs(db:DatabaseSync,actor:StudioActor,customerId:string){
+  const {slug}=studioCustomer(db,actor,customerId);
+  return db.prepare("SELECT id,status,error,created_at AS createdAt,json_extract(payload,'$.scan.url') AS url FROM studio_jobs WHERE customer_id=? AND kind='brand_analysis' AND json_extract(payload,'$.brandSlug')=? AND json_extract(payload,'$.scan.url') IS NOT NULL ORDER BY created_at DESC LIMIT 10").all(customerId,slug);
+}
 export function listStudioJobs(db:DatabaseSync,actor:StudioActor,customerId:string){studioCustomer(db,actor,customerId);return db.prepare("SELECT j.id,j.kind,j.status,j.error,j.created_at AS createdAt,json_extract(j.payload,'$.itemId') AS itemId,COALESCE(json_extract(j.payload,'$.batchId'),(SELECT d.batch_id FROM studio_drafts d WHERE d.id=json_extract(j.payload,'$.itemId'))) AS batchId FROM studio_jobs j WHERE j.customer_id=? ORDER BY j.created_at DESC LIMIT 60").all(customerId);}
 export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):StudioJob{
-  const input=z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),kind:z.enum(["brand_analysis","content","qa"]),batchId:z.string().uuid().optional(),itemId:z.string().uuid().optional(),rework:z.boolean().optional(),prompt:z.string().max(20000).default("")}).strict().parse(raw);
+  const input=z.object({requestId:z.string().uuid(),customerId:z.string().min(1).max(160),kind:z.enum(["brand_analysis","content","qa"]),scan:scanSchema.optional(),batchId:z.string().uuid().optional(),itemId:z.string().uuid().optional(),rework:z.boolean().optional(),prompt:z.string().max(20000).default("")}).strict().parse(raw);
+  if(input.scan&&(input.kind!=="brand_analysis"||input.batchId||input.itemId||input.rework!==undefined||input.prompt))throw new StudioError("Yêu cầu phân tích không hợp lệ.");
   const customer=studioCustomer(db,actor,input.customerId);if(!customer.slug)throw new StudioError("Brand chưa có mã Javis.",409);
   transaction(db,()=>{
     const existing=db.prepare("SELECT payload_hash FROM studio_jobs WHERE id=?").get(input.requestId);
@@ -297,9 +333,13 @@ export function createStudioJob(db:DatabaseSync,actor:StudioActor,raw:unknown):S
     const recent=Number(db.prepare("SELECT count(*) AS n FROM studio_jobs WHERE created_by=? AND created_at>?").get(actor.username,new Date(Date.now()-3600000).toISOString())!.n);
     if(recent>=60)throw new StudioError("Đã đạt giới hạn yêu cầu AI trong một giờ. Vui lòng thử lại sau.",429);
     const profile=getStudioProfile(db,actor,input.customerId);
+    if(input.scan)validateStyleTarget(db,customer,{scope:input.scan.mode==="own"?customer.slug!:"reference",source:input.scan.url});
     const contentProfile=input.kind!=="brand_analysis" && profile.activeRevision ? profileVersion(db,actor,input.customerId,profile.activeRevision) : profile.data;
-    const {internalNotes: _privateNotes,...aiProfile}=contentProfile;void _privateNotes;
+    const {internalNotes: _privateNotes,fanpageStyle,...aiProfile}=contentProfile;void _privateNotes;
+    if(fanpageStyle && profile.activeRevision && input.kind!=="brand_analysis")validateStyleTarget(db,customer,fanpageStyle);
     const payload:Record<string,unknown>={...input,brandSlug:customer.slug,brandName:customer.name,profile:aiProfile,profileRevision:profile.revision,activeRevision:profile.activeRevision};
+    payload.requesterId=actor.id;
+    if(input.scan){delete payload.profile;delete payload.brandName;}
     if(input.kind==="content"){
       if(!input.batchId)throw new StudioError("Thiếu đợt bài AI.");const batch=getStudioBatch(db,actor,input.batchId);
       if(batch.customerId!==input.customerId || batch.mode!=="ai")throw new StudioError("Đợt bài không thuộc Brand.",404);
@@ -325,8 +365,11 @@ export function completeStudioJob(db:DatabaseSync,actor:StudioActor,id:string,ra
   return transaction(db,()=>{
     const job=getStudioJob(db,actor,id);if(job.status==="completed")return job;
     if(job.status==="failed")throw new StudioError("Yêu cầu này đã kết thúc lỗi; không áp dụng kết quả về muộn.",409);
+    if(job.payload.brandSlug!==studioCustomer(db,actor,job.customerId).slug)throw new StudioError("Brand đã đổi CRM. Hãy tạo yêu cầu mới.",409);
     if(job.kind==="brand_analysis"){
-      const result=z.object({markdown:z.string().min(1).max(250000),missingFields:z.array(z.string().max(500)).max(100),sources:z.array(z.string().max(2000)).max(100)}).strict().parse(raw);
+      const scan=job.payload.scan?scanSchema.parse(job.payload.scan):null;
+      if(scan)validateStyleTarget(db,studioCustomer(db,actor,job.customerId),{scope:scan.mode==="own"?String(job.payload.brandSlug):"reference",source:scan.url});
+      const result=scan?styleSchema.parse({source:scan.url,scope:scan.mode==="own"?job.payload.brandSlug:"reference",report:raw}):z.object({markdown:z.string().min(1).max(250000),missingFields:z.array(z.string().max(500)).max(100),sources:z.array(z.string().max(2000)).max(100)}).strict().parse(raw);
       db.prepare("UPDATE studio_jobs SET result=?,status='completed',updated_at=? WHERE id=?").run(JSON.stringify(result),new Date().toISOString(),id);
     }else if(job.kind==="content"){
       const result=z.object({items:z.array(z.union([z.object({id:z.string().uuid(),error:z.string().min(1).max(1000)}).strict(),z.object({id:z.string().uuid(),title:z.string().trim().min(1).max(240),caption:z.string().min(1).max(20000),mediaIds:z.array(z.string().max(160)).max(10)}).strict()])).min(1).max(30)}).strict().parse(raw);

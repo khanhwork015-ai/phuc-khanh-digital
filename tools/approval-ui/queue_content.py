@@ -20,11 +20,12 @@ def build_task_text(request: dict) -> str:
         f"Brand: {request['brandName']} (slug {request['brandSlug']})\n"
         f"Số lượng: tạo chính xác {request['count']} bài riêng biệt.\n"
         f"Ghi chú/prompt bổ sung từ Admin: {note}\n\n"
+        "CRM tự thực hiện, không giao lại. Dùng phong cách Fanpage đã chọn trong Brand Kit, ưu tiên góp ý đã chốt. "
         "Đọc brand-kit.md, ket-noi.md, bai-hoc.md, workspace/system/sop-tong.md, "
         "workspace/system/humanizer-rules.md và các hướng dẫn cs-content-humanizer, "
         "cs-image-prompt, cs-visual-director, cs-qa-approval trước khi làm.\n"
         f"Tạo bài mới trong workspace/fanpages/{request['brandSlug']}/bai-nhap/; "
-        "mỗi bài dùng tên file riêng, ghi status 'Chờ duyệt', generated_by 'cs-content-humanizer', "
+        f"mỗi bài dùng tên file riêng, ghi status 'Chờ duyệt', generated_by 'crm-{request['brandSlug']}', "
         f"generation_request_id '{request['requestId']}' "
         "và created_at theo giờ Việt Nam. Đưa bài vào đúng hàng duyệt theo SOP.\n"
         "Tạo đủ đúng số lượng yêu cầu, dùng thông tin Brand đã xác minh, không tự bịa giá/ưu đãi/số liệu. "
@@ -62,6 +63,8 @@ def main() -> int:
                                   (request["customerId"],)).fetchone()
             if not customer or customer["javis_client_slug"] != request["brandSlug"]:
                 raise PermissionError("Brand không khớp nguồn Javis được cấp quyền.")
+            if db.execute("SELECT count(*) FROM customers WHERE javis_client_slug=? COLLATE NOCASE", (request["brandSlug"],)).fetchone()[0] != 1:
+                raise ValueError("Brand không khớp duy nhất với CRM.")
             request["brandName"] = customer["business_name"]
         server_path = Path(sys.argv[sys.argv.index("--server") + 1]).resolve()
         runtime_path = Path(sys.argv[sys.argv.index("--runtime-server") + 1]).resolve()
@@ -75,7 +78,8 @@ def main() -> int:
         spec.loader.exec_module(engine)
         task = build_task_text(request)
         chat_id = engine.chat_id_from_sop()
-        agent = engine.REVISION_AGENT
+        from brand_crm import brand_crm
+        agent = brand_crm(engine.BRAIN_ROOT, request["brandSlug"])
         delivery_started = True
         job = engine.create_javis_job(
             task, f"Tạo {request['count']} bài · {request['brandName'][:48]}",
