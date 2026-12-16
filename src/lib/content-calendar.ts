@@ -58,14 +58,53 @@ export function shiftCalendarMonth(month: string, amount: number): string {
   return date.toISOString().slice(0, 7);
 }
 
-export function calendarScheduleForDate(dateKey: string, scheduledAt: string | null | undefined): string | null {
+const MIN_POST_GAP_MS = 4 * 60 * 60 * 1000;
+const SCHEDULE_LEAD_MS = 2 * 60 * 1000;
+const PREFERRED_CALENDAR_HOURS = [8, 12, 16, 20, 10, 14, 18, 9, 11, 13, 15, 17, 19, 21, 7, 22, 6, 23];
+
+export type CalendarScheduleOptions = {
+  otherDates?: Array<string | null | undefined>;
+  now?: number;
+};
+
+export function calendarScheduleForDate(
+  dateKey: string,
+  scheduledAt: string | null | undefined,
+  options?: CalendarScheduleOptions,
+): string | null {
   const date = new Date(`${dateKey}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateKey) return null;
   const scheduledTime = scheduledAt ? Date.parse(scheduledAt) : Number.NaN;
-  const time = Number.isFinite(scheduledTime)
+  const preferredTime = Number.isFinite(scheduledTime)
     ? new Date(scheduledTime + 7 * 3600000).toISOString().slice(11, 16)
     : "08:00";
-  return `${dateKey}T${time}`;
+  if (!options) return `${dateKey}T${preferredTime}`;
+
+  const minTime = (options.now ?? Date.now()) + SCHEDULE_LEAD_MS;
+  const occupied = (options.otherDates ?? [])
+    .map((value) => (value ? Date.parse(value) : Number.NaN))
+    .filter(Number.isFinite);
+  const fits = (time: string) => {
+    const candidate = Date.parse(`${dateKey}T${time}:00+07:00`);
+    return Number.isFinite(candidate)
+      && candidate > minTime
+      && occupied.every((other) => Math.abs(other - candidate) >= MIN_POST_GAP_MS);
+  };
+
+  if (fits(preferredTime)) return `${dateKey}T${preferredTime}`;
+  for (const hour of PREFERRED_CALENDAR_HOURS) {
+    const time = `${String(hour).padStart(2, "0")}:00`;
+    if (fits(time)) return `${dateKey}T${time}`;
+  }
+  for (let minute = 6 * 60; minute < 24 * 60; minute += 15) {
+    const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    if (fits(time)) return `${dateKey}T${time}`;
+  }
+  for (let minute = 0; minute < 6 * 60; minute += 15) {
+    const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    if (fits(time)) return `${dateKey}T${time}`;
+  }
+  return `${dateKey}T${preferredTime}`;
 }
 
 export function groupCalendarPosts(items: CalendarPost[]) {

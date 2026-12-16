@@ -67,6 +67,38 @@ test("invalid saved time gets the default while invalid calendar dates are rejec
   assert.equal(calendarScheduleForDate("not-a-date", null), null);
 });
 
+test("tự động chọn giờ trống cách ít nhất 4 giờ khi kéo bài chưa xếp lịch vào ngày đã có bài", () => {
+  const testNow = Date.parse("2026-12-16T10:00:00+07:00");
+  assert.equal(
+    calendarScheduleForDate("2026-12-21", null, {
+      now: testNow,
+      otherDates: ["2026-12-21T08:00:00+07:00"],
+    }),
+    "2026-12-21T12:00",
+  );
+  assert.equal(
+    calendarScheduleForDate("2026-12-24", null, {
+      now: testNow,
+      otherDates: ["2026-12-24T07:30:00+07:00"],
+    }),
+    "2026-12-24T12:00",
+  );
+  assert.equal(
+    calendarScheduleForDate("2026-12-24", null, {
+      now: testNow,
+      otherDates: ["2026-12-24T07:30:00+07:00", "2026-12-24T15:30:00+07:00", "2026-12-24T19:30:00+07:00", "2026-12-24T23:30:00+07:00"],
+    }),
+    "2026-12-24T11:30",
+  );
+  assert.equal(
+    calendarScheduleForDate("2026-12-16", null, {
+      now: Date.parse("2026-12-16T17:00:00+07:00"),
+      otherDates: [],
+    }),
+    "2026-12-16T20:00",
+  );
+});
+
 test("khách trả bài và khách duyệt trước có màu riêng", () => {
   const now = Date.parse("2026-12-08T00:00:00Z");
   const post = { id: "a", title: "A", mediaUrls: [], status: "pending_review", scheduledAt: null };

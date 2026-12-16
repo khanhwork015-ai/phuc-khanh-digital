@@ -204,7 +204,10 @@ export function PortalClient({ username, embedded = false }: { username: string;
   async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
     const item = data?.contentItems.find((row) => row.id === itemId);
     const summary = calendarItems.find((row) => row.id === itemId);
-    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    const otherDates = (data?.contentItems ?? [])
+      .filter((row) => row.id !== itemId)
+      .map((row) => (row.status === "published" ? row.publishedAt || row.scheduledAt : row.scheduledAt));
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt, { otherDates });
     if (!item || !summary?.canSchedule || summary.locked || data?.fanpageConnected === false || item.status === "published") {
       return { ok: false, message: "Bài này hiện chưa thể đổi lịch." };
     }
