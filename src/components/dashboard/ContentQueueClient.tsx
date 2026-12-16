@@ -346,7 +346,12 @@ export function ContentQueueClient({
 
   async function scheduleFromCalendar(itemId: string, dateKey: string): Promise<ActionResult> {
     const item = brandAndSearchFiltered.find((row) => row.id === itemId);
-    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt);
+    const otherDates = item
+      ? items
+        .filter((row) => row.id !== item.id && row.customerId === item.customerId)
+        .map((row) => (row.status === "published" ? row.publishedAt || row.scheduledAt : row.scheduledAt))
+      : [];
+    const scheduledAt = calendarScheduleForDate(dateKey, item?.scheduledAt, { otherDates });
     if (!item || !canEdit || isDemo || !item.editable || item.fanpageConnected === false || item.status === "published")
       return { ok: false, message: "Chỉ xếp lịch được bài chưa đăng và được cấp quyền thao tác." };
     if (!scheduledAt) return { ok: false, message: "Ngày đăng không hợp lệ. Hãy chọn lại ngày." };
