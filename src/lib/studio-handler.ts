@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { getSqliteDb } from "@/db/sqlite";
 import { requireStudioApi,readStudioJson,studioApiError,studioJson } from "@/lib/studio-api";
-import { StudioError,studioCustomer,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,buildJavisPrefill,
+import { StudioError,studioCustomer,listStyleJobs,validateStyleTarget,studioDiscordState,listStudioBrands,getStudioProfile,saveStudioProfile,profileVersion,buildJavisPrefill,
   createStudioBatch,listStudioBatches,getStudioBatch,updateStudioDraft,createStudioJob,getStudioJob,listStudioJobs,
   completeStudioJob,submitQaDraft,markStudioSubmitted,activateStudioProfile,brandProfileMarkdown,missingBrandFields,failStudioJob } from "@/lib/dashboard-studio";
 import { runStudioBridge } from "@/lib/approval-bridge";
@@ -80,6 +80,7 @@ async function refreshStudioJob(db:DatabaseSync,actor:StudioActor,job:ReturnType
 }
 async function refreshStudioJobOnce(db:DatabaseSync,actor:StudioActor,job:ReturnType<typeof getStudioJob>){
     if(job.status==="completed" || job.status==="failed")return;
+    if(job.payload.scan&&Date.now()-Date.parse(job.createdAt)>60*60*1000){failStudioJob(db,actor,job.id,"Phân tích quá 60 phút. Kiểm tra nguồn rồi thử lại.");return;}
     const result=await runStudioBridge({action:"status",job,actor:actor.username,mediaRoot:studioMediaRoot()},actor.studioService?actor.id:undefined);
     if(!result.ok)throw new StudioError(result.message||"Chưa đọc được tiến độ.",503);
     if(result.status==="failed")failStudioJob(db,actor,job.id,result.message||"Cộng sự không hoàn thành yêu cầu.");
@@ -205,10 +206,11 @@ export async function handleStudioGet(req:Request,kind:StudioKind){try{
   const actor=await requireStudioApi(req,kind),db=getSqliteDb(),q=new URL(req.url).searchParams;
   const id=z.string().min(1).max(160),customerId=q.get("customerId")||"";
   const view=q.get("view")||"brands";
-  const views=kind==="brand"?["brands","profile","version","jobs","job","media","legacy_assets"]:["brands","batches","batch","jobs","job","media"];
+  const views=kind==="brand"?["brands","style_jobs","profile","version","jobs","job","media","legacy_assets"]:["brands","batches","batch","jobs","job","media"];
   if(!views.includes(view))throw new StudioError("Không có nội dung trên cổng này.",404);
   switch(view){
     case "brands":return studioJson({brands:listStudioBrands(db,actor)});
+    case "style_jobs":return studioJson({jobs:listStyleJobs(db,actor,id.parse(customerId))});
     case "profile":{
       const profile=getStudioProfile(db,actor,id.parse(customerId));
       const customer=studioCustomer(db,actor,customerId),source=readStudioSource(customer.slug);
@@ -218,7 +220,7 @@ export async function handleStudioGet(req:Request,kind:StudioKind){try{
         profile.data=javisData;
       }
       const active=profile.activeRevision&&profile.activeRevision!==profile.revision?{...profile,data:profileVersion(db,actor,customerId,profile.activeRevision)}:profile;
-      return studioJson({profile,source,sync:sourceSync(active,source,profile.revision>0?javisData:undefined),discord:studioDiscordState(db,actor,customerId),missing:missingBrandFields(profile.data),authority:process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY||"pending"});
+      return studioJson({profile,slug:customer.slug,source,sync:sourceSync(active,source,profile.revision>0?javisData:undefined),discord:studioDiscordState(db,actor,customerId),missing:missingBrandFields(profile.data),authority:process.env.DASHBOARD_STUDIO_BRAND_AUTHORITY||"pending"});
     }
     case "version":return studioJson({data:profileVersion(db,actor,id.parse(customerId),z.coerce.number().int().positive().parse(q.get("revision")))});
     case "batches":return studioJson({batches:listStudioBatches(db,actor,id.parse(customerId))});
@@ -289,6 +291,7 @@ export async function handleStudioPost(req:Request,kind:StudioKind){try{
     const profile=getStudioProfile(db,actor,data.customerId),customer=studioCustomer(db,actor,data.customerId);
     if(profile.activeRevision!==data.revision)throw new StudioError("Phiên bản hoạt động đã thay đổi.",409);
     const snapshot=profileVersion(db,actor,data.customerId,data.revision);
+    if(snapshot.fanpageStyle)validateStyleTarget(db,customer,snapshot.fanpageStyle);
     const result=await runStudioBridge({action:"sync",customerId:data.customerId,brandSlug:customer.slug,revision:data.revision,expectedHash:data.expectedHash,
       markdown:brandProfileMarkdown({...snapshot,importedGuideline:""},data.revision),mergeSource:true,actor:actor.username,mediaRoot:studioMediaRoot()});
     if(!result.ok)throw new StudioError(result.message||"Chưa xác nhận đồng bộ Brand Kit.",409);

@@ -81,7 +81,7 @@ PUBLIC_LOCAL_PORT = 8766
 JAVIS_REMINDERS_URL = "http://127.0.0.1:7777/reminders"
 DEFAULT_CHAT_ID = "web:f0952ba360ff4e94a1306067edbf3a0a"
 PUBLISH_AGENT = "cs-publish-analytics"
-REVISION_AGENT = "brain-agency-manager"
+
 
 SESSION_COOKIE = "shin_sid"
 SESSION_IDLE_SEC = 7 * 24 * 3600
@@ -685,7 +685,7 @@ def _post_javis(url: str, payload: dict[str, Any] | None = None, form: dict[str,
 
 def create_javis_job(text: str, label: str, agent: str, when: datetime | None, chat_id: str) -> dict[str, Any]:
     payload: dict[str, Any] = {
-        "text": text,
+        ("required_agent_text" if agent.startswith("crm-") else "text"): text,
         "label": label,
         "mode": "task",
         "agent": agent,
@@ -834,12 +834,13 @@ def build_revision_text(rel_file: str, page_info: dict[str, Any], title: str, fe
         f"Đọc trước: file bài, workspace/fanpages/{slug}/brand-kit.md, ket-noi.md, bai-hoc.md, "
         f"workspace/system/humanizer-rules.md, workspace/system/sop-tong.md, "
         f"agents/cs-content-humanizer.md, agents/cs-image-prompt.md, agents/cs-visual-director.md, agents/cs-qa-approval.md.\n\n"
+        "CRM tự sửa và QA, không giao lại. Dùng phong cách Fanpage đã chọn trong Brand Kit, ưu tiên góp ý đã chốt.\n"
         f"Quy trình:\n"
         f"1. Giữ dữ kiện đã chốt (giá, ưu đãi); không điền scheduled_at khi bài đang sửa hoặc chờ duyệt. Admin/Mod sẽ chọn giờ sau khi hoàn tất các bước duyệt. Không bịa số liệu.\n"
         f"2. Sửa chữ theo chuẩn cs-content-humanizer (Humanizer 2 lượt, 2-4 hashtag, không ký tự gạch dài). "
         f"Giữ các mục ## Brief media, ## Prompt ảnh, ## Góp ý.\n"
-        f"3. Góp ý đụng tới ảnh hoặc thông điệp làm ảnh không còn khớp: cs-image-prompt viết lại prompt, "
-        f"cs-visual-director tạo ảnh mới (javis_generate_image, logo theo ket-noi.md), lưu vào bai-nhap và cập nhật images.\n"
+        f"3. Góp ý đụng tới ảnh hoặc thông điệp làm ảnh không còn khớp: tự viết lại prompt theo cs-image-prompt, "
+        f"tự tạo ảnh mới theo cs-visual-director (javis_generate_image, logo theo ket-noi.md), lưu vào bai-nhap và cập nhật images.\n"
         f"4. Chấm lại QA Gate 4 tiêu chí của cs-qa-approval.\n"
         f"5. Xong: chạy python {engine_cli()} --mark-revised \"{rel_file}\" --note \"<tóm tắt thay đổi>\" "
         f"(tự đưa bài về 'Chờ duyệt' để admin duyệt lại rồi tới khách).\n"
@@ -940,7 +941,12 @@ def queue_revision(target: Path, feedback: str, actor: dict[str, Any]) -> dict[s
     rel_file = target.relative_to(FANPAGES_DIR).as_posix()
     text = build_revision_text(rel_file, page_info, str(meta.get("title") or target.stem), feedback,
                                actor["display_name"], actor["role"])
-    resp = create_javis_job(text, f"Sửa bài {target.stem[:40]}", REVISION_AGENT, None, chat_id_from_sop())
+    from brand_crm import brand_crm
+    try:
+        agent = brand_crm(BRAIN_ROOT, target.parent.parent.name)
+    except ValueError as error:
+        return {"ok": False, "error": str(error), "message": str(error)}
+    resp = create_javis_job(text, f"Sửa bài {target.stem[:40]}", agent, None, chat_id_from_sop())
     if resp.get("ok"):
         return {"ok": True, "job_id": resp.get("id"), "message": "Đã giao việc sửa cho đội nội dung, bài sẽ quay lại hàng duyệt khi xong."}
     return {"ok": False, "error": str(resp.get("error") or "không rõ"),

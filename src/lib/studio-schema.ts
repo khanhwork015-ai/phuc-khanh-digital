@@ -1,3 +1,4 @@
+import { styleSchema } from "./fanpage-style.ts";
 import { z } from "zod";
 
 export function countWords(text: string): number { return text.match(/\S+/gu)?.length ?? 0; }
@@ -24,6 +25,7 @@ export const brandFormSchema = z.object({
   planName:text(240),contractMonths:z.string().regex(/^(|forever|[1-9]\d{0,2})$/).default(""),postsPerMonth:z.string().regex(/^(|[1-9]\d{0,2})$/).default(""),
   contractStart:date,contractEnd:date,minImages:z.string().regex(/^(|[0-9]|10)$/).default(""),defaultPostTime:z.string().regex(/^(|([01]\d|2[0-3]):[0-5]\d)$/).default(""),
   notesForAi:text(20000),internalNotes:z.string().max(500000).refine((value)=>countWords(value)<=10000,"Ghi chú tối đa 10.000 từ.").default(""),
+  fanpageStyle:styleSchema.nullable().default(null),
   importedGuideline:text(250000),assets:z.array(z.object({id:z.string().min(1).max(160),role:z.enum(mediaRoles)}).strict()).max(60).default([]),
   confirmations:z.record(z.string().max(80),z.object({status:z.enum(["confirmed","unverified","not_applicable"]),source:z.string().max(1000)}).strict()).default({}),
 }).strict().refine((data)=>!data.contractStart || !data.contractEnd || data.contractEnd>=data.contractStart,"Ngày kết thúc cần sau ngày bắt đầu.");
@@ -66,7 +68,7 @@ export function basicBrandSections(data:BrandForm){
 export function brandFormDiff(before:BrandForm,after:BrandForm):Array<{key:keyof BrandForm;label:string;before:string;after:string}>{
   before=brandFormSchema.parse(before);after=brandFormSchema.parse(after);
   const labels=new Map<string,string>(brandSections.flatMap((section)=>section.fields).map((field)=>[field.key,field.label]));
-  for(const [key,label] of Object.entries({internalNotes:"Ghi chú nội bộ",notesForAi:"Chỉ dẫn cho AI",importedGuideline:"Guideline / đề xuất",assets:"Avatar, logo và tài liệu",logoRules:"Chính sách logo",confirmations:"Xác nhận và nguồn dữ liệu"}))labels.set(key,label);
+  for(const [key,label] of Object.entries({fanpageStyle:"Phong cách Fanpage",internalNotes:"Ghi chú nội bộ",notesForAi:"Chỉ dẫn cho AI",importedGuideline:"Guideline / đề xuất",assets:"Avatar, logo và tài liệu",logoRules:"Chính sách logo",confirmations:"Xác nhận và nguồn dữ liệu"}))labels.set(key,label);
   function stable(value:unknown):unknown{if(Array.isArray(value))return value.map(stable);if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>[key,stable(v)]));return value;}
   const show=(value:unknown)=>typeof value==="string"?value:JSON.stringify(stable(value),null,2);
   return (Object.keys(after) as Array<keyof BrandForm>).filter((key)=>JSON.stringify(stable(before[key]))!==JSON.stringify(stable(after[key])))

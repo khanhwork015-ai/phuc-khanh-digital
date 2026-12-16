@@ -1,0 +1,28 @@
+# Phong cách Fanpage v1
+- Trang nguồn | https://www.facebook.com/1486619517860885
+- Phạm vi | phuc-khanh-digital
+- Thời gian khảo sát | 05/12/2026 đến 13/12/2026
+- Số bài | 12
+- Số ảnh đã xem | 12
+- Độ tin cậy | Trung bình
+- Tóm tắt | Trang nói chuyện với người trực tiếp vận hành cửa hàng. Mỗi bài chọn một vướng mắc nhỏ khi bán hàng rồi hướng dẫn cách xử lý. Trong mẫu, 11/12 bài dùng Anh/Chị và 11/12 bài bắt đầu đoạn hai bằng tên thương hiệu.
+- Trụ cột nội dung | Giúp khách tìm đúng thông tin trên trang, giảm trở ngại khi liên hệ và chuẩn hóa hình ảnh, nội dung bán hàng cho cửa hàng nhỏ.
+- Giọng văn | Gọi người đọc là Anh/Chị, nói như người cùng làm việc tại quầy. Dùng động từ cụ thể, chỉ ra một bất tiện khách gặp và cách chủ cửa hàng có thể tự kiểm tra. Tránh giọng lên lớp và hứa chắc kết quả.
+- Công thức bài viết | Mở bằng một tình huống tại quầy hoặc trong hộp thư. Đoạn hai đưa thương hiệu vào vai người hướng dẫn. Tách các bước ngắn, kết bằng việc có thể làm ngay. Mẫu dài 676 đến 829 ký tự, dùng khoảng này để tham khảo.
+- Cách kết bài | Mời người đọc kiểm tra lại trang hoặc trao đổi về đúng tình huống vừa nêu. Cả 12 bài đều có hotline hoặc Zalo và hashtag. Chỉ lấy thông tin liên hệ từ Brand Kit đã duyệt.
+- Phong cách ảnh | Ảnh đời thường với tông kem và nâu gỗ, ánh sáng ấm. Đặt điện thoại, sổ tay hoặc sản phẩm trên quầy để minh họa một thao tác. Giữ khung hình gọn và chừa góc trên bên phải cho logo theo quy định của Brand.
+- Ý tưởng mới | Thử tìm đường đến quán bằng điện thoại như một khách lần đầu. Kiểm tra xem khách có đặt được hàng khi chỉ đọc bài ghim. Chụp lại một sản phẩm tại quầy để trả lời câu hỏi thường gặp về kích thước.
+- Giới hạn và điểm cần xác minh | Mẫu từ kho bài đã đăng và ảnh lưu cùng bài, đối chiếu bằng mã Facebook. Khoảng quan sát ngắn, chưa so sánh hiệu quả tương tác hoặc chuyển đổi. Kiểm tra lại thông tin hiện hành trước khi viết.
+## Dẫn chứng
+- 1486619517860885_122102886141568146
+- 1486619517860885_122103458259568146
+- 1486619517860885_122103695583568146
+- 1486619517860885_122103903699568146
+- 1486619517860885_122104457985568146
+- 1486619517860885_122104785591568146
+- 1486619517860885_122106465681568146
+- 1486619517860885_122107019463568146
+- 1486619517860885_122107510923568146
+- 1486619517860885_122108622387568146
+- 1486619517860885_122110004679568146
+- 1486619517860885_122110476825568146

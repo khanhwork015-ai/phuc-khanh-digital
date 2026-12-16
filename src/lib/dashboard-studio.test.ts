@@ -1,3 +1,8 @@
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {parseStyleMarkdown,styleMarkdown,styleSchema,facebookPage} from "./fanpage-style.ts";
+import {getStudioJob,listStyleJobs} from "./dashboard-studio.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -324,4 +329,51 @@ test("a later failure callback preserves the original diagnostic and emits no du
     assert.equal(db.prepare("SELECT count(*) AS n FROM studio_events WHERE target=? AND action='job_failed'").get(job.id)!.n,1);
     assert.equal(getStudioBatch(db,admin,batch.id).items[0].error,"Original failure");
   }finally{db.close();}
+});
+
+const sample=parseStyleMarkdown(readFileSync(new URL("../../docs/superpowers/plans/2026-12-15-mau-phong-cach-phuc-khanh-digital.md",import.meta.url),"utf8"));
+test("Fanpage profile round trip, real sample, input limits and missing evidence",()=>{
+  assert.equal(sample.report.sources.length,12);
+  assert.deepEqual(parseStyleMarkdown("\uFEFF"+styleMarkdown(sample).replaceAll("\n","\r\n")),sample);
+  assert.equal(facebookPage("https://m.facebook.com/profile.php?id=123456&tracking=0"),"https://www.facebook.com/123456");
+  for(const url of ["http://facebook.com/example","https://facebook.com/group/posts/123","https://facebook.com/groups","https://example.org/page","https://facebook.com/profile.php"])assert.equal(facebookPage(url),"");
+  for(const change of [{images:0},{posts:31},{posts:0},{sources:["12345_67890"]},{voice:"liên hệ 0900000000"},{voice:"văn bản\n# tiêu đề"},{posts:1,confidence:"Cao",sources:["12345_67890"]}])assert.equal(styleSchema.safeParse({...sample,report:{...sample.report,...change}}).success,false);
+  assert.throws(()=>parseStyleMarkdown(styleMarkdown(sample)+"- Không rõ nguồn"));
+});
+test("Only commissioned CRM can scan, import or restore style. Reference carries no private brief",()=>{
+  const db=fixture(),old=process.env.JAVIS_FANPAGES_DIR,root=mkdtempSync(path.join(tmpdir(),"pkd-style-"));
+  try{
+    process.env.JAVIS_FANPAGES_DIR=path.join(root,"workspace","fanpages");
+    const agents=path.join(root,"agents"),file=path.join(agents,"crm-brand-a.md");mkdirSync(agents);
+    const scan={mode:"own",url:"https://facebook.com/brand-a"},input={kind:"brand_analysis",customerId:"a",requestId:crypto.randomUUID(),scan};
+    assert.throws(()=>createStudioJob(db,mod,input),denied(409));
+    writeFileSync(file,"---\ntype: agent\nslug: crm-brand-a\n---\n");
+    assert.throws(()=>createStudioJob(db,client,input),denied(403));
+    assert.throws(()=>createStudioJob(db,mod,{...input,customerId:"b"}),denied(404));
+    assert.throws(()=>createStudioJob(db,mod,{...input,scan:{...scan,url:sample.source}}),denied(409));
+    const job=createStudioJob(db,mod,input);assert.equal(job.payload.requesterId,"mod");assert.equal(job.payload.profile,undefined);
+    assert.equal(createStudioJob(db,mod,input).id,job.id);
+    assert.throws(()=>createStudioJob(db,mod,{...input,requestId:crypto.randomUUID()}),denied(409));
+    assert.throws(()=>getStudioJob(db,{...mod,customerIds:[]},job.id),denied(404));
+    assert.throws(()=>listStyleJobs(db,mod,"b"),denied(404));
+    assert.throws(()=>completeStudioJob(db,mod,job.id,{...sample.report,scope:"brand-b"}));
+    const own={...sample,scope:"brand-a",source:facebookPage(scan.url)};
+    assert.deepEqual(completeStudioJob(db,admin,job.id,sample.report).result,own);
+    assert.equal(listStyleJobs(db,mod,"a").length,1);assert.equal(getStudioProfile(db,mod,"a").revision,0);
+    const data=confirmedInternalProfile(db);data.fanpageStyle=sample;
+    assert.throws(()=>saveStudioProfile(db,mod,"a",{revision:0,data}),denied(409));
+    data.fanpageStyle=own;saveStudioProfile(db,mod,"a",{revision:0,data},{useForContent:true});
+    const legacy=JSON.parse(JSON.stringify(data));delete legacy.fanpageStyle;
+    assert.throws(()=>saveStudioProfile(db,mod,"a",{revision:1,data:legacy}),denied(409));
+    assert.throws(()=>saveStudioProfile(db,mod,"a",{revision:0,data}),denied(409));
+    const ref=createStudioJob(db,mod,{...input,requestId:crypto.randomUUID(),scan:{url:sample.source,mode:"reference"}});
+    const result=completeStudioJob(db,mod,ref.id,sample.report).result;
+    assert.deepEqual(result,{...sample,scope:"reference"});
+    data.fanpageStyle=styleSchema.parse(result);saveStudioProfile(db,mod,"a",{revision:1,data},{useForContent:true});
+    const markdown=brandProfileMarkdown(data,2);assert.ok(markdown.includes(sample.report.voice));assert.ok(!markdown.includes(sample.report.sources[0]));assert.ok(!markdown.includes(sample.report.summary));
+    const restored=saveStudioProfile(db,mod,"a",{revision:2,data:profileVersion(db,mod,"a",1)},{useForContent:true});
+    assert.deepEqual(restored.data.fanpageStyle,own);assert.equal(restored.activeRevision,3);
+    db.exec("UPDATE customers SET javis_client_slug='brand-a' WHERE id='b'");
+    assert.throws(()=>saveStudioProfile(db,mod,"a",{revision:3,data}),denied(409));
+  }finally{db.close();if(old===undefined)delete process.env.JAVIS_FANPAGES_DIR;else process.env.JAVIS_FANPAGES_DIR=old;rmSync(root,{recursive:true,force:true});}
 });
