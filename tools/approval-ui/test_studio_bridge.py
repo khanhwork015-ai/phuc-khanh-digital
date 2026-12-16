@@ -347,8 +347,7 @@ class StudioBridgeTests(unittest.TestCase):
         task = self.engine._post_javis.call_args.args[1]
         self.assertEqual(task["agent"],"crm-brand")
         self.assertEqual(task["muc_quyen"],"auto")
-        self.assertNotIn("text",task)
-        self.assertIn("phan-tich-phong-cach-fanpage",task["required_agent_text"])
+        self.assertIn("phan-tich-phong-cach-fanpage",task["text"])
         brief=json.loads((self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"brief.json").read_text(encoding="utf-8"))
         self.assertEqual(brief,{"scan":scan,"brandSlug":"brand"})
         self.db.execute("DELETE FROM user_fanpage_access WHERE user_id='m'")
@@ -365,7 +364,7 @@ class StudioBridgeTests(unittest.TestCase):
         brief=json.loads((self.engine.WORKSPACE_DIR/"studio-jobs"/JOB/"brief.json").read_text(encoding="utf-8"))
         self.assertEqual(brief["styleGuide"],report)
         self.assertNotIn("private",json.dumps(brief))
-        self.assertNotIn("text",self.engine._post_javis.call_args.args[1])
+        self.assertIn("text",self.engine._post_javis.call_args.args[1])
 
     def test_revision_uses_matching_crm_or_stops(self):
         post=self.engine.FANPAGES_DIR/"brand/bai-nhap/test.md"
@@ -377,7 +376,7 @@ class StudioBridgeTests(unittest.TestCase):
                 patch.object(server,"_post_javis",return_value={"ok":True,"id":"qa"}) as send:
             self.assertTrue(server.queue_revision(post,"Chỉnh câu mở",actor)["ok"])
             self.assertEqual(send.call_args.args[1]["agent"],"crm-brand")
-            self.assertNotIn("text",send.call_args.args[1])
+            self.assertIn("text",send.call_args.args[1])
             (self.root/"agents/crm-brand.md").unlink()
             self.assertFalse(server.queue_revision(post,"Chỉnh câu mở",actor)["ok"])
             send.assert_called_once()

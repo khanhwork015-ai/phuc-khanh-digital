@@ -333,7 +333,7 @@ def queue_job(engine, db, actor, job, payload, db_path):
         if not channel:
             raise ValueError("Chưa cấu hình kênh nhận kết quả.")
         response = engine._post_javis(engine.JAVIS_REMINDERS_URL, {
-            "required_agent_text":text,"label":"Dashboard " + job["kind"],"mode":"task","agent":agent,
+            "text":text,"label":"Dashboard " + job["kind"],"mode":"task","agent":agent,
             "muc_quyen":"auto" if payload.get("scan") else "full","delay_min":1,"chat_id":channel,"brain":str(engine.BRAIN_ROOT),"created_by":"dashboard-studio",
         })
         if response.get("ok") and response.get("id"):
