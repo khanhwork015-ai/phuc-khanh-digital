@@ -337,7 +337,8 @@ test("Fanpage profile round trip, real sample, input limits and missing evidence
   assert.deepEqual(parseStyleMarkdown("\uFEFF"+styleMarkdown(sample).replaceAll("\n","\r\n")),sample);
   assert.equal(facebookPage("https://m.facebook.com/profile.php?id=123456&tracking=0"),"https://www.facebook.com/123456");
   for(const url of ["http://facebook.com/example","https://facebook.com/group/posts/123","https://facebook.com/groups","https://example.org/page","https://facebook.com/profile.php"])assert.equal(facebookPage(url),"");
-  for(const change of [{images:0},{posts:31},{posts:0},{sources:["12345_67890"]},{voice:"liên hệ 0900000000"},{voice:"văn bản\n# tiêu đề"},{posts:1,confidence:"Cao",sources:["12345_67890"]}])assert.equal(styleSchema.safeParse({...sample,report:{...sample.report,...change}}).success,false);
+  assert.equal(styleSchema.safeParse({...sample,report:{...sample.report,summary:"Trình bày 5 đến 11 đoạn ngắn và 7 điểm nhấn."}}).success,true);
+  for(const change of [{images:0},{posts:31},{posts:0},{sources:["12345_67890"]},{voice:"liên hệ 0900000000"},{voice:"giá 50.000đ"},{voice:"văn bản\n# tiêu đề"},{posts:1,confidence:"Cao",sources:["12345_67890"]}])assert.equal(styleSchema.safeParse({...sample,report:{...sample.report,...change}}).success,false);
   assert.throws(()=>parseStyleMarkdown(styleMarkdown(sample)+"- Không rõ nguồn"));
 });
 test("Only commissioned CRM can scan, import or restore style. Reference carries no private brief",()=>{

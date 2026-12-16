@@ -12,7 +12,7 @@ export function facebookPage(value:string):string {
 }
 export const pageSchema=z.string().trim().max(1200).transform(facebookPage).refine(Boolean,"Cần link HTTPS trực tiếp đến Fanpage Facebook.");
 export const scanSchema=z.object({url:pageSchema,mode:z.enum(["own","reference"])}).strict();
-const line=z.string().trim().min(3).max(1600).refine(v=>!/[<>@\r\n\u2028\u2029]|\p{Cc}|\p{Cf}|https?:|www\.|(?:\d[ .-]?){9}|\d[\d., ]*(?:₫|vnđ|vnd|đồng|đ\b)/iu.test(v),"Bỏ liên hệ, giá, mã điều khiển và liên kết khỏi mô tả.");
+const line=z.string().trim().min(3).max(1600).refine(v=>!/[<>@\r\n\u2028\u2029]|\p{Cc}|\p{Cf}|https?:|www\.|(?:\d[ .-]?){9}|\d[\d., ]*(?:₫|(?:vnđ|vnd|đồng|đ)(?![\p{L}\p{N}_]))/iu.test(v),"Bỏ liên hệ, giá, mã điều khiển và liên kết khỏi mô tả.");
 const evidence=z.string().trim().max(500).regex(/^(?:\d{5,25}_\d{5,25}|https:\/\/(?:(?:www|m)\.)?facebook\.com\/(?:[\w.-]+\/posts\/|reel\/|story\.php\?story_fbid=|permalink\.php\?story_fbid=|[\w.-]+\/videos\/)[\w.=?&%/-]+)$/i);
 export const observationsSchema=z.object({
   period:line,posts:z.number().int().min(1).max(30),images:z.number().int().min(0).max(30),
