@@ -58,6 +58,12 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
   const [search, setSearch] = useState("");
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [editingCustomer, setEditingCustomer] = useState<CustomerRow | null>(null);
+  const [crmAgents, setCrmAgents] = useState<Array<{ agent: string; slug: string; name: string; taken: boolean }>>([]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    fetch("/api/admin/crm-agents").then((r) => r.json()).then((d: { ok?: boolean; agents?: typeof crmAgents }) => { if (d.ok && d.agents) setCrmAgents(d.agents); }).catch(() => {});
+  }, [canEdit, modalMode]);
   const [form, setForm] = useState<CustomerFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
@@ -380,22 +386,28 @@ export function CustomersClient({ canEdit = false }: { canEdit?: boolean }) {
                 />
               </div>
               <div>
-                <label htmlFor="customer-javis-slug" className="mb-1 block text-xs font-medium text-fg-2">Slug Javis (VD: PKD-HAPPYHOME)</label>
-                <input
-                  id="customer-javis-slug"
-                  placeholder="PKD-HAPPYHOME"
-                  value={form.javisClientSlug}
-                  readOnly={Boolean(editingCustomer?.javisClientSlug)}
-                  aria-describedby="customer-javis-slug-hint"
-                  onChange={(e) => setForm({ ...form, javisClientSlug: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none read-only:text-fg-3"
-                />
+                <label htmlFor="customer-crm-agent" className="mb-1 block text-xs font-medium text-fg-2">Cộng sự CRM phụ trách</label>
+                {editingCustomer?.javisClientSlug ? (
+                  <input id="customer-crm-agent" readOnly value={`crm-${editingCustomer.javisClientSlug}`} aria-describedby="customer-javis-slug-hint"
+                    className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg read-only:text-fg-3" />
+                ) : (
+                  <select
+                    id="customer-crm-agent"
+                    value={form.javisClientSlug}
+                    aria-describedby="customer-javis-slug-hint"
+                    onChange={(e) => setForm({ ...form, javisClientSlug: e.target.value })}
+                    className="h-10 w-full rounded-xl border border-line bg-canvas px-3 text-sm text-fg focus:border-accent focus:outline-none"
+                  >
+                    <option value="">Chưa gắn Cộng sự CRM</option>
+                    {crmAgents.map((a) => (
+                      <option key={a.agent} value={a.slug} disabled={a.taken}>{a.name}{a.taken ? " (đã gắn khách khác)" : ""}</option>
+                    ))}
+                  </select>
+                )}
                 <p id="customer-javis-slug-hint" className="mt-1 text-xs text-fg-3">
                   {editingCustomer?.javisClientSlug
-                    ? "Slug đã liên kết, không thể đổi hoặc xóa trong chỉnh sửa thông thường."
-                    : modalMode === "create"
-                      ? "Để trống để tạo từ tên thương hiệu. Slug đã lưu không thể đổi hoặc xóa tại đây."
-                      : "Có thể gắn slug một lần. Sau khi lưu, không thể đổi hoặc xóa tại đây."}
+                    ? "Đã liên kết, không thể đổi hoặc xóa trong chỉnh sửa thông thường."
+                    : "Slug Javis tự sinh từ tên Cộng sự (bỏ phần crm-). Chỉ gắn được một lần."}
                 </p>
               </div>
               <div>
