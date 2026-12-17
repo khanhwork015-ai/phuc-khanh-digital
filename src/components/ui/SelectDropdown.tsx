@@ -138,7 +138,7 @@ export function SelectDropdown({
           >
             {searchable && (
               <div className="sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-1.5 border-b border-line bg-surface p-1.5">
-                <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5">
+                <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 transition-colors focus-within:border-line-accent">
                   <Search size={13} className="shrink-0 text-fg-3" />
                   <input
                     ref={searchRef}
@@ -147,6 +147,7 @@ export function SelectDropdown({
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={searchPlaceholder}
                     aria-label={searchPlaceholder}
+                    style={{ outline: "none" }}
                     className="h-8 w-full bg-transparent text-xs text-fg outline-none placeholder:text-fg-3"
                   />
                 </div>
