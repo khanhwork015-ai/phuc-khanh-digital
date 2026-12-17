@@ -4,6 +4,7 @@ import { getSqliteDb } from "@/db/sqlite";
 import type { ContractStatus } from "@/db/types";
 import { updateCustomerSchema } from "@/lib/admin-schemas";
 import { requireCustomerManageApi } from "@/lib/api-auth";
+import { isValidCrmSlug } from "@/lib/crm-agents";
 import { flushCustomerSourceChanges } from "@/lib/javis-fs";
 import { customerSourceSyncWarning, queueCustomerSourceRemoval, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
 
@@ -53,6 +54,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (current.javis_client_slug && parsed.data.javisClientSlug !== undefined && parsed.data.javisClientSlug !== current.javis_client_slug) {
       db.exec("ROLLBACK"); transaction = false;
       return NextResponse.json({ ok: false, message: "Slug Javis đã liên kết không thể đổi hoặc xóa ở đây. Cần đối soát nguồn bài và quyền trước khi chuyển định danh Brand." }, { status: 409 });
+    }
+    if (!current.javis_client_slug && parsed.data.javisClientSlug && !isValidCrmSlug(db, parsed.data.javisClientSlug)) {
+      db.exec("ROLLBACK"); transaction = false;
+      return NextResponse.json({ ok: false, message: "Hãy chọn một Cộng sự CRM có sẵn. Slug sinh từ tên Cộng sự (crm-<slug>)." }, { status: 400 });
     }
     db.prepare(
       `UPDATE customers

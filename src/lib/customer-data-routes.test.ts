@@ -85,6 +85,7 @@ function fixture(databasePath = ":memory:") {
     "@/lib/auth": { getSessionUser: auth },
     "@/lib/approval-bridge": { listBridgePosts: async () => [], engineTimeToIso: () => null, mapBridgeStatus: () => null, mediaUrlFor: (value: string) => value },
     "@/lib/activity-log": { recordActivity: () => {} },
+    "@/lib/crm-agents": { isValidCrmSlug: () => true, listCrmAgents: () => [] },
     "@/lib/content-requests": { contentRequestSummary: () => ({}) },
     "@/lib/content-request-notifications": { contentRequestReportText: () => "fixture summary" },
   };

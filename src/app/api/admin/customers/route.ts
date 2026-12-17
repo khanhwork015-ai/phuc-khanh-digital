@@ -7,6 +7,7 @@ import { flushCustomerSourceChanges, syncFromJavisLocalDir } from "@/lib/javis-f
 import { customerSourceSyncWarning, queueCustomerSourceUpsert } from "@/lib/customer-source-sync";
 import { leadPlanLabels } from "@/lib/lead-fields";
 import { canAccessCustomer, canEditCustomer } from "@/lib/fanpage-access";
+import { isValidCrmSlug } from "@/lib/crm-agents";
 
 const selectCols = `
   id,
@@ -58,6 +59,9 @@ export async function POST(req: Request) {
   }
 
   const db = getSqliteDb();
+  if (parsed.data.javisClientSlug && !isValidCrmSlug(db, parsed.data.javisClientSlug)) {
+    return NextResponse.json({ ok: false, message: "Hãy chọn một Cộng sự CRM có sẵn. Slug sinh từ tên Cộng sự (crm-<slug>)." }, { status: 400 });
+  }
   const id = crypto.randomUUID();
   const code = `PKD-${Date.now().toString(36).toUpperCase().slice(-6)}`;
   const now = new Date().toISOString();
