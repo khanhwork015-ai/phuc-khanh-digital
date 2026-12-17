@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { easeOutExpo } from "@/lib/theme";
@@ -27,7 +27,18 @@ type SelectDropdownProps = {
   menuClassName?: string;
   size?: "sm" | "md";
   disabled?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
 };
+
+function fold(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
 
 export function SelectDropdown({
   id,
@@ -40,8 +51,12 @@ export function SelectDropdown({
   menuClassName,
   size = "md",
   disabled = false,
+  searchable = false,
+  searchPlaceholder = "Tìm kiếm...",
 }: SelectDropdownProps) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -59,6 +74,19 @@ export function SelectDropdown({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    if (searchable) searchRef.current?.focus();
+  }, [open, searchable]);
+
+  const needle = fold(query.trim());
+  const visible = needle
+    ? options.filter((opt) => fold(`${opt.label} ${opt.sublabel ?? ""}`).includes(needle))
+    : options;
 
   const selected = options.find((opt) => opt.value === value) ?? null;
 
@@ -108,7 +136,26 @@ export function SelectDropdown({
               menuClassName,
             )}
           >
-            {options.map((opt) => {
+            {searchable && (
+              <div className="sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-1.5 border-b border-line bg-surface p-1.5">
+                <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5">
+                  <Search size={13} className="shrink-0 text-fg-3" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={searchPlaceholder}
+                    aria-label={searchPlaceholder}
+                    className="h-8 w-full bg-transparent text-xs text-fg outline-none placeholder:text-fg-3"
+                  />
+                </div>
+              </div>
+            )}
+            {searchable && visible.length === 0 && (
+              <p className="px-2.5 py-3 text-center text-xs text-fg-3">Không tìm thấy kết quả</p>
+            )}
+            {visible.map((opt) => {
               const isSelected = opt.value === value;
               return (
                 <button

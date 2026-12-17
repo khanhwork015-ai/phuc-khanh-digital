@@ -29,7 +29,7 @@ export function StudioBrandPicker({value,onChange,disabled=false}:{value:string;
   useEffect(()=>{const controller=new AbortController();void load(controller.signal);return()=>controller.abort();},[load]);
   return <section className="space-y-3 rounded-2xl border border-line bg-surface p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-base font-semibold">Chọn Brand</h2><button className={buttonClass} type="button" onClick={()=>void load()} disabled={disabled||loading} aria-label="Tải lại danh sách Brand"><RefreshCw size={18}/></button></div>
-    <SelectDropdown value={value} onChange={onChange} disabled={disabled||loading} ariaLabel="Brand cần thao tác" options={brands.map((b)=>({value:b.id,label:b.name,sublabel:b.activeRevision?`Đang hoạt động: phiên bản ${b.activeRevision}`:b.revision?`Nháp phiên bản ${b.revision}`:"Chưa có hồ sơ Dashboard"}))}/>
+    <SelectDropdown value={value} onChange={onChange} disabled={disabled||loading} ariaLabel="Brand cần thao tác" searchable searchPlaceholder="Tìm Brand..." options={brands.map((b)=>({value:b.id,label:b.name,sublabel:b.activeRevision?`Đang hoạt động: phiên bản ${b.activeRevision}`:b.revision?`Nháp phiên bản ${b.revision}`:"Chưa có hồ sơ Dashboard"}))}/>
     {loading&&<p className="flex items-center gap-2 text-sm text-fg-2"><Loader2 size={16} className="animate-spin"/>Đang tải Brand…</p>}
     {!loading&&!brands.length&&!error&&<p className="text-base text-fg-2">Chưa có Brand được phân công. Admin có thể tạo khách hàng tại mục Khách hàng hoặc cấp Brand cho tài khoản.</p>}
     <StudioMessage error={error}/>
