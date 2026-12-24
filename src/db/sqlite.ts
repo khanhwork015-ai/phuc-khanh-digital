@@ -36,6 +36,7 @@ function initSchema(db: DatabaseSync) {
       contract_status TEXT NOT NULL DEFAULT 'active',
       monthly_fee INTEGER NOT NULL DEFAULT 0,
       require_customer_approval INTEGER NOT NULL DEFAULT 1,
+      require_admin_approval INTEGER NOT NULL DEFAULT 1,
       notes TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -122,6 +123,9 @@ function initSchema(db: DatabaseSync) {
         WHERE users.role = 'CUSTOMER' AND users.is_active = 1 AND users.customer_id = customers.id
       );
     `);
+  }
+  if (!customerCols.some((c) => c.name === "require_admin_approval")) {
+    db.exec("ALTER TABLE customers ADD COLUMN require_admin_approval INTEGER NOT NULL DEFAULT 1;");
   }
 
   migratePinSessions(db);

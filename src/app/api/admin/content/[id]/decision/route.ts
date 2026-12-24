@@ -51,7 +51,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ci.javis_item_id AS file,
         ci.scheduled_at AS scheduledAt,
         c.javis_client_slug AS customerSlug,
-        c.require_customer_approval AS requireCustomerApproval
+        c.require_customer_approval AS requireCustomerApproval,
+        c.require_admin_approval AS requireAdminApproval
        FROM content_items ci
        JOIN customers c ON c.id = ci.customer_id
        WHERE ci.id = ?
@@ -67,6 +68,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         scheduledAt: string | null;
         customerSlug: string | null;
         requireCustomerApproval: number;
+        requireAdminApproval: number;
       }
     | undefined;
   if (!existing || !canEditCustomer(auth.user, existing.customerId)) {
@@ -81,6 +83,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // The post goes to the customer only when the fanpage enables customer approval and has an active customer account.
   const customerAccount = hasActiveCustomerAccount(db, existing.customerId);
   const needsCustomer = Boolean(existing.requireCustomerApproval) && Boolean(customerAccount);
+  const needsAdmin = Boolean(existing.requireAdminApproval) || !needsCustomer;
 
   const auditOffset = engineAuditOffset();
   const result = await decideBridgePost({
@@ -91,6 +94,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     actorName: `${auth.user.role === "ADMIN" ? "Admin" : "Mod"} ${auth.user.username}`,
     feedback: parsed.data.feedback,
     needsCustomer,
+    needsAdmin,
   });
   if (!result.ok) {
     return NextResponse.json(

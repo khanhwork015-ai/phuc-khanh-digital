@@ -315,4 +315,41 @@ with e.publishing_lock():
                 self.assertTrue(all(d.endswith('Z') for d in dates))
                 self.assertGreaterEqual(abs(datetime.fromisoformat(dates[0])-datetime.fromisoformat(dates[1])),timedelta(hours=4))
 
+    def test_cancel_javis_job_treats_not_found_as_cancelled(self):
+        with patch.object(e, '_post_javis', return_value={'ok': False, 'error': 'not found'}):
+            self.assertTrue(e.cancel_javis_job('r_expired'))
+        with patch.object(e, '_post_javis', return_value={'ok': False, 'error': 'server busy'}):
+            self.assertFalse(e.cancel_javis_job('r_busy'))
+
+    def test_verified_not_posted_failure_does_not_lock_fanpage(self):
+        with patch.object(e.subprocess, 'run', side_effect=self.clean):
+            self.assertTrue(e.cli_prepare_publish('brand/bai-nhap/one.md', 'valid')['ok'])
+        res = e.mark_publish_result(
+            'brand/bai-nhap/one.md',
+            'valid',
+            '',
+            'Facebook API loi khi dang anh (fb_page_photo): unexpected error. Da doi soat fb_page_posts: khong co bai nay tren Trang.',
+        )
+        self.assertFalse(res['ok'])
+        meta, _ = e.parse_frontmatter(self.post.read_text(encoding='utf-8'))
+        self.assertEqual(meta['status'], 'Đã duyệt')
+        self.assertEqual(meta['publish_uncertain'], '')
+        self.assertEqual(meta['publishing_started_at'], '')
+        self.assertEqual(meta['publish_job_id'], '')
+        # A second post on the same Fanpage must NOT be blocked.
+        other = self.other(
+            'two',
+            status='Chờ đăng',
+            publish_token='two',
+            publish_at=self.fmt(self.now - timedelta(minutes=1)),
+            scheduled_at=self.fmt(self.now - timedelta(minutes=1)),
+            admin_approved_at=self.fmt(self.now - timedelta(days=1)),
+            admin_approved_by='Admin',
+        )
+        m2, b2 = e.parse_frontmatter(other.read_text(encoding='utf-8'))
+        m2['approval_digest'] = e.approval_digest(m2, b2)
+        e.write_post(other, m2, b2)
+        with patch.object(e.subprocess, 'run', side_effect=self.clean):
+            self.assertTrue(e.cli_prepare_publish('brand/bai-nhap/two.md', 'two')['ok'])
+
 if __name__=='__main__': unittest.main()

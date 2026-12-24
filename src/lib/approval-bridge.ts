@@ -172,6 +172,21 @@ export async function readEngineHistory(after = 0, auditOnly = false): Promise<E
   return result;
 }
 
+export async function setBrandAdminApproval(slug: string, enabled: boolean, actorUsername: string): Promise<{ ok: boolean; error?: string; forbidden?: boolean }> {
+  try {
+    return (await runEngine(
+      ["--set-admin-approval", slug, "--enabled", enabled ? "1" : "0", "--actor-role", "admin", "--actor-username", actorUsername],
+      30_000,
+      undefined,
+      true,
+    )) as { ok: boolean; error?: string; forbidden?: boolean };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Không đồng bộ được cấu hình với hệ thống duyệt bài." };
+  } finally {
+    invalidateBridgeCache();
+  }
+}
+
 export async function decideBridgePost(input: {
   file: string;
   action: BridgeAction;
@@ -181,6 +196,7 @@ export async function decideBridgePost(input: {
   actorFanpages?: string[];
   feedback?: string;
   needsCustomer?: boolean;
+  needsAdmin?: boolean;
 }): Promise<BridgeDecisionResult> {
   const args = [
     "--decide",
@@ -200,6 +216,7 @@ export async function decideBridgePost(input: {
     input.feedback ?? "",
   ];
   if (input.needsCustomer !== undefined) args.push("--needs-customer", input.needsCustomer ? "1" : "0");
+  if (input.needsAdmin !== undefined) args.push("--needs-admin", input.needsAdmin ? "1" : "0");
   try {
     if (input.action === "delete" || input.action === "recall") {
       const server = getApprovalServerPath();

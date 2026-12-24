@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -85,6 +86,8 @@ PUBLISH_AGENT = "cs-publish-analytics"
 
 SESSION_COOKIE = "shin_sid"
 SESSION_IDLE_SEC = 7 * 24 * 3600
+# Chọn "Ghi nhớ đăng nhập" trên máy riêng: phiên giữ 30 ngày không hoạt động.
+SESSION_REMEMBER_SEC = 30 * 24 * 3600
 PIN_IDLE_SEC = 10 * 60
 PBKDF2_ITER = 200_000
 MAX_PW_FAILS = 5
@@ -566,13 +569,18 @@ def approval_digest(meta, body):
 
 
 def approval_error(meta, body, slug):
-    if not meta.get("admin_approved_by") or not parse_dt(str(meta.get("admin_approved_at") or "")):
+    admin_required = (meta.get("requires_admin_approval") != "0") or needs_admin_approval(slug)
+    has_admin = bool(meta.get("admin_approved_by") and parse_dt(str(meta.get("admin_approved_at") or "")))
+    if admin_required and not has_admin:
         return "Thiếu bằng chứng duyệt nội bộ. Phải đưa bài về Chờ duyệt để duyệt lại."
     if meta.get("approval_digest") != approval_digest(meta, body):
         return "Nội dung chưa có dấu duyệt hợp lệ hoặc đã thay đổi sau duyệt. Phải duyệt lại."
-    if (meta.get("requires_customer_approval") == "1" or needs_customer_approval(slug)) and not (
-        meta.get("customer_approved_by") and parse_dt(str(meta.get("customer_approved_at") or ""))):
+    customer_required = meta.get("requires_customer_approval") == "1" or needs_customer_approval(slug)
+    has_customer = bool(meta.get("customer_approved_by") and parse_dt(str(meta.get("customer_approved_at") or "")))
+    if customer_required and not has_customer:
         return "Thiếu xác nhận duyệt của khách. Không được đăng."
+    if not has_admin and not has_customer:
+        return "Thiếu bằng chứng duyệt. Bài phải được ít nhất Admin hoặc Khách duyệt."
     return ""
 
 
@@ -599,7 +607,7 @@ def schedule_conflicts(target, allow_inflight=False, excluded_targets=()):
         if other in excluded_targets:
             continue
         raw = meta.get("published_at") if status == STATUS_DA_DANG else (meta.get("publish_at") or meta.get("scheduled_at"))
-        if status in (STATUS_DA_DANG, STATUS_CHO_DANG, STATUS_DA_DUYET):
+        if status in (STATUS_DA_DANG, STATUS_CHO_DANG, STATUS_DA_DUYET, STATUS_CHO_KHACH, STATUS_CHO_DUYET):
             dt = parse_dt(str(raw or ""))
             if dt: times.append(dt)
             elif status in (STATUS_DA_DANG, STATUS_CHO_DANG):
@@ -685,7 +693,7 @@ def _post_javis(url: str, payload: dict[str, Any] | None = None, form: dict[str,
 
 def create_javis_job(text: str, label: str, agent: str, when: datetime | None, chat_id: str) -> dict[str, Any]:
     payload: dict[str, Any] = {
-        ("required_agent_text" if agent.startswith("crm-") else "text"): text,
+        "text": text,
         "label": label,
         "mode": "task",
         "agent": agent,
@@ -721,7 +729,12 @@ def cancel_javis_job(job_id: str) -> bool:
         return False
     try:
         resp = _post_javis(JAVIS_REMINDERS_URL + "/cancel", form={"id": job_id, "brain": str(BRAIN_ROOT)})
-        return resp.get("ok") is True
+        if resp.get("ok") is True:
+            return True
+        if str(resp.get("error") or "").strip().lower() == "not found":
+            # Expired/already-fired one-shot jobs are no longer pending in Javis.
+            return True
+        return False
     except Exception as exc:
         log(f"Không huỷ được lịch {job_id}: {exc}")
         return False
@@ -765,7 +778,7 @@ def cancel_publish_job(target, meta, body):
     if normalize_status(str(meta.get('status') or '')) == STATUS_CHO_DANG:
         changed['status'] = STATUS_DA_DUYET
         if approval_error(meta, body, target.parent.parent.name):
-            changed.update(status=STATUS_CHO_DUYET, approval_digest='', admin_approved_at='', admin_approved_by='', customer_approved_at='', customer_approved_by='')
+            changed.update(status=STATUS_CHO_DUYET, approval_digest='', admin_approved_at='', admin_approved_by='', customer_approved_at='', customer_approved_by='', requires_admin_approval='')
     write_post(target, changed, body)
     mirror_publish_checkpoint(target, changed)
     return changed
@@ -1452,6 +1465,8 @@ def load_settings() -> dict[str, Any]:
             data = {}
         if not isinstance(data.get("customer_approval"), dict):
             data["customer_approval"] = {}
+        if not isinstance(data.get("admin_approval"), dict):
+            data["admin_approval"] = {}
         return data
 
 
@@ -1464,15 +1479,26 @@ def is_customer_approval_enabled(slug: str) -> bool:
     return bool(load_settings()["customer_approval"].get(slug, True))
 
 
+def is_admin_approval_enabled(slug: str) -> bool:
+    return bool(load_settings()["admin_approval"].get(slug, True))
+
+
 def customer_approval_disabled_pages() -> list[str]:
     ca = load_settings()["customer_approval"]
     return sorted(slug for slug, enabled in ca.items() if enabled is False)
+
+
+def admin_approval_disabled_pages() -> list[str]:
+    aa = load_settings()["admin_approval"]
+    return sorted(slug for slug, enabled in aa.items() if enabled is False)
 
 
 def set_customer_approval(slug: str, enabled: bool) -> bool:
     valid_slugs = {p["slug"] for p in list_fanpages()}
     if slug not in valid_slugs:
         raise ValueError("Không tìm thấy Fanpage.")
+    if not enabled and not is_admin_approval_enabled(slug):
+        raise ValueError("Không thể tắt đồng thời cả Admin duyệt và Khách duyệt.")
     with SETTINGS_LOCK:
         data = load_settings()
         data["customer_approval"][slug] = bool(enabled)
@@ -1480,7 +1506,22 @@ def set_customer_approval(slug: str, enabled: bool) -> bool:
     return bool(enabled)
 
 
+def set_admin_approval(slug: str, enabled: bool, check_legacy_customer: bool = True) -> bool:
+    valid_slugs = {p["slug"] for p in list_fanpages()}
+    if slug not in valid_slugs:
+        raise ValueError("Không tìm thấy Fanpage.")
+    if not enabled and check_legacy_customer:
+        if not is_customer_approval_enabled(slug) or slug not in customer_fanpages():
+            raise ValueError("Cần bật Cần Khách Duyệt và có tài khoản khách hoạt động trước khi tắt Admin duyệt.")
+    with SETTINGS_LOCK:
+        data = load_settings()
+        data["admin_approval"][slug] = bool(enabled)
+        save_settings(data)
+    return bool(enabled)
+
+
 NEEDS_CUSTOMER_OVERRIDE: bool | None = None
+NEEDS_ADMIN_OVERRIDE: bool | None = None
 
 
 def needs_customer_approval(slug: str) -> bool:
@@ -1489,18 +1530,28 @@ def needs_customer_approval(slug: str) -> bool:
     return (slug in customer_fanpages()) and is_customer_approval_enabled(slug)
 
 
+def needs_admin_approval(slug: str) -> bool:
+    if NEEDS_ADMIN_OVERRIDE is not None:
+        return NEEDS_ADMIN_OVERRIDE
+    return is_admin_approval_enabled(slug)
+
+
 # ---------------------------------------------------------------- phiên đăng nhập
 def _sid_key(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(username: str) -> str:
+def _session_idle_sec(sess: dict[str, Any]) -> int:
+    return SESSION_REMEMBER_SEC if sess.get("remember") else SESSION_IDLE_SEC
+
+
+def create_session(username: str, remember: bool = False) -> str:
     token = secrets.token_urlsafe(32)
     with AUTH_LOCK:
         sessions = _read_json(SESSIONS_FILE, {})
         now = time.time()
-        sessions = {k: v for k, v in sessions.items() if now - v.get("last_seen", 0) < SESSION_IDLE_SEC}
-        sessions[_sid_key(token)] = {"username": username, "created": now, "last_seen": now}
+        sessions = {k: v for k, v in sessions.items() if now - v.get("last_seen", 0) < _session_idle_sec(v)}
+        sessions[_sid_key(token)] = {"username": username, "created": now, "last_seen": now, "remember": bool(remember)}
         _write_json(SESSIONS_FILE, sessions)
     return token
 
@@ -1515,7 +1566,7 @@ def get_session(token: str) -> tuple[str, dict[str, Any]] | None:
         if not sess:
             return None
         now = time.time()
-        if now - sess.get("last_seen", 0) >= SESSION_IDLE_SEC:
+        if now - sess.get("last_seen", 0) >= _session_idle_sec(sess):
             sessions.pop(key, None)
             _write_json(SESSIONS_FILE, sessions)
             return None
@@ -1699,6 +1750,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
                 and meta.get("approval_digest") == current_digest
             )
             meta["approval_digest"] = current_digest
+            meta["requires_admin_approval"] = "1"
             meta["requires_customer_approval"] = "1" if needs_customer_approval(page_slug) else "0"
             meta["admin_approved_at"] = ts
             meta["admin_approved_by"] = who
@@ -1745,7 +1797,11 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["customer_approved_by"] = who
             meta["reviewed_at"] = ts
             meta["feedback"] = ""
-            if admin_done:
+            admin_required = needs_admin_approval(page_slug)
+            if admin_done or not admin_required:
+                if not admin_done:
+                    meta["requires_admin_approval"] = "0"
+                    meta["requires_customer_approval"] = "1"
                 meta["status"] = STATUS_DA_DUYET
                 write_post(target, meta, body)
                 audit(user["username"], "customer_approve", rel)
@@ -1756,6 +1812,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
                     if sched.get("ok") else "Đã ghi nhận duyệt. Bài cần được xếp lại lịch đăng trước khi chuyển sang Chờ đăng."
                 )
             else:
+                meta["requires_admin_approval"] = "1"
                 meta["status"] = STATUS_CHO_DUYET
                 write_post(target, meta, body)
                 audit(user["username"], "customer_approve", rel)
@@ -1794,7 +1851,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["edit_requested_by_role"] = ""
             for key in ("publish_job_id", "publish_token", "publish_at", "scheduled_at", "schedule_error",
                         "approval_digest", "admin_approved_at", "admin_approved_by",
-                        "customer_approved_at", "customer_approved_by"):
+                        "customer_approved_at", "customer_approved_by", "requires_admin_approval"):
                 meta[key] = ""
             body = append_feedback_section(body, f"[{ts}] [Khách trả bài: {who}] {feedback}")
             write_post(target, meta, body)
@@ -1823,6 +1880,7 @@ def apply_decision(user: dict[str, Any], rel_file: str, action: str, feedback: s
             meta["admin_approved_by"] = ""
             meta["customer_approved_at"] = ""
             meta["customer_approved_by"] = ""
+            meta["requires_admin_approval"] = ""
             role_label = "Khách" if user["role"] == "customer" else "Admin"
             body = append_feedback_section(body, f"[{ts}] [{role_label}: {who}] {feedback}")
             write_post(target, meta, body)
@@ -2156,10 +2214,27 @@ def mark_publish_result(rel_file, token, post_id, reason=""):
             meta.update(status=STATUS_DA_DANG, post_id=post_id, published_at=publish_now().strftime("%Y-%m-%d %H:%M:%S"), publish_token="", schedule_error="", publish_uncertain="")
             audit("publisher", "published", f"{rel_file} post_id={post_id}")
         else:
-            # A network failure may have happened AFTER Facebook created the post.
-            meta["publish_uncertain"] = "1"
-            meta["schedule_error"] = f"Cần đối soát Facebook trước khi thử lại: {reason}"[:200]
-            audit("publisher", "publish_uncertain", f"{rel_file}: {reason[:120]}")
+            norm_reason = unicodedata.normalize("NFKD", str(reason or "").lower()).encode("ascii", "ignore").decode("ascii")
+            confirmed_not_posted = (
+                "fb_page_posts" in norm_reason
+                and ("khong co bai nay tren trang" in norm_reason or "khong co tren trang" in norm_reason)
+            )
+            if confirmed_not_posted:
+                meta.update(
+                    status=STATUS_DA_DUYET,
+                    publish_job_id="",
+                    publish_token="",
+                    publish_at="",
+                    publishing_started_at="",
+                    publish_uncertain="",
+                    schedule_error=f"Chưa đăng được (đã đối soát chưa lên Trang): {reason}"[:200],
+                )
+                audit("publisher", "publish_failed_verified", f"{rel_file}: {reason[:120]}")
+            else:
+                # A network failure may have happened AFTER Facebook created the post.
+                meta["publish_uncertain"] = "1"
+                meta["schedule_error"] = f"Cần đối soát Facebook trước khi thử lại: {reason}"[:200]
+                audit("publisher", "publish_uncertain", f"{rel_file}: {reason[:120]}")
         write_post(target, meta, body)
     sync_pending_queue_file()
     return {"ok": bool(post_id), "error": "" if post_id else meta["schedule_error"]}
@@ -2244,9 +2319,10 @@ class ApprovalHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def make_cookie(self, token: str, clear: bool = False) -> str:
+    def make_cookie(self, token: str, clear: bool = False, remember: bool = False) -> str:
         parts = [f"{SESSION_COOKIE}={'' if clear else token}", "Path=/", "HttpOnly", "SameSite=Strict"]
-        parts.append("Max-Age=0" if clear else f"Max-Age={SESSION_IDLE_SEC}")
+        max_age = SESSION_REMEMBER_SEC if remember else SESSION_IDLE_SEC
+        parts.append("Max-Age=0" if clear else f"Max-Age={max_age}")
         if self.is_https():
             parts.append("Secure")
         return "; ".join(parts)
@@ -2354,6 +2430,10 @@ class ApprovalHandler(BaseHTTPRequestHandler):
                 "customer_approval_disabled": (
                     customer_approval_disabled_pages() if is_internal
                     else [s for s in user.get("fanpages", []) if not is_customer_approval_enabled(s)]
+                ),
+                "admin_approval_disabled": (
+                    admin_approval_disabled_pages() if is_internal
+                    else [s for s in user.get("fanpages", []) if not is_admin_approval_enabled(s)]
                 ),
                 "pending_admin_count": pending_admin_count if user["role"] == "customer" else 0,
             })
@@ -2499,12 +2579,13 @@ class ApprovalHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "Sai tên đăng nhập hoặc mật khẩu."})
                 return
             update_user(username, pw_fails=0, pw_locked_until=0, last_login=now_str())
-            token = create_session(username)
+            remember = bool(body.get("remember"))
+            token = create_session(username, remember=remember)
             audit(username, "login", ip)
             user = get_user(username) or user
             self.send_json(HTTPStatus.OK, {"ok": True, "user": public_user(user),
                                            "pin_setup_required": not user.get("pin_hash")},
-                           cookie=self.make_cookie(token))
+                           cookie=self.make_cookie(token, remember=remember))
             return
 
         cur = self.current()
@@ -2716,6 +2797,19 @@ class ApprovalHandler(BaseHTTPRequestHandler):
                         "message": f"Đã {'bật' if enabled else 'tắt'} bước khách duyệt cho {slug}.",
                     })
                     return
+                if path == "/api/admin/fanpages/admin-approval":
+                    slug = str(body.get("slug") or "").strip()
+                    enabled = bool(body.get("enabled"))
+                    set_admin_approval(slug, enabled, check_legacy_customer=True)
+                    audit(username, "toggle_admin_approval", f"{slug}={'on' if enabled else 'off'}")
+                    self.send_json(HTTPStatus.OK, {
+                        "ok": True,
+                        "slug": slug,
+                        "enabled": enabled,
+                        "admin_approval_disabled": admin_approval_disabled_pages(),
+                        "message": f"Đã {'bật' if enabled else 'tắt'} bước Admin duyệt cho {slug}.",
+                    })
+                    return
             except ValueError as exc:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
@@ -2745,6 +2839,31 @@ def configure_streams(log_file: str) -> Any:
     elif hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8")
     return null_handle
+
+
+def attach_story(result, target, page, post):
+    try:
+        brand = target.parent.parent
+        meta, body = parse_frontmatter(target.read_text(encoding='utf8'))
+        if meta.get('status') != STATUS_DA_DANG or approval_error(meta, body, brand.name):
+            raise ValueError('approval')
+        page = get_page_info(brand)['page_id']
+        post = meta['post_id']
+        if meta.get('video'):
+            media = video_file(meta, brand)
+        elif meta.get('images'):
+            images = resolve_image_paths(meta['images'], brand, target.parent)
+            suffix = ''
+            media = brand/'da-lam-sach'/'anh'/(target.stem + suffix + images[0].suffix.lower())
+        else:
+            media = brand/'da-lam-sach'/'bai'/(target.stem + '.txt')
+        worker = WORKSPACE_DIR/'scripts'/'facebook_story.py'
+        response = subprocess.run([sys.executable, str(worker), page, post, brand.name, str(media)],
+                                  capture_output=True, timeout=180, check=True)
+        story = json.loads(response.stdout)
+    except Exception as exc:
+        story = {'status':'needs_review', 'reason':type(exc).__name__}
+    result.setdefault('stories', {})[page] = story
 
 
 def main() -> int:
@@ -2801,6 +2920,9 @@ def main() -> int:
     parser.add_argument("--actor-fanpages", default="")
     parser.add_argument("--feedback", default="")
     parser.add_argument("--needs-customer", default="", choices=["", "0", "1"])
+    parser.add_argument("--needs-admin", default="", choices=["", "0", "1"])
+    parser.add_argument("--set-admin-approval", metavar="SLUG", default="")
+    parser.add_argument("--enabled", default="", choices=["", "0", "1"])
     args = parser.parse_args()
 
     if hasattr(sys.stdout, "reconfigure") and sys.stdout is not None:
@@ -2845,10 +2967,23 @@ def main() -> int:
             return emit(update_post(args.update_post, json.loads(raw), args.actor_username))
         except (ValueError, PermissionError) as exc:
             return emit({"ok": False, "error": str(exc), "forbidden": isinstance(exc, PermissionError)})
+    if args.set_admin_approval:
+        try:
+            require_web_admin(args.actor_username)
+            if args.enabled not in ("0", "1"):
+                raise ValueError("Thiếu trạng thái bật/tắt (--enabled 0|1).")
+            val = set_admin_approval(args.set_admin_approval, args.enabled == "1", check_legacy_customer=False)
+            audit(args.actor_username, "toggle_admin_approval", f"{args.set_admin_approval}={'on' if val else 'off'}")
+            return emit({"ok": True, "slug": args.set_admin_approval, "enabled": val,
+                         "admin_approval_disabled": admin_approval_disabled_pages()})
+        except (ValueError, PermissionError) as exc:
+            return emit({"ok": False, "error": str(exc), "forbidden": isinstance(exc, PermissionError)})
     if args.decide:
-        global NEEDS_CUSTOMER_OVERRIDE
+        global NEEDS_CUSTOMER_OVERRIDE, NEEDS_ADMIN_OVERRIDE
         if args.needs_customer:
             NEEDS_CUSTOMER_OVERRIDE = args.needs_customer == "1"
+        if args.needs_admin:
+            NEEDS_ADMIN_OVERRIDE = args.needs_admin == "1"
         try:
             actor = require_web_actor(args.decide, args.actor_username, args.actor_role)
             return emit(apply_decision(actor, args.decide, args.action, (args.feedback or "").strip()))
@@ -2934,9 +3069,15 @@ def main() -> int:
         except subprocess.CalledProcessError as exc:
             return emit({"ok": False, "error": f"clean_before_post.py lỗi: {(exc.stderr or b'').decode('utf-8', 'replace')[:300]}"})
     if args.video_receipt:
-        return emit(video_receipt(args.video_receipt,args.token,args.destination,args.post_id))
+        result = video_receipt(args.video_receipt,args.token,args.destination,args.post_id)
+        if result.get('published'):
+            attach_story(result, resolve_post_file(args.video_receipt), '', '')
+        return emit(result)
     if args.mark_published:
-        return emit(mark_publish_result(args.mark_published, args.token, args.post_id))
+        result = mark_publish_result(args.mark_published, args.token, args.post_id)
+        if result.get('ok'):
+            attach_story(result, resolve_post_file(args.mark_published), '', '')
+        return emit(result)
     if args.mark_failed:
         return emit(mark_publish_result(args.mark_failed, args.token, "", args.reason))
     if args.mark_revised:

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { videoResponse } from "@/lib/video-response";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +25,15 @@ const mimeTypes: Record<string, string> = {
 
 const rasterPreviewExts = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const previewCacheDir = path.join(os.tmpdir(), "pkd-media-cache");
+const realRootCache = new Map<string, string>();
+
+function getRealRoot(fanpagesDir: string): string {
+  const cached = realRootCache.get(fanpagesDir);
+  if (cached) return cached;
+  const resolved = realpathSync(fanpagesDir);
+  realRootCache.set(fanpagesDir, resolved);
+  return resolved;
+}
 
 type MediaVariant = "original" | "preview" | "thumb";
 
@@ -40,7 +50,7 @@ async function getVariantBuffer(
   size: number,
 ): Promise<{ buffer: Buffer; contentType: string }> {
   if (variant === "original" || !rasterPreviewExts.has(ext)) {
-    return { buffer: readFileSync(resolved), contentType: mimeTypes[ext] ?? "application/octet-stream" };
+    return { buffer: await readFile(resolved), contentType: mimeTypes[ext] ?? "application/octet-stream" };
   }
 
   const maxWidth = variant === "thumb" ? 160 : 960;
@@ -50,7 +60,7 @@ async function getVariantBuffer(
   const cacheFile = path.join(previewCacheDir, `${cacheKey}.webp`);
 
   if (existsSync(cacheFile)) {
-    return { buffer: readFileSync(cacheFile), contentType: "image/webp" };
+    return { buffer: await readFile(cacheFile), contentType: "image/webp" };
   }
 
   try {
@@ -67,7 +77,7 @@ async function getVariantBuffer(
     }
     return { buffer, contentType: "image/webp" };
   } catch {
-    return { buffer: readFileSync(resolved), contentType: mimeTypes[ext] ?? "application/octet-stream" };
+    return { buffer: await readFile(resolved), contentType: mimeTypes[ext] ?? "application/octet-stream" };
   }
 }
 
@@ -83,7 +93,8 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const relPath = searchParams.get("path") ?? "";
   const variant = parseVariant(searchParams.get("variant"));
-  const root = realpathSync(fanpagesDir);
+  const hasVersion = Boolean(searchParams.get("v"));
+  const root = getRealRoot(fanpagesDir);
   const candidate = path.resolve(root, relPath);
   if (!existsSync(candidate)) return NextResponse.json({ ok: false, message: "Không tìm thấy tệp." }, { status: 404 });
   const resolved = realpathSync(candidate);
@@ -106,7 +117,9 @@ export async function GET(req: Request) {
   const etag = `W/"${Math.trunc(stat.mtimeMs)}-${stat.size}-${variant}"`;
   const lastModified = stat.mtime.toUTCString();
   const baseHeaders: Record<string, string> = {
-    "Cache-Control": "private, max-age=300, must-revalidate",
+    "Cache-Control": hasVersion
+      ? "private, max-age=604800, immutable"
+      : "private, max-age=300, must-revalidate",
     ETag: etag,
     "Last-Modified": lastModified,
     Vary: "Cookie",
