@@ -133,7 +133,8 @@ def recall_post(engine: Any, rel_file: str, actor_role: str, actor: str, reason:
                     feedback=reason, reviewed_at=engine.now_str(),
                     edit_requested_by="", edit_requested_by_role="", post_id="", published_at="",
                     publish_job_id="", publish_token="", publish_at="", scheduled_at="", schedule_error="",
-                    admin_approved_at="", admin_approved_by="", customer_approved_at="", customer_approved_by="")
+                    admin_approved_at="", admin_approved_by="", customer_approved_at="", customer_approved_by="",
+                    requires_admin_approval="")
         body = engine.append_feedback_section(body, f"[{engine.now_str()}] [Thu hồi bởi Admin {actor}] {status}: {reason}")
         engine.write_post(target, meta, body)
         engine.audit(actor, "recall_post", f"{rel_file} ({status}): {reason}")

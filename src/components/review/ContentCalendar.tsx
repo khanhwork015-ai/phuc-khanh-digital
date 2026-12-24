@@ -39,6 +39,53 @@ type CalendarDragSession = {
   timer: number | null;
 };
 
+function CalendarThumbnail({ src }: { src: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setAttempt(0);
+    setFailed(false);
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, [src]);
+
+  function handleError() {
+    if (attempt < 2) {
+      const delay = attempt === 0 ? 500 : 1500;
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setAttempt((prev) => prev + 1);
+      }, delay);
+      return;
+    }
+    setFailed(true);
+  }
+
+  if (failed) {
+    return (
+      <span aria-hidden="true" className="mt-2 flex h-16 items-center justify-center rounded-lg bg-canvas/50 text-fg-3 opacity-70">
+        <ImageIcon size={16} />
+      </span>
+    );
+  }
+
+  const finalSrc = attempt === 0 ? src : `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}`;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={finalSrc}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={handleError}
+      className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover"
+    />
+  );
+}
+
 function CalendarPostCard({
   item,
   now,
@@ -92,8 +139,7 @@ function CalendarPostCard({
     </span>
     <span className="mt-1 block line-clamp-2 break-words text-sm font-semibold leading-snug lg:text-xs">{item.title}</span>
     {item.mediaUrls[0]?.includes("&video=") ? <span className="mt-2 block text-sm">▶ Video</span> : item.mediaUrls[0] ? (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={toMediaVariant(item.mediaUrls[0], "thumb")} alt="" loading="lazy" decoding="async" className="mt-2 h-16 w-full rounded-lg bg-canvas object-cover" />
+      <CalendarThumbnail src={toMediaVariant(item.mediaUrls[0], "thumb")} />
     ) : <span aria-hidden="true" className="mt-2 flex h-10 items-center justify-center rounded-lg bg-canvas/50 opacity-60"><ImageIcon size={16} /></span>}
     <span className="mt-1.5 block text-xs font-medium leading-4 lg:text-[10px]">{state.tone === "returned" ? "⚠ " : ""}{state.label}</span>
     {state.tone === "returned" && (item.customerReturnReason || item.feedback) && <span className="mt-0.5 block line-clamp-2 break-words text-xs italic leading-4 lg:text-[10px]">Lý do: {item.customerReturnReason || item.feedback}</span>}

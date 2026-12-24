@@ -407,6 +407,7 @@ textarea.input{min-height:130px;resize:vertical;line-height:1.5}
       <div class="pw-wrap"><input class="input" id="lg-pass" name="password" type="password" autocomplete="current-password" required>
       <button type="button" id="lg-eye" aria-label="Hiện mật khẩu"><svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
     </label>
+    <label class="remember" style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0 8px;cursor:pointer"><input type="checkbox" id="lg-remember" checked> <span>Ghi nhớ đăng nhập trên máy này (30 ngày)</span></label>
     <div class="form-err" id="lg-err" role="alert"></div>
     <button class="btn btn-primary" id="lg-btn" type="submit">Đăng nhập</button>
     <div class="auth-foot">Kết nối riêng tư qua mạng nội bộ Phúc Khánh Digital</div>
@@ -635,12 +636,23 @@ function toast(msg, kind) {
 function show(id) { ["#scr-login","#scr-pin","#scr-app"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
 
 /* ---------- login ---------- */
-function showLogin() { state.user = null; clearPin(); show("#scr-login"); setTimeout(() => $("#lg-user").focus(), 50); }
+/* Chỉ nhớ TÊN đăng nhập trên máy (không lưu mật khẩu; phiên đăng nhập là cookie HttpOnly phía server). */
+const LAST_USER_KEY = "shin-last-user";
+function rememberUser(name) {
+  try { if (name) localStorage.setItem(LAST_USER_KEY, name); else localStorage.removeItem(LAST_USER_KEY); } catch (_) {}
+}
+function showLogin() {
+  state.user = null; clearPin(); show("#scr-login");
+  try { if (!$("#lg-user").value) $("#lg-user").value = localStorage.getItem(LAST_USER_KEY) || ""; } catch (_) {}
+  setTimeout(() => ($("#lg-user").value ? $("#lg-pass") : $("#lg-user")).focus(), 50);
+}
 $("#lg-eye").onclick = () => { const i = $("#lg-pass"); i.type = i.type === "password" ? "text" : "password"; };
 $("#login-form").onsubmit = async (e) => {
   e.preventDefault(); $("#lg-err").textContent = ""; const b = $("#lg-btn"); b.disabled = true; b.textContent = "Đang kiểm tra...";
   try {
-    const d = await api("/api/login", {username:$("#lg-user").value, password:$("#lg-pass").value});
+    const remember = $("#lg-remember").checked;
+    const d = await api("/api/login", {username:$("#lg-user").value, password:$("#lg-pass").value, remember});
+    rememberUser(remember ? d.user?.username : "");
     state.user = d.user; $("#lg-pass").value = ""; clearPin();
     showPin(d.pin_setup_required ? "setup" : "unlock");
   } catch (err) { $("#lg-err").textContent = err.message; }

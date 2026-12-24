@@ -18,7 +18,9 @@ export function assignedCustomersExist(db: DatabaseSync, ids: string[]): boolean
 }
 
 export function disableApprovalWithoutCustomer(db: DatabaseSync, ids: string[]) {
-  const update = db.prepare("UPDATE customers SET require_customer_approval = 0, updated_at = ? WHERE id = ?");
+  const update = db.prepare(
+    "UPDATE customers SET require_customer_approval = 0, require_admin_approval = 1, updated_at = ? WHERE id = ?",
+  );
   for (const id of new Set(ids)) {
     if (!hasActiveCustomerAccount(db, id)) update.run(new Date().toISOString(), id);
   }

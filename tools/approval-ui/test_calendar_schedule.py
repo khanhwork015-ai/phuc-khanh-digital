@@ -198,4 +198,27 @@ class CalendarScheduleTests(unittest.TestCase):
             self.assertTrue(data['ok'],data);self.assertIn('Javis offline',data.get('warning',''))
         meta=self.read('one');self.assertEqual(meta['status'],'Đã duyệt');self.assertEqual(meta['scheduled_at'],target_time)
 
+    def test_preapproval_posts_enforce_four_hour_gap(self):
+        first_time=self.fmt(self.now+timedelta(days=2))
+        self.add_post('one',status='Chờ khách duyệt',scheduled_at=first_time)
+        self.add_post('two',status='Chờ khách duyệt')
+        conflict=e.set_post_schedule('brand/bai-nhap/two.md',first_time,'Admin')
+        self.assertFalse(conflict['ok'])
+        self.assertIn('4 giờ',conflict.get('error',''))
+        near=self.fmt(self.now+timedelta(days=2,hours=3))
+        conflict_near=e.set_post_schedule('brand/bai-nhap/two.md',near,'Admin')
+        self.assertFalse(conflict_near['ok'])
+        self.assertIn('4 giờ',conflict_near.get('error',''))
+        ok_time=self.fmt(self.now+timedelta(days=2,hours=4))
+        ok=e.set_post_schedule('brand/bai-nhap/two.md',ok_time,'Admin')
+        self.assertTrue(ok['ok'],ok)
+
+    def test_preapproval_pending_review_blocks_conflict(self):
+        first_time=self.fmt(self.now+timedelta(days=3))
+        self.add_post('one',status='Chờ duyệt',scheduled_at=first_time)
+        self.add_post('two',status='Chờ khách duyệt')
+        conflict=e.set_post_schedule('brand/bai-nhap/two.md',first_time,'Admin')
+        self.assertFalse(conflict['ok'])
+        self.assertIn('4 giờ',conflict.get('error',''))
+
 if __name__=='__main__':unittest.main()

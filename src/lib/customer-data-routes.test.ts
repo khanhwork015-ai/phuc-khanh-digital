@@ -20,7 +20,7 @@ function fixture(databasePath = ":memory:") {
   db.exec(`PRAGMA foreign_keys=ON;
     CREATE TABLE customers(id TEXT PRIMARY KEY, code TEXT UNIQUE, javis_client_slug TEXT UNIQUE, page_id TEXT,
       full_name TEXT, business_name TEXT, phone TEXT, email TEXT, fanpage_url TEXT, plan TEXT, source TEXT,
-      contract_status TEXT, monthly_fee INTEGER, notes TEXT, require_customer_approval INTEGER, created_at TEXT, updated_at TEXT);
+      contract_status TEXT, monthly_fee INTEGER, notes TEXT, require_customer_approval INTEGER, require_admin_approval INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT);
     CREATE TABLE leads(id TEXT PRIMARY KEY, full_name TEXT, phone TEXT, fanpage_url TEXT, plan TEXT,
       status TEXT, note TEXT, synced_to_javis INTEGER DEFAULT 0, converted_customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
       created_at TEXT, updated_at TEXT);
@@ -30,7 +30,7 @@ function fixture(databasePath = ":memory:") {
     CREATE TABLE brand_assets(id TEXT PRIMARY KEY,customer_id TEXT REFERENCES customers(id) ON DELETE CASCADE,
       title TEXT,asset_type TEXT,file_url TEXT,metadata TEXT,updated_at TEXT);
     INSERT INTO customers VALUES('brand','OLD','old-brand',NULL,'Liên hệ','Brand cũ','0000000000',NULL,NULL,
-      'standard','offline_contract','active',0,'Ghi chú cũ',1,'2026-01-01','2026-01-01');`);
+      'standard','offline_contract','active',0,'Ghi chú cũ',1,1,'2026-01-01','2026-01-01');`);
   db.prepare("INSERT INTO leads VALUES(?, 'Khách mới', '0000000000', '', 'standard', 'new', NULL, 0, NULL, '2026-01-01', '2026-01-01')").run(leadId);
   db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY);
     INSERT INTO users VALUES ('admin'), ('mod'), ('other-mod');

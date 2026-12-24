@@ -20,7 +20,7 @@ function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(`PRAGMA foreign_keys = ON;
     CREATE TABLE customers (id TEXT PRIMARY KEY, code TEXT, business_name TEXT, javis_client_slug TEXT,
-      require_customer_approval INTEGER DEFAULT 1, updated_at TEXT, full_name TEXT, plan TEXT DEFAULT 'standard',
+      require_customer_approval INTEGER DEFAULT 1, require_admin_approval INTEGER DEFAULT 1, updated_at TEXT, full_name TEXT, plan TEXT DEFAULT 'standard',
       contract_status TEXT DEFAULT 'active', fanpage_url TEXT);
     CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT UNIQUE, role TEXT, is_active INTEGER,
       customer_id TEXT REFERENCES customers(id), password_hash TEXT DEFAULT 'hash', pin_hash TEXT, pin_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT, last_login_at TEXT);

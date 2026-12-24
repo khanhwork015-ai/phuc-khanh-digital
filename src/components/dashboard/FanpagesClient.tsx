@@ -14,6 +14,7 @@ type FanpageItem = {
   contractStatus: string;
   accountCount: number;
   requireCustomerApproval: boolean;
+  requireAdminApproval: boolean;
   counts: {
     pending_review: number;
     pending_client: number;
@@ -52,6 +53,13 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
     if (!canToggle || togglingId === fp.id) return;
 
     const nextValue = !fp.requireCustomerApproval;
+    if (!nextValue && !fp.requireAdminApproval) {
+      setNotice({
+        type: "error",
+        text: `Không thể tắt đồng thời cả Admin duyệt và Khách duyệt cho "${fp.businessName}".`,
+      });
+      return;
+    }
     if (nextValue && fp.accountCount === 0) {
       setNotice({
         type: "error",
@@ -95,6 +103,68 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
       setItems((prev) =>
         prev.map((item) =>
           item.id === fp.id ? { ...item, requireCustomerApproval: !nextValue } : item,
+        ),
+      );
+      setNotice({ type: "error", text: "Lỗi kết nối khi cập nhật chế độ duyệt." });
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  async function handleToggleAdminApproval(fp: FanpageItem) {
+    if (!canToggle || togglingId === fp.id) return;
+
+    const nextValue = !fp.requireAdminApproval;
+    if (!nextValue && (!fp.requireCustomerApproval || fp.accountCount === 0)) {
+      setNotice({
+        type: "error",
+        text:
+          fp.accountCount === 0
+            ? `Fanpage "${fp.businessName}" chưa có tài khoản khách. Cần gắn tài khoản khách và bật Cần Khách Duyệt trước khi tắt Cần Admin Duyệt.`
+            : `Cần bật "Cần khách duyệt" cho "${fp.businessName}" trước khi tắt bước Admin duyệt.`,
+      });
+      return;
+    }
+
+    setNotice(null);
+    setTogglingId(fp.id);
+    setItems((prev) =>
+      prev.map((item) => (item.id === fp.id ? { ...item, requireAdminApproval: nextValue } : item)),
+    );
+
+    try {
+      const res = await fetch(`/api/admin/fanpages/${fp.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requireAdminApproval: nextValue }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        requireAdminApproval?: boolean;
+      };
+      if (!res.ok || !json.ok) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === fp.id ? { ...item, requireAdminApproval: !nextValue } : item,
+          ),
+        );
+        setNotice({
+          type: "error",
+          text: json.message ?? "Không thể cập nhật bước Admin duyệt cho Fanpage.",
+        });
+        return;
+      }
+      setNotice({
+        type: "success",
+        text: nextValue
+          ? `Đã bật Cần Admin Duyệt cho "${fp.businessName}".`
+          : `Đã tắt Cần Admin Duyệt cho "${fp.businessName}". Khách duyệt là bài vào Chờ đăng luôn.`,
+      });
+    } catch {
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === fp.id ? { ...item, requireAdminApproval: !nextValue } : item,
         ),
       );
       setNotice({ type: "error", text: "Lỗi kết nối khi cập nhật chế độ duyệt." });
@@ -258,7 +328,7 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-surface/80">
-          <table className="w-full min-w-[880px] text-left text-sm">
+          <table className="w-full min-w-[1040px] text-left text-sm">
             <thead>
               <tr className="border-b border-line bg-elevated/60 font-mono text-[11px] uppercase tracking-wider text-fg-3">
                 <th className="px-4 py-3">Fanpage / Brand</th>
@@ -268,6 +338,7 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
                 <th className="px-4 py-3">Chờ đăng</th>
                 <th className="px-4 py-3">Đã đăng</th>
                 <th className="px-4 py-3">Tài khoản</th>
+                <th className="px-4 py-3">Cần Admin duyệt</th>
                 <th className="px-4 py-3">Cần khách duyệt</th>
               </tr>
             </thead>
@@ -308,9 +379,58 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
                     <button
                       type="button"
                       role="switch"
+                      aria-checked={fp.requireAdminApproval}
+                      aria-label={`Cần Admin duyệt cho ${fp.businessName}`}
+                      aria-disabled={!canToggle || (fp.requireAdminApproval && (!fp.requireCustomerApproval || fp.accountCount === 0))}
+                      disabled={!canToggle || togglingId === fp.id}
+                      onClick={() => void handleToggleAdminApproval(fp)}
+                      title={
+                        !canToggle
+                          ? "Chỉ Admin được thay đổi"
+                          : !fp.requireAdminApproval
+                            ? "Đang tắt: Khách duyệt là vào Chờ đăng luôn"
+                            : !fp.requireCustomerApproval || fp.accountCount === 0
+                              ? "Cần bật Cần Khách Duyệt và có tài khoản khách để tắt"
+                              : "Đang bật: Cần Admin duyệt"
+                      }
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-1.5 text-xs font-medium transition-opacity",
+                        !canToggle && "cursor-not-allowed opacity-60",
+                        canToggle && fp.requireAdminApproval && (!fp.requireCustomerApproval || fp.accountCount === 0) && "cursor-not-allowed opacity-50",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors",
+                          fp.requireAdminApproval
+                            ? "border-amber-400/60 bg-amber-500/80"
+                            : "border-line-strong bg-elevated",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform",
+                            fp.requireAdminApproval ? "translate-x-6" : "translate-x-1",
+                          )}
+                        />
+                      </span>
+                      <span
+                        className={cn(
+                          "whitespace-nowrap text-[11px]",
+                          fp.requireAdminApproval ? "text-amber-300" : "text-fg-3",
+                        )}
+                      >
+                        {fp.requireAdminApproval ? "Bật" : "Bỏ qua"}
+                      </span>
+                    </button>
+                  </td>
+                  <td className="px-4 py-2">
+                    <button
+                      type="button"
+                      role="switch"
                       aria-checked={fp.requireCustomerApproval}
                       aria-label={`Cần khách duyệt cho ${fp.businessName}`}
-                      aria-disabled={!canToggle || fp.accountCount === 0}
+                      aria-disabled={!canToggle || fp.accountCount === 0 || (fp.requireCustomerApproval && !fp.requireAdminApproval)}
                       disabled={!canToggle || togglingId === fp.id}
                       onClick={() => void handleToggleCustomerApproval(fp)}
                       title={
@@ -318,14 +438,16 @@ export function FanpagesClient({ canToggle = false }: { canToggle?: boolean }) {
                           ? "Chỉ Admin được thay đổi"
                           : fp.accountCount === 0
                             ? "Cần gắn ít nhất 1 tài khoản khách để bật"
-                            : fp.requireCustomerApproval
-                              ? "Đang bật: Cần khách duyệt"
-                              : "Đang tắt: Chỉ Admin duyệt"
+                            : fp.requireCustomerApproval && !fp.requireAdminApproval
+                              ? "Phải bật lại Cần Admin Duyệt trước khi tắt bước khách duyệt"
+                              : fp.requireCustomerApproval
+                                ? "Đang bật: Cần khách duyệt"
+                                : "Đang tắt: Chỉ Admin duyệt"
                       }
                       className={cn(
                         "inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-1.5 text-xs font-medium transition-opacity",
                         !canToggle && "cursor-not-allowed opacity-60",
-                        canToggle && fp.accountCount === 0 && "cursor-not-allowed opacity-50",
+                        canToggle && (fp.accountCount === 0 || (fp.requireCustomerApproval && !fp.requireAdminApproval)) && "cursor-not-allowed opacity-50",
                       )}
                     >
                       <span

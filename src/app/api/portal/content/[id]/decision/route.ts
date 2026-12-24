@@ -43,11 +43,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getSqliteDb();
   const existing = db
     .prepare(
-      `SELECT ci.title, ci.scheduled_at AS scheduledAt, ci.customer_id AS customerId, ci.javis_item_id AS file, c.javis_client_slug AS slug, c.business_name AS businessName
+      `SELECT ci.title, ci.scheduled_at AS scheduledAt, ci.customer_id AS customerId, ci.javis_item_id AS file,
+              c.javis_client_slug AS slug, c.business_name AS businessName,
+              c.require_customer_approval AS requireCustomerApproval, c.require_admin_approval AS requireAdminApproval
        FROM content_items ci INNER JOIN customers c ON ci.customer_id = c.id
        WHERE ci.id = ? LIMIT 1`,
     )
-    .get(id) as { title: string; scheduledAt: string | null; customerId: string; file: string; slug: string | null; businessName: string } | undefined;
+    .get(id) as
+    | {
+        title: string;
+        scheduledAt: string | null;
+        customerId: string;
+        file: string;
+        slug: string | null;
+        businessName: string;
+        requireCustomerApproval: number;
+        requireAdminApproval: number;
+      }
+    | undefined;
 
   if (!existing || !existing.slug || !canAccessCustomer(auth.user, existing.customerId)) {
     return NextResponse.json({ ok: false, message: "Không tìm thấy bài viết thuộc tài khoản của bạn." }, { status: 404 });
@@ -71,7 +84,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
   }
 
-  // The engine re-checks visibility and the allowed step (e.g. not before Admin approval).
+  const needsAdmin = Boolean(existing.requireAdminApproval) || !Boolean(existing.requireCustomerApproval);
+  // The engine re-checks visibility and the allowed step (and bypasses admin step when disabled for this brand).
   const auditOffset = engineAuditOffset();
   const result = await decideBridgePost({
     file: existing.file,
@@ -81,6 +95,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     actorName: `Khách ${existing.businessName}`,
     actorFanpages: [existing.slug],
     feedback: parsed.data.feedback,
+    needsAdmin,
   });
   if (!result.ok) {
     return NextResponse.json(

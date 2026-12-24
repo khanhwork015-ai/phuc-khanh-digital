@@ -12,6 +12,7 @@ type CustomerRow = {
   businessName: string;
   contractStatus: string;
   requireCustomerApproval: number;
+  requireAdminApproval: number;
 };
 
 type ContentCountRow = {
@@ -41,7 +42,8 @@ export async function GET() {
         page_id AS pageId,
         business_name AS businessName,
         contract_status AS contractStatus,
-        require_customer_approval AS requireCustomerApproval
+        require_customer_approval AS requireCustomerApproval,
+        require_admin_approval AS requireAdminApproval
        FROM customers
        ORDER BY business_name ASC`,
     )
@@ -95,10 +97,13 @@ export async function GET() {
       total: 0,
     };
     const accountCount = accountMap.get(c.id) ?? 0;
+    const requireCustomerApproval = Boolean(c.requireCustomerApproval) && accountCount > 0;
+    const requireAdminApproval = Boolean(c.requireAdminApproval) || !requireCustomerApproval;
     return {
       ...c,
       accountCount,
-      requireCustomerApproval: Boolean(c.requireCustomerApproval) && accountCount > 0,
+      requireCustomerApproval,
+      requireAdminApproval,
       counts,
     };
   });
