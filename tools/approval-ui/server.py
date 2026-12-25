@@ -849,7 +849,7 @@ def build_revision_text(rel_file: str, page_info: dict[str, Any], title: str, fe
         f"agents/cs-content-humanizer.md, agents/cs-image-prompt.md, agents/cs-visual-director.md, agents/cs-qa-approval.md.\n\n"
         "CRM tự sửa và QA, không giao lại. Dùng phong cách Fanpage đã chọn trong Brand Kit, ưu tiên góp ý đã chốt.\n"
         f"Quy trình:\n"
-        f"1. Giữ dữ kiện đã chốt (giá, ưu đãi); không điền scheduled_at khi bài đang sửa hoặc chờ duyệt. Admin/Mod sẽ chọn giờ sau khi hoàn tất các bước duyệt. Không bịa số liệu.\n"
+        f"1. Giữ dữ kiện đã chốt (giá, ưu đãi) và hạn chế ghi ngày cụ thể trong nội dung (trừ sự kiện cố định như khai trương 01/01). Nếu bài có ghi ngày/buổi cụ thể thì scheduled_at bắt buộc khớp đúng ngày/buổi đó; luôn gắn sẵn scheduled_at hợp lý (giãn cách tối thiểu 4 giờ/Fanpage) để Admin/khách đổi sau nếu cần. Không bịa số liệu.\n"
         f"2. Sửa chữ theo chuẩn cs-content-humanizer (Humanizer 2 lượt, 2-4 hashtag, không ký tự gạch dài). "
         f"Giữ các mục ## Brief media, ## Prompt ảnh, ## Góp ý.\n"
         f"3. Góp ý đụng tới ảnh hoặc thông điệp làm ảnh không còn khớp: tự viết lại prompt theo cs-image-prompt, "
